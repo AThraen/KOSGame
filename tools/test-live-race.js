@@ -794,7 +794,8 @@ async function main() {
       await page.waitForFunction(() => KOS.App.cur === 'play' && KOS.App.run.inst && KOS.App.run.inst.debug, null, { timeout: 15000 });
       await page.evaluate(() => KOS.App.run.inst.skipIntro());
       const g = await page.evaluate(FIN_JS.geometry);
-      ok((g.dir === 'down' && g.wrong === false && g.wrongDone === false || g.dir === 'any') && g.right === true && g.byLine, 'AI race ' + course + ' x' + laps + ': finish is crossed from the last mark (' + g.dir + '); the wrong way does not count, the natural way does');
+      ok(((course === 'tri' ? g.dir === 'up' : g.dir === 'down') && g.wrong === false && g.wrongDone === false || course === 'wl' && g.dir === 'any') && g.right === true && g.byLine, // tri: the DSU trekant's own finish line above mark 1, crossed upwind from the gate
+      'AI race ' + course + ' x' + laps + ': finish is crossed from the last mark (' + g.dir + '); the wrong way does not count, the natural way does');
       if (course === 'tri' && g.dir !== 'any') ok(/forkert|Wrong/i.test(g.coach), 'AI race ' + course + ' x' + laps + ': the wrong way gets a hint ("' + g.coach + '")');
       errsAll.push(...page.errs);
       await page.context().close(); pages.pop();
