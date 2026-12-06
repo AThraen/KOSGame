@@ -24,6 +24,7 @@ const flag = n => ARGS.includes('--' + n);
 const opt = (n, d) => { const a = ARGS.find(x => x.startsWith('--' + n + '=')); return a ? a.split('=')[1] : d; };
 const ONLY = opt('only', '');
 const SECS = +opt('secs', 3);
+const WORLD = opt('world', '');   // --world=true|legacy: select the map variant (?world= on every page URL)
 const SHOTS = !flag('no-shots');
 const SHOT_DIR = path.join(ROOT, 'docs', 'screenshots');
 const VIEWPORTS = [
@@ -64,7 +65,7 @@ function check(page, where) {
 }
 
 async function boot(page, base) {
-  await page.goto(base);
+  await page.goto(WORLD ? base + (base.includes('?') ? '&' : '?') + 'world=' + WORLD : base);
   await page.waitForFunction(() => document.documentElement.classList.contains('booted') && window.KOS && KOS.App, null, { timeout: 15000 });
   // fresh player: profile + everything unlocked so every activity can start; sound off keeps logs quiet
   await page.evaluate(() => {

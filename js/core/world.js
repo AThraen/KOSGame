@@ -476,7 +476,22 @@
       spawn: { x: -70, y: -70, heading: +(140 * D2R).toFixed(4) },
       labelMax: 20,
       anchors: { mooringBuoys: [{ x: -30, y: -50 }, { x: -60, y: -40 }],   // dock: the two mooring buoys (Optimist / H-boat)
-        windBox: { x0: -320, y0: -340, x1: 280, y1: 260 } },                // dock: wind field box
+        windBox: { x0: -320, y0: -340, x1: 280, y1: 260 },                  // dock: wind field box
+        // dock: where each dock activity happens (faces of the jetties above; s = m along the face, bow +1 out / -1 to shore; buoy.i indexes
+        // mooringBuoys; params.windRel = deg relative to the first target heading, windDeg = absolute 'from' direction)
+        dockPlan: {
+          'dock.opti.jetty': { params: { windRel: 0 }, stages: [{ kind: 'dock', at: { face: 'A-T', s: 4, bow: -1 } }] },
+          'dock.opti.leave': { params: { windRel: 70 }, stages: [{ kind: 'leave', at: { face: 'B-L', s: 30, bow: 1 }, gate: { u: 10, v: 26 }, neighbors: [{ cls: 'opti', ds: 3.6 }, { cls: 'opti', ds: -3.6 }] }] },
+          'dock.opti.buoy': { params: { windDeg: 270 }, stages: [{ kind: 'buoy', buoy: { i: 0 } }] },
+          'dock.zest.jetty': { params: { windRel: 20 }, stages: [{ kind: 'dock', at: { face: 'B-L', s: 32, bow: 1 }, neighbors: [{ cls: 'zest', ds: 6.2 }, { cls: 'feva', ds: -6.4 }] }] },
+          'dock.zest.box': { params: { windRel: 55 }, stages: [{ kind: 'box', at: { face: 'B-L', s: 50 }, neighbors: [{ cls: 'zest', ds: 2.6 }, { cls: 'zest', ds: -2.6 }] }] },
+          'dock.zest.leave': { params: { windRel: 0 }, stages: [{ kind: 'leave', at: { face: 'B-L', s: 32, bow: 1 }, gate: { u: 8, v: 24 }, neighbors: [{ cls: 'zest', ds: 4.6 }, { cls: 'feva', ds: -4.8 }] }] },
+          'dock.hboat.jetty': { params: { windRel: -15 }, stages: [{ kind: 'dock', at: { face: 'B-L', s: 44, bow: 1 }, neighbors: [{ cls: 'hboat', ds: 10.4 }] }] },
+          'dock.hboat.buoy': { params: { windDeg: 30 }, stages: [{ kind: 'buoy', buoy: { i: 1 } }] },
+          'dock.rib.pontoon': { params: { windDeg: 250 }, stages: [{ kind: 'dock', at: { face: 'C-L', s: 22, bow: -1 }, neighbors: [{ cls: 'rib', ds: 7.4 }, { cls: 'rib', ds: -7.4 }] }] },
+          'dock.rib.reverse': { params: { windDeg: 220 }, stages: [{ kind: 'stern', at: { face: 'C-L', s: 22 }, neighbors: [{ cls: 'rib', ds: 3.4 }, { cls: 'rib', ds: -3.4 }] }] },
+          'dock.rib.coach': { params: { windDeg: 290 }, stages: [{ kind: 'slip' }, { kind: 'dock', at: { face: 'A-T', s: 10, bow: 1 }, neighbors: [] }] },
+        } },
       info: { da: 'Bassinet ved KØS: 1,6 m dybt, lukket af stenmoler og øbølgebryderen.', en: 'The KØS basin: 1.6 m deep, closed by rock breakwaters and the island breakwater.' },
     },
     {

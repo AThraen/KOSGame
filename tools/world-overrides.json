@@ -237,7 +237,297 @@
             "x": -55,
             "y": -5
           }
-        ]
+        ],
+        "dockPlan": {
+          "dock.opti.jetty": {
+            "params": {
+              "windRel": 0
+            },
+            "stages": [
+              {
+                "kind": "dock",
+                "at": {
+                  "face": "A-R",
+                  "s": 11,
+                  "bow": -1
+                }
+              }
+            ],
+            "text": {
+              "desc": {
+                "da": "Sejl ind på en skarp halvvind, luf op og stop blidt ved Jollebroen. Kast tovet i land på det rigtige tidspunkt!",
+                "en": "Come in on a close reach, luff up and stop gently at the dinghy jetty. Throw the line ashore at just the right moment!"
+              }
+            }
+          },
+          "dock.opti.leave": {
+            "params": {
+              "windRel": -70
+            },
+            "stages": [
+              {
+                "kind": "leave",
+                "at": {
+                  "face": "A-R",
+                  "s": 10,
+                  "bow": 1
+                },
+                "gate": {
+                  "u": 16,
+                  "v": 16
+                },
+                "neighbors": [
+                  {
+                    "cls": "opti",
+                    "ds": 3.6
+                  },
+                  {
+                    "cls": "opti",
+                    "ds": -3.6
+                  }
+                ]
+              }
+            ]
+          },
+          "dock.opti.buoy": {
+            "params": {
+              "windDeg": 315
+            },
+            "stages": [
+              {
+                "kind": "buoy",
+                "buoy": {
+                  "i": 0
+                }
+              }
+            ]
+          },
+          "dock.zest.jetty": {
+            "params": {
+              "windRel": 15
+            },
+            "stages": [
+              {
+                "kind": "dock",
+                "at": {
+                  "face": "A-L",
+                  "s": 9.5,
+                  "bow": -1
+                },
+                "neighbors": [
+                  {
+                    "cls": "opti",
+                    "ds": -5.3
+                  },
+                  {
+                    "cls": "opti",
+                    "ds": 4.9
+                  }
+                ]
+              }
+            ],
+            "text": {
+              "title": {
+                "da": "Langs Jollebroen · Zest",
+                "en": "Alongside the dinghy jetty · Zest"
+              },
+              "desc": {
+                "da": "Læg Zesten til langs Jollebroen mellem to Optimister. Vinden kommer lidt skråt – find den rigtige vinkel.",
+                "en": "Bring the Zest alongside the dinghy jetty between two Optimists. The wind is a little on the angle – find the right line."
+              }
+            }
+          },
+          "dock.zest.box": {
+            "params": {
+              "windRel": 60
+            },
+            "stages": [
+              {
+                "kind": "box",
+                "at": {
+                  "face": "M4-L",
+                  "s": 58.7
+                },
+                "neighbors": [
+                  {
+                    "cls": "j70",
+                    "ds": -6.2
+                  },
+                  {
+                    "cls": "hboat",
+                    "ds": 6.5
+                  }
+                ]
+              }
+            ],
+            "text": {
+              "desc": {
+                "da": "I Svanemøllehavnen ligger både med stævnen ind mod broen. Sejl næsen først ind mellem to pæle og stop, før stævnen rammer broen. Kast så tovet i land.",
+                "en": "In Svanemøllehavnen boats lie bow-in between the poles. Sail bow first in between two poles and stop before the bow hits the jetty. Then throw the line ashore."
+              }
+            }
+          },
+          "dock.zest.leave": {
+            "params": {
+              "windRel": 0
+            },
+            "stages": [
+              {
+                "kind": "leave",
+                "at": {
+                  "face": "A-R",
+                  "s": 10,
+                  "bow": 1
+                },
+                "gate": {
+                  "u": 16,
+                  "v": 16
+                },
+                "neighbors": [
+                  {
+                    "cls": "feva",
+                    "ds": 4.8
+                  },
+                  {
+                    "cls": "opti",
+                    "ds": -4.4
+                  }
+                ]
+              }
+            ]
+          },
+          "dock.hboat.jetty": {
+            "params": {
+              "windRel": -15
+            },
+            "stages": [
+              {
+                "kind": "dock",
+                "at": {
+                  "face": "C-R",
+                  "s": 19.5,
+                  "bow": 1
+                },
+                "neighbors": [
+                  {
+                    "cls": "rib",
+                    "ds": -8.5
+                  }
+                ]
+              }
+            ],
+            "text": {
+              "desc": {
+                "da": "En H-båd vejer næsten 2 tons og glider langt. Begynd at bremse tidligt, og læg den blidt til ved RIB-broen.",
+                "en": "An H-boat weighs almost 2 tonnes and carries its way. Start braking early and bring her gently alongside the RIB jetty."
+              }
+            }
+          },
+          "dock.hboat.buoy": {
+            "params": {
+              "windDeg": 30
+            },
+            "stages": [
+              {
+                "kind": "buoy",
+                "buoy": {
+                  "i": 1
+                }
+              }
+            ]
+          },
+          "dock.rib.pontoon": {
+            "params": {
+              "windDeg": 250
+            },
+            "stages": [
+              {
+                "kind": "dock",
+                "at": {
+                  "face": "C-R",
+                  "s": 13.5,
+                  "bow": -1
+                },
+                "neighbors": [
+                  {
+                    "cls": "rib",
+                    "ds": 7.4
+                  },
+                  {
+                    "cls": "rib",
+                    "ds": -7.4
+                  }
+                ]
+              }
+            ],
+            "text": {
+              "title": {
+                "da": "Til RIB-broen · RIB",
+                "en": "To the RIB jetty · RIB"
+              },
+              "desc": {
+                "da": "Læg klubbens orange RIB til langs RIB-broen mellem de andre følgebåde. Brems med bak!",
+                "en": "Bring the club's orange RIB alongside the RIB jetty between the other coach boats. Brake with reverse!"
+              }
+            }
+          },
+          "dock.rib.reverse": {
+            "params": {
+              "windDeg": 220
+            },
+            "stages": [
+              {
+                "kind": "stern",
+                "at": {
+                  "face": "C-R",
+                  "s": 18
+                },
+                "neighbors": [
+                  {
+                    "cls": "rib",
+                    "ds": 3.4
+                  },
+                  {
+                    "cls": "rib",
+                    "ds": -3.4
+                  }
+                ]
+              }
+            ],
+            "text": {
+              "desc": {
+                "da": "Bak RIB'en ind mellem to andre både med agterenden mod RIB-broen. Roret virker omvendt, når du bakker!",
+                "en": "Reverse the RIB in between two other boats, stern to the RIB jetty. The steering works the other way round going astern!"
+              }
+            }
+          },
+          "dock.rib.coach": {
+            "params": {
+              "windDeg": 290
+            },
+            "stages": [
+              {
+                "kind": "slip",
+                "runUp": 24
+              },
+              {
+                "kind": "dock",
+                "at": {
+                  "face": "A-R",
+                  "s": 13,
+                  "bow": 1
+                },
+                "neighbors": []
+              }
+            ],
+            "text": {
+              "desc": {
+                "da": "Træneren venter på slæbestedet. Sæt næsen blidt ind til hende, og sejl hende så ud til Jollebroen, hvor Optimisterne venter.",
+                "en": "The coach is waiting at the slipway. Nose in gently to pick her up, then take her out to the dinghy jetty where the Optimists are waiting."
+              }
+            }
+          }
+        }
       }
     },
     {
@@ -547,6 +837,7 @@
   },
   "marinaPiersWhy": "the five main pontoon systems of Svanemoellehavnen keep the legacy ids M1-M5 (structure contract, hub grid): M1 = the long north-west spine, M2/M3 = the two arms (named M2/M3 in OSM), M4/M5 = the two comb pontoons named 02/01 in OSM. Every other marina pier keeps its P<osm id>.",
   "anchorNotes": {
-    "pier.mooringBuoys": "[0] Optimist buoy: ~25 m off the tips of the jetties A and C, ~14 m from the island breakwater. [1] H-boat buoy: H-boats normally lie on a mooring buoy inshore in the bay, ~28 m from the RIB jetty tip and >= 50 m from the shore, clear of every jetty. Both are provisional: depth in the club basin is the step-2 placeholder (1.6 m everywhere); step 5 re-authors depth and must keep >= 2.0 m at [1]."
+    "pier.mooringBuoys": "[0] Optimist buoy: ~25 m off the tips of the jetties A and C, ~14 m from the island breakwater. [1] H-boat buoy: H-boats normally lie on a mooring buoy inshore in the bay, ~28 m from the RIB jetty tip and >= 50 m from the shore, clear of every jetty. Both are provisional: depth in the club basin is the step-2 placeholder (1.6 m everywhere); step 5 re-authors depth and must keep >= 2.0 m at [1].",
+    "pier.dockPlan": "Step 6 (dock): where each dock activity happens on the true map. Opti/Zest alongside and leave -> dinghy jetty A (A-R, A-L for the Zest so the two do not share a lane); H-boat alongside and the RIB berths -> RIB jetty C, R side (the L side is the solid branch); Zest box -> marina box row M4-L, slot s=58.7 (a GUESS row, neighbours J70 and H-boat in the next slots); H-boat buoy -> mooringBuoys[1] (inshore); coach: slip, then the head of A. Wind angles were chosen so the straight approach from the open water is clear of every pier (tools/world-dock-shots.js shows each layout). Boat length vs face: A is 17.6 m (Zest 3.5 + two Optimists fit), C is 26.7 m (H-boat 8.3 + RIB 4.8 fit; the berth is near the tip, s=19.5, where the lane towards A is widest). Depth is still the placeholder 1.6 m; step 5 must give >= 2.0 m at C-R s=19.5 (H-boat, 1.3 m draft) and at mooringBuoys[1]. Titles/descriptions that named Langbroen / Optibroen / RIB-pontonen carry a 'text' override."
   }
 }

@@ -9,6 +9,7 @@
 //     --seed  set the activity params.seed (e.g. soslag.duel1: the wind and the duel are seeded) before the run
 //     --seeds run seeds 1..k in one page, one line per seed and a summary line (soslag: WIN w/k STARS1 a STARS2 b STARS3 c meanOppWet x meanAcc y)
 //     --passive  autopilot sails near the opponent but never fires (soslag: how does the AI treat a peaceful player?)
+//     --world=true|legacy  select the map variant (same as ?world= in the URL; default: the page default, legacy)
 //     --idle  do not call setAutopilot: the player does nothing (e.g. soslag.duel1: the idle player must lose)
 //
 // The mode instance may expose two optional test hooks (see js/modes/sail.js):
@@ -30,7 +31,8 @@ const url = require('url');
   const errs = [];
   page.on('pageerror', e => errs.push('pageerror: ' + e.message));
   page.on('console', m => { if (m.type() === 'error') errs.push('console.error: ' + m.text()); });
-  await page.goto(url.pathToFileURL(path.resolve(__dirname, '..', 'index.html')).href);
+  const world = opt('world', null);
+  await page.goto(url.pathToFileURL(path.resolve(__dirname, '..', 'index.html')).href + (world ? '?world=' + world : ''));
   await page.waitForFunction(() => window.KOS && KOS.App, null, { timeout: 15000 });
   const seedList = opt('seeds', null) ? Array.from({ length: +opt('seeds') }, (_, i) => i + 1) : [opt('seed', null) === null ? null : +opt('seed')];
   const runs = [];

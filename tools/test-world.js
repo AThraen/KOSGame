@@ -254,11 +254,68 @@ function trueHarbourChecks(W, KOS, T) {
   const leg = {}, tru = {};
   W.use('legacy'); leg.g = canon(W.anchors); for (const id of W.ids) leg[id] = canon([W.get(id).anchors, W.get(id).tune]);
   W.use('true'); tru.g = canon(W.anchors); for (const id of W.ids) tru[id] = canon([W.get(id).anchors, W.get(id).tune]);
-  const noBuoys = (id) => { const a = Object.assign({}, W.get(id).anchors); delete a.mooringBuoys; return canon([a, W.get(id).tune]); };
+  const noBuoys = (id) => { const a = Object.assign({}, W.get(id).anchors); delete a.mooringBuoys; delete a.dockPlan; return canon([a, W.get(id).tune]); };
   const truNoB = {}; for (const id of W.ids) truNoB[id] = id === 'pier' ? noBuoys(id) : tru[id];
   W.use('legacy'); const legNoB = {}; for (const id of W.ids) legNoB[id] = id === 'pier' ? noBuoys(id) : leg[id];
-  ok(leg.g === tru.g && W.ids.every(id => legNoB[id] === truNoB[id]), 'true variant carries the legacy anchors/tune as placeholders (until the true values are authored; step 4 re-authored only pier.mooringBuoys)');
+  ok(leg.g === tru.g && W.ids.every(id => legNoB[id] === truNoB[id]), 'true variant carries the legacy anchors/tune as placeholders (until the true values are authored; step 4 re-authored pier.mooringBuoys, step 6 pier.dockPlan)');
   W.use('true'); ok(canon(W.get('pier').anchors.mooringBuoys) !== canon([{ x: -30, y: -50 }, { x: -60, y: -40 }]), 'true mooring buoys differ from the legacy ones'); W.use('legacy');
+  W.use('legacy');
+}
+
+// ---- 3b2. dock plan (spec step 6): every dock activity has a placement on both maps; on the true map it fits physically
+{
+  const src = fs.readFileSync(path.join(ROOT, 'js', 'modes', 'dock.js'), 'utf8');
+  const ids = [...src.matchAll(/\bid: '(dock\.[a-z.]+)'/g)].map(m => m[1]).filter((v, i, a) => a.indexOf(v) === i);
+  ok(ids.length === 11, 'dock.js defines 11 dock activities (' + ids.length + ')');
+  const R = Math.PI / 180, vec = (h, k) => ({ x: Math.sin(h) * k, y: -Math.cos(h) * k });
+  const faceOf = (jets, id) => { const [jid, side] = id.split('-'), j = jets.find(q => q.id === jid); if (!j) return null; const h = j.hdg * R, d = vec(h, 1), nR = { x: Math.cos(h), y: Math.sin(h) };
+    if (side === 'T') { const c = { x: j.x + d.x * j.len, y: j.y + d.y * j.len }; return { p0: { x: c.x + d.x * 1.2 - nR.x * 7, y: c.y + d.y * 1.2 - nR.y * 7 }, dir: nR, n: d, hdg: h + Math.PI / 2, len: 14, wid: 2.4, side }; }
+    const sg = side === 'R' ? 1 : -1; return { p0: { x: j.x + nR.x * sg * j.wid / 2, y: j.y + nR.y * sg * j.wid / 2 }, dir: d, n: { x: nR.x * sg, y: nR.y * sg }, hdg: h, len: j.len + (j.gap || 0), wid: j.wid, side, jetty: j }; };
+  const facePt = (f, s, o) => ({ x: f.p0.x + f.dir.x * s + f.n.x * o, y: f.p0.y + f.dir.y * s + f.n.y * o });
+  for (const variant of ['legacy', 'true']) {
+    W.use(variant);
+    const pv = W.get('pier'), plan = W.anchor('pier', 'dockPlan'), jets = W.global.jetties, U = W.util, pip = U.pointInPoly;
+    const wet = (p) => !W.isSolid(pv, p.x, p.y) && !pip(p.x, p.y, W.global.coast) && !W.global.islands.some(r => pip(p.x, p.y, r));
+    const hullWet = (c, h, len, beam) => { const f = vec(h, 1), r = { x: Math.cos(h), y: Math.sin(h) }; let n = 0;
+      for (const [a, b] of [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]]) { const p = { x: c.x + r.x * a * beam / 2 + f.x * -b * len / 2, y: c.y + r.y * a * beam / 2 + f.y * -b * len / 2 }; if (!wet(p) || W.depthAt(pv, p.x, p.y) < 0.8) n++; } return n; };
+    ok(ids.every(id => plan[id] && plan[id].stages && plan[id].stages.length && plan[id].params), variant + ': every dock activity has a dockPlan entry with stages and wind params');
+    ok(Object.keys(plan).every(id => ids.includes(id)), variant + ': dockPlan has no entries for unknown activities');
+    const mb = W.anchor('pier', 'mooringBuoys');
+    for (const id of ids) {
+      const P = plan[id], boat = KOS.Boats.get(id.split('.')[1] === 'rib' ? 'rib' : id.split('.')[1] === 'hboat' ? 'hboat' : id.split('.')[1]);
+      ok(boat && (P.params.windRel != null) !== (P.params.windDeg != null), variant + ' ' + id + ': exactly one of windRel / windDeg');
+      for (const sg of P.stages) {
+        ok(['dock', 'box', 'stern', 'buoy', 'slip', 'leave'].includes(sg.kind), variant + ' ' + id + ': known stage kind ' + sg.kind);
+        if (sg.kind === 'buoy') { ok(sg.buoy.i >= 0 && sg.buoy.i < mb.length, variant + ' ' + id + ': buoy index exists'); const b = mb[sg.buoy.i]; ok(wet(b) && W.depthAt(pv, b.x, b.y) >= boat.draft + 0.3, variant + ' ' + id + ': buoy in water deep enough'); continue; }
+        if (sg.kind === 'slip') continue;
+        const f = faceOf(jets, sg.at.face), L = boat.length, B = boat.beam;
+        ok(!!f && sg.at.face.split('-').length === 2, variant + ' ' + id + ': face ' + sg.at.face + ' exists (jetty id without a hyphen)');
+        if (!f) continue;
+        let c, h;
+        if (sg.kind === 'dock' || sg.kind === 'leave') { const bow = sg.at.bow == null ? 1 : sg.at.bow; h = f.hdg + (bow < 0 ? Math.PI : 0); c = facePt(f, sg.at.s, B / 2 + 0.32); ok(sg.at.s - L / 2 >= 0 && sg.at.s + L / 2 <= f.len, variant + ' ' + id + ': the boat (' + L + ' m) lies within the face (' + f.len.toFixed(1) + ' m)'); }
+        else { h = Math.atan2(f.n.x, -f.n.y) + (sg.kind === 'stern' ? 0 : Math.PI); c = facePt(f, sg.at.s, sg.kind === 'stern' ? L / 2 + B * 0.4 + 0.15 : L / 2 + 0.55); }
+        ok(hullWet(c, h, L, B) === 0, variant + ' ' + id + ': target hull is in water, clear of every pier and deep enough');
+        for (const nb of sg.neighbors || []) { const nc = KOS.Boats.get(nb.cls); const q = sg.kind === 'box' || sg.kind === 'stern' ? facePt(f, sg.at.s + nb.ds, nc.length / 2 + 0.55) : facePt(f, sg.at.s + nb.ds, nc.beam / 2 + 0.32);
+          ok(hullWet(q, h, nc.length, nc.beam) === 0, variant + ' ' + id + ': neighbour ' + nb.cls + ' at ds ' + nb.ds + ' floats clear of every pier');
+          if (sg.kind === 'dock' || sg.kind === 'leave') { const s1 = sg.at.s + nb.ds; ok(s1 - nc.length / 2 >= 0 && s1 + nc.length / 2 <= f.len, variant + ' ' + id + ': neighbour ' + nb.cls + ' lies within the face'); } }
+        if ((sg.neighbors || []).length && (sg.kind === 'dock' || sg.kind === 'leave')) { const spans = [[sg.at.s - L / 2, sg.at.s + L / 2]].concat(sg.neighbors.map(nb => { const nc = KOS.Boats.get(nb.cls); return [sg.at.s + nb.ds - nc.length / 2, sg.at.s + nb.ds + nc.length / 2]; })).sort((a, b) => a[0] - b[0]);
+          ok(spans.every((q, i) => !i || q[0] - spans[i - 1][1] >= 0.4), variant + ' ' + id + ': boats along the face leave at least 0.4 m between hulls'); }
+        if (sg.kind === 'leave') { const g = sg.gate, gc = { x: c.x + f.dir.x * g.u + f.n.x * g.v, y: c.y + f.dir.y * g.u + f.n.y * g.v }; ok(wet(gc) && W.clearPath(pv, c, gc, 1.5), variant + ' ' + id + ': the leave gate is in open water with a clear way out'); }
+        if (sg.kind === 'box' && variant === 'true') { const bx = f.jetty && f.jetty.box; ok(!!bx && bx.side === f.side, variant + ' ' + id + ': box berths exist on that face');
+          if (bx && bx.slots) { ok(bx.slots.some(s => Math.abs(s - sg.at.s) < 0.15), variant + ' ' + id + ': the berth is a real slot between two fingers'); ok(sg.neighbors.every(nb => bx.slots.some(s => Math.abs(s - sg.at.s - nb.ds) < 0.15)), variant + ' ' + id + ': the neighbours lie in the neighbouring slots'); } }
+      }
+    }
+    if (variant === 'true') {
+      const faces = [].concat(...ids.map(id => plan[id].stages.map(sg => sg.at && sg.at.face).filter(Boolean)));
+      ok(!faces.some(x => /^B-|^A-T$/.test(x)), 'true: no stage uses the dropped Langbroen (B) or the legacy T-head');
+      ok(plan['dock.opti.jetty'].stages[0].at.face.startsWith('A-') && plan['dock.zest.jetty'].stages[0].at.face.startsWith('A-') && plan['dock.zest.leave'].stages[0].at.face.startsWith('A-') && plan['dock.opti.leave'].stages[0].at.face.startsWith('A-'), 'true: Opti/Zest alongside and leave use the dinghy jetty (A)');
+      ok(plan['dock.hboat.jetty'].stages[0].at.face.startsWith('C-') && plan['dock.rib.pontoon'].stages[0].at.face.startsWith('C-') && plan['dock.rib.reverse'].stages[0].at.face.startsWith('C-'), 'true: H-boat alongside and the RIB berths use the RIB jetty (C)');
+      ok(plan['dock.zest.box'].stages[0].at.face === 'M4-L', 'true: the Zest box berth is the marina box row (M4-L)');
+      ok(plan['dock.hboat.buoy'].stages[0].buoy.i === 1 && plan['dock.opti.buoy'].stages[0].buoy.i === 0, 'true: the buoy exercises use the two (re-authored) mooring buoys');
+      ok(plan['dock.rib.coach'].stages[1].at.face.startsWith('A-'), 'true: the coach is delivered to the head of the dinghy jetty');
+      ok(Object.values(plan).filter(p => p.text).length >= 5, 'true: activity texts that named Langbroen / Optibroen / RIB-pontonen are re-worded');
+    }
+  }
   W.use('legacy');
 }
 

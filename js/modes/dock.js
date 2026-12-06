@@ -7,9 +7,11 @@
 //   {kind: 'box',   at: {face, s}, neighbors: [...]}                bow first into a box berth between two poles
 //   {kind: 'stern', at: {face, s}, neighbors: [...]}                RIB: reverse stern first into a slot
 //   {kind: 'buoy',  buoy: {x, y}}                                   pick up a mooring buoy (bow to the buoy, head to wind)
-//   {kind: 'slip'}                                                  RIB: bow to the slipway, the coach wades aboard
+//   {kind: 'slip', runUp}                                          RIB: bow to the slipway, the coach wades aboard
+// Any stage may carry `runUp` (m): the run-up distance of the start pose (default 24 or 30 m plus 3.2 hull lengths).
 //   {kind: 'leave', at: {face, s, bow}, gate: {u, v}, neighbors}    undock: cast off, push off, back the sail, sail out
-// Faces are the sides of the club jetties (KOS.World.global.jetties): 'A-R', 'A-L', 'A-T' (T-head), 'B-R', 'B-L', 'C-R', 'C-L'.
+// Faces are the sides of the club jetties (KOS.World.global.jetties): '<jetty id>-R' / '-L' (no hyphen inside a jetty id), and legacy 'A-T' (T-head).
+// WHERE each activity happens is the pier anchor 'dockPlan' (per map, see js/core/world.js and tools/world-overrides.json): {stages, params, text?}.
 // `s` = metres along the face from the jetty root, `bow` = +1 bow pointing out along the jetty, −1 bow towards the shore.
 // Wind: params.windRel (deg, relative to the first stage's target heading; 0 = head to wind in the berth) or windDeg.
 // Scoring per stage: gentle touch (bump speed), alignment, time vs a polar-based reference, line timing bonus.
@@ -41,7 +43,7 @@
         leave: 'Læg fra broen! Først kaster du los, så skubber du fra – og pas på bådene ved siden af.',
         leaveHead: 'Vinden kommer lige forfra. Kast los, skub fra, og bak sejlet, så stævnen drejer væk fra broen. Sejl så ud gennem porten.',
       },
-      next: { dock: 'Godt! Sejl nu træneren ud til enden af Optibroen, og læg til langs siden.', any: 'Næste opgave!' },
+      next: { dock: 'Godt! Sejl nu træneren ud til enden af {jetty}, og læg til langs siden.', any: 'Næste opgave!' },
       keys: 'Tastatur: ←/→ styr · ↑/↓ skøde · Enter eller Mellemrum = kast tovet',
       keysRib: 'Tastatur: ←/→ rat · ↑/↓ gas frem/bak · Enter eller Mellemrum = kast tovet',
       keysLeave: 'Tastatur: ←/→ styr · ↑/↓ skøde · Enter eller Mellemrum = næste trin (hold for at bakke)',
@@ -98,7 +100,7 @@
         leave: 'Leave the jetty! First cast off, then push off – and mind the boats next to you.',
         leaveHead: 'The wind is straight ahead. Cast off, push off and back the sail so the bow swings away from the jetty. Then sail out through the gate.',
       },
-      next: { dock: 'Great! Now take the coach out to the end of the Opti jetty and come alongside.', any: 'Next task!' },
+      next: { dock: 'Great! Now take the coach out to the end of the {jetty} and come alongside.', any: 'Next task!' },
       keys: 'Keyboard: ←/→ steer · ↑/↓ sheet · Enter or Space = throw the line',
       keysRib: 'Keyboard: ←/→ wheel · ↑/↓ throttle ahead/astern · Enter or Space = throw the line',
       keysLeave: 'Keyboard: ←/→ steer · ↑/↓ sheet · Enter or Space = next step (hold to back)',
@@ -142,57 +144,59 @@
     { id: 'dock.opti.jetty', order: 10, boat: 'opti', icon: 'anchor', minutes: 3, difficulty: 1, unlock: null,
       title: { da: 'Læg til ved broen · Optimist', en: 'Dock at the jetty · Optimist' },
       desc: { da: 'Sejl ind på en skarp halvvind, luf op og stop blidt ved Optibroens ende. Kast tovet i land på det rigtige tidspunkt!', en: 'Come in on a close reach, luff up and stop gently at the end of the Opti jetty. Throw the line ashore at just the right moment!' },
-      params: { windRel: 0, windKn: 6, gust: 0.15, seed: 3, stages: [{ kind: 'dock', at: { face: 'A-T', s: 4, bow: -1 } }] } },
+      params: { windKn: 6, gust: 0.15, seed: 3 } },
     { id: 'dock.opti.leave', order: 20, boat: 'opti', icon: 'sail', minutes: 3, difficulty: 2, unlock: { after: 'dock.opti.jetty' },
       title: { da: 'Læg fra broen · Optimist', en: 'Leave the jetty · Optimist' },
       desc: { da: 'Kast los, skub fra og sejl ud mellem de to flag – uden at ramme Optierne ved siden af.', en: 'Cast off, push off and sail out between the two flags – without hitting the Optis next to you.' },
-      params: { windRel: 70, windKn: 6, gust: 0.15, seed: 4,
-        stages: [{ kind: 'leave', at: { face: 'B-L', s: 30, bow: 1 }, gate: { u: 10, v: 26 }, neighbors: [{ cls: 'opti', ds: 3.6 }, { cls: 'opti', ds: -3.6 }] }] } },
+      params: { windKn: 6, gust: 0.15, seed: 4 } },
     { id: 'dock.opti.buoy', order: 30, boat: 'opti', icon: 'buoy', minutes: 3, difficulty: 2, unlock: { after: 'dock.opti.leave' },
       title: { da: 'Tag fortøjningsbøjen · Optimist', en: 'Pick up the mooring buoy · Optimist' },
       desc: { da: 'Sejl op til bøjen med næsen mod vinden og stop lige ved den. Grib den med bådshagen!', en: 'Sail up to the buoy with the bow into the wind and stop right next to it. Grab it with the boat hook!' },
-      params: { windDeg: 270, windKn: 6, gust: 0.2, seed: 5, stages: [{ kind: 'buoy', buoy: { i: 0 } }] } },
+      params: { windKn: 6, gust: 0.2, seed: 5 } },
     { id: 'dock.zest.jetty', order: 40, boat: 'zest', icon: 'anchor', minutes: 3, difficulty: 2, unlock: { stars: BOAT_STARS.zest },
       title: { da: 'Langs Langbroen · Zest', en: 'Alongside the long jetty · Zest' },
       desc: { da: 'Læg Zesten til langs Langbroen mellem to andre både. Vinden kommer lidt skråt – find den rigtige vinkel.', en: 'Bring the Zest alongside the long jetty between two other boats. The wind is a little on the angle – find the right line.' },
-      params: { windRel: 20, windKn: 8, gust: 0.25, seed: 6,
-        stages: [{ kind: 'dock', at: { face: 'B-L', s: 32, bow: 1 }, neighbors: [{ cls: 'zest', ds: 6.2 }, { cls: 'feva', ds: -6.4 }] }] } },
+      params: { windKn: 8, gust: 0.25, seed: 6 } },
     { id: 'dock.zest.box', order: 50, boat: 'zest', icon: 'anchor', minutes: 3, difficulty: 3, unlock: { after: 'dock.zest.jetty' },
       title: { da: 'Ind i båsen · Zest', en: 'Into the box berth · Zest' },
       desc: { da: 'Sejl næsen først ind mellem to pæle og stop, før stævnen rammer broen. Kast så tovet i land.', en: 'Sail bow first in between two poles and stop before the bow hits the jetty. Then throw the line ashore.' },
-      params: { windRel: 55, windKn: 7, gust: 0.2, seed: 7,
-        stages: [{ kind: 'box', at: { face: 'B-L', s: 50 }, neighbors: [{ cls: 'zest', ds: 2.6 }, { cls: 'zest', ds: -2.6 }] }] } },
+      params: { windKn: 7, gust: 0.2, seed: 7 } },
     { id: 'dock.zest.leave', order: 55, boat: 'zest', icon: 'sail', minutes: 3, difficulty: 3, unlock: { after: 'dock.zest.box' },
       title: { da: 'Bak sejlet · Zest', en: 'Back the sail · Zest' },
       desc: { da: 'Vinden kommer lige forfra. Skub fra, bak sejlet, så stævnen drejer væk fra broen, og sejl ud gennem porten.', en: 'The wind is straight ahead. Push off, back the sail so the bow swings away from the jetty, and sail out through the gate.' },
-      params: { windRel: 0, windKn: 7, gust: 0.15, seed: 8,
-        stages: [{ kind: 'leave', at: { face: 'B-L', s: 32, bow: 1 }, gate: { u: 8, v: 24 }, neighbors: [{ cls: 'zest', ds: 4.6 }, { cls: 'feva', ds: -4.8 }] }] } },
+      params: { windKn: 7, gust: 0.15, seed: 8 } },
     { id: 'dock.hboat.jetty', order: 60, boat: 'hboat', icon: 'anchor', minutes: 4, difficulty: 4, unlock: { stars: BOAT_STARS.hboat },
       title: { da: 'Tung båd til broen · H-båd', en: 'Heavy boat alongside · H-boat' },
       desc: { da: 'En H-båd vejer næsten 2 tons og glider langt. Begynd at bremse tidligt, og læg den blidt til ved Langbroen.', en: 'An H-boat weighs almost 2 tonnes and carries its way. Start braking early and bring her gently alongside the long jetty.' },
-      params: { windRel: -15, windKn: 9, gust: 0.25, seed: 9,
-        stages: [{ kind: 'dock', at: { face: 'B-L', s: 44, bow: 1 }, neighbors: [{ cls: 'hboat', ds: 10.4 }] }] } },
+      params: { windKn: 9, gust: 0.25, seed: 9 } },
     { id: 'dock.hboat.buoy', order: 65, boat: 'hboat', icon: 'buoy', minutes: 4, difficulty: 4, unlock: { after: 'dock.hboat.jetty' },
       title: { da: 'Bøjen med H-båden', en: 'Mooring buoy · H-boat' },
       desc: { da: 'Tag fortøjningsbøjen med en tung kølbåd. Luf op i god tid – den stopper ikke af sig selv!', en: 'Pick up the mooring buoy in a heavy keelboat. Luff up in good time – she will not stop by herself!' },
-      params: { windDeg: 30, windKn: 9, gust: 0.25, seed: 10, stages: [{ kind: 'buoy', buoy: { i: 1 } }] } },
+      params: { windKn: 9, gust: 0.25, seed: 10 } },
     { id: 'dock.rib.pontoon', order: 70, boat: 'rib', icon: 'rib', minutes: 3, difficulty: 2, unlock: { stars: BOAT_STARS.rib },
       title: { da: 'Til pontonen · RIB', en: 'To the pontoon · RIB' },
       desc: { da: 'Læg klubbens orange RIB til langs RIB-pontonen mellem de andre følgebåde. Brems med bak!', en: 'Bring the club\'s orange RIB alongside the RIB pontoon between the other coach boats. Brake with reverse!' },
-      params: { windDeg: 250, windKn: 8, gust: 0.2, seed: 11,
-        stages: [{ kind: 'dock', at: { face: 'C-L', s: 22, bow: -1 }, neighbors: [{ cls: 'rib', ds: 7.4 }, { cls: 'rib', ds: -7.4 }] }] } },
+      params: { windKn: 8, gust: 0.2, seed: 11 } },
     { id: 'dock.rib.reverse', order: 80, boat: 'rib', icon: 'rib', minutes: 3, difficulty: 3, unlock: { after: 'dock.rib.pontoon' },
       title: { da: 'Bak ind på pladsen · RIB', en: 'Reverse into the slot · RIB' },
       desc: { da: 'Bak RIB\'en ind mellem to andre både med agterenden mod pontonen. Roret virker omvendt, når du bakker!', en: 'Reverse the RIB in between two other boats, stern to the pontoon. The steering works the other way round going astern!' },
-      params: { windDeg: 220, windKn: 7, gust: 0.15, seed: 12,
-        stages: [{ kind: 'stern', at: { face: 'C-L', s: 22 }, neighbors: [{ cls: 'rib', ds: 3.4 }, { cls: 'rib', ds: -3.4 }] }] } },
+      params: { windKn: 7, gust: 0.15, seed: 12 } },
     { id: 'dock.rib.coach', order: 90, boat: 'rib', icon: 'rib', minutes: 4, difficulty: 3, unlock: { after: 'dock.rib.reverse' },
       title: { da: 'Hent træneren · RIB', en: 'Pick up the coach · RIB' },
       desc: { da: 'Træneren venter på slæbestedet. Sæt næsen blidt ind til hende, og sejl hende så ud til Optibroen, hvor Optimisterne venter.', en: 'The coach is waiting at the slipway. Nose in gently to pick her up, then take her out to the Opti jetty where the Optimists are waiting.' },
-      params: { windDeg: 290, windKn: 8, gust: 0.2, seed: 13,
-        stages: [{ kind: 'slip' }, { kind: 'dock', at: { face: 'A-T', s: 10, bow: 1 }, neighbors: [] }] } },
+      params: { windKn: 8, gust: 0.2, seed: 13 } },
   ];
-  KOS.Activities.add(acts.map(a => Object.assign({ mode: 'dock', area: 'pier' }, a)));
+  // Where each activity happens (stages: face/s/bow/neighbours/gate, buoy index, wind direction) is NOT here: it is the pier anchor
+  // 'dockPlan' (id -> {stages, params:{windRel|windDeg}, text?}) because it differs per map. The title/desc below are the legacy map's;
+  // a plan may carry a 'text' {title, desc} for the true map (jetties are named and placed differently there).
+  const dockRecs = KOS.Activities.add(acts.map(a => Object.assign({ mode: 'dock', area: 'pier' }, a)));
+  dockRecs.forEach(rec => {
+    for (const k of ['title', 'desc']) {
+      const legacy = rec[k];
+      Object.defineProperty(rec, k, { enumerable: true, configurable: true,
+        get() { const p = KOS.World.anchor('pier', 'dockPlan')[rec.id]; return (p && p.text && p.text[k]) || legacy; } });
+    }
+  });
 
   // ======================================================================== helpers (pure)
   const HULLS = ['#ffffff', '#e8323c', '#2b6cb0', '#ffd25e', '#18a957', '#f2f2f2', '#7a4fd0'];
@@ -215,18 +219,20 @@
     const root0 = { x: j.x, y: j.y };
     if (side === 'T') { // T-head outer face (Opti jetty)
       const c = add(root0, d, j.len);
-      return { p0: add(add(c, d, 1.2), nR, -7), dir: nR, n: d, len: 14, hdg: h + Math.PI / 2, wid: 2.4 };
+      return { p0: add(add(c, d, 1.2), nR, -7), dir: nR, n: d, len: 14, hdg: h + Math.PI / 2, wid: 2.4, jetty: j };
     }
     const sg = side === 'R' ? 1 : -1;
-    return { p0: add(root0, nR, sg * j.wid / 2), dir: d, n: { x: nR.x * sg, y: nR.y * sg }, len: j.len + (j.gap || 0), hdg: h, wid: j.wid };
+    return { p0: add(root0, nR, sg * j.wid / 2), dir: d, n: { x: nR.x * sg, y: nR.y * sg }, len: j.len + (j.gap || 0), hdg: h, wid: j.wid, jetty: j };
   }
+  const jettyName = f => { const nm = f && f.jetty && f.jetty.name; return nm ? (nm[KOS.I18n.lang] || nm.en) : ''; };
   const facePt = (f, s, off) => ({ x: f.p0.x + f.dir.x * s + f.n.x * off, y: f.p0.y + f.dir.y * s + f.n.y * off });
 
   // ======================================================================== 3. the mode
   KOS.Modes.register('dock', { kind: 'sea', create(host, activity) { return createDock(host, activity); } });
 
   function createDock(host, activity) {
-    const P = Object.assign({ windKn: 7, gust: 0.2, seed: 1, stages: [{ kind: 'dock', at: { face: 'A-T', s: 4, bow: -1 } }] }, activity.params || {});
+    const plan = KOS.World.anchor('pier', 'dockPlan')[activity.id];   // read when the activity starts (the map can change)
+    const P = Object.assign({ windKn: 7, gust: 0.2, seed: 1 }, activity.params || {}, plan.params, { stages: plan.stages });
     const assist = host.assist || 'easy';
     const venue = KOS.World.get('pier');
     const clsId = KOS.Boats.get(host.boat) ? host.boat : 'opti';
@@ -376,7 +382,7 @@
         sg.ref = Math.hypot(gc.x - tg.x, gc.y - tg.y) / approachSpeed() + 16;
         return;
       }
-      const D = (isRib ? 30 : 24) + 3.2 * L;
+      const D = sg.runUp != null ? sg.runUp : (isRib ? 30 : 24) + 3.2 * L;   // stage.runUp (m): shorter run-up where the open water is small (true map)
       const cands = [];
       const angs = isRib ? [0, 20, -20, 40, -40, 60, -60] : [62, -62, 75, -75, 90, -90, 50, -50];
       angs.forEach((a, ai) => {
@@ -397,7 +403,7 @@
       });
       cands.sort((a, b) => a.score - b.score);
       const c = cands[0];
-      sg.unsafeStart = c.score >= 100; // the +100 penalty won: even the best approach start is in unsafe water (flag only, behaviour unchanged)
+      sg.unsafeStart = idx === 0 && c.score >= 100; // the +100 penalty won: even the best approach start is in unsafe water (flag only, behaviour unchanged; only the first stage, later stages continue from the boat's position and drop this start)
       sg.start = { x: c.sp.x, y: c.sp.y, heading: c.H, speed: isRib ? 0 : U.ms(cls.polar(Math.abs(U.wrapPi(w - c.H)), P.windKn)) * 0.45 };
       sg.approach = c.H;
       const prev = idx > 0 ? stages[idx - 1].target : null;
@@ -1187,7 +1193,7 @@
           if (S.betweenT <= 0) {
             setupStage(S.nextStage, false);
             S.phase = 'go'; sfx('hornShort');
-            KOS.UI.coach(t(stage().kind === 'dock' ? 'dock.next.dock' : 'dock.next.any'), { ms: 5000 });
+            KOS.UI.coach(t(stage().kind === 'dock' ? 'dock.next.dock' : 'dock.next.any', { jetty: jettyName(stage().face) }), { ms: 5000 });
           }
         }
       }
