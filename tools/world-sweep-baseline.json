@@ -1,0 +1,18 @@
+{
+  "_comment": "Placement-sweep baseline (true-scale spec 6, step 1). Static inventory of the SILENT / UNCHECKED fallback sites in the mode builders, as found on legacy at the start of step 1: each site is a regex that must still match `count` times in `file`. The 'world' suite fails when a count goes UP (a new silent fallback) and prints a notice when it goes DOWN (update this file in the commit that removed or flagged the site). `flagged: true` = the builder already returns/records a fallback flag. A runtime sweep (builders called over venues x classes x seeds, spec 6) needs the builders extracted from their create() closures; each step-6 mode commit adds its runtime counters and the true variant must reach zero unchecked sites before the switch.",
+  "legacy": {
+    "anchorMisses": 0,
+    "sites": [
+      { "mode": "race", "file": "js/modes/race.js", "kind": "unchecked origin", "re": "if \\(!O\\) O = \\{", "count": 1, "flagged": false, "note": "course origin taken at the area centre when no fits() spot is found in 260 tries" },
+      { "mode": "soslag", "file": "js/modes/soslag.js", "kind": "arena fallback", "re": "fallback: true \\}", "count": 1, "flagged": true, "note": "findArena returns fallback:true (r=75 at the area centre); callers do not yet pick another seed" },
+      { "mode": "sail", "file": "js/modes/sail.js", "kind": "chain fallback", "re": "fallback: anywhere in the bay", "count": 1, "flagged": false, "note": "collect-item chain falls back to a random spot over BAY_AREA" },
+      { "mode": "sail", "file": "js/modes/sail.js", "kind": "silent drop", "re": "okSpot\\(x, y, 20\\) && farFromItems\\(x, y, 60\\)", "count": 1, "flagged": false, "note": "bonus rings are silently skipped when none of 300 tries fits" },
+      { "mode": "school", "file": "js/modes/school.js", "kind": "unchecked ahead()", "re": "const v = U\\.vec\\(h\\); return \\{ x: boat\\.x \\+ v\\.x \\* d \\* 0\\.5", "count": 1, "flagged": false, "note": "ahead() returns an unchecked point after the four safe tries fail" },
+      { "mode": "dock", "file": "js/modes/dock.js", "kind": "+100 candidate", "re": "if \\(!okWater\\(sp, 4\\)\\) score \\+= 100;", "count": 1, "flagged": false, "note": "approach-start candidates in unsafe water are only penalised, never rejected" },
+      { "mode": "rib", "file": "js/modes/rib.js", "kind": "none found", "re": "^$", "count": 0, "flagged": false, "note": "fixed anchors; sweep when the builder gets a fallback flag" },
+      { "mode": "nav", "file": "js/modes/nav.js", "kind": "none found", "re": "^$", "count": 0, "flagged": false, "note": "fixed anchors" },
+      { "mode": "rowschool", "file": "js/modes/rowschool.js", "kind": "none found", "re": "^$", "count": 0, "flagged": false, "note": "absolute world 'at' positions, no placement search" },
+      { "mode": "halloween", "file": "js/modes/halloween.js", "kind": "none found", "re": "^$", "count": 0, "flagged": false, "note": "pumpkins and ghosts relative to the venue spawn; checked against land on start" }
+    ]
+  }
+}

@@ -250,6 +250,7 @@ Each venue: `{id, name: {da,en}, bounds: {x0, y0, x1, y1}, land: [poly], piers: 
 `kind` for buoys: `port stbd cardN cardE cardS cardW special swim isolated safe mark-orange mark-yellow`.
 Helpers: `KOS.World.isLand(v, x, y)`, `KOS.World.depthAt(v, x, y)`, `KOS.World.hit(v, x, y, r) → {type, nx, ny, depth}`,
 `KOS.World.get(id)`. Polygons are arrays of `[x, y]`.
+Anchors (true-scale step 1, additive): each venue has `anchors` and `tune` tables, and `KOS.World.anchors` holds the global ones (channel, hub.*, xmas.*, rib.*, nav.*, rowschool.*, halloween.*, sound.*). Read them with `KOS.World.anchor(scope, 'dotted.name'[, fallback])`, `KOS.World.tune(scope, name[, fallback])`, `KOS.World.hasAnchor()`; a missing one throws, a passed fallback is recorded in `KOS.World.misses`. `KOS.World.variant` / `use(variant)` / `geo` select and describe the data variant (`legacy` default, `true` behind `?world=true`).
 
 ### KOS.Activities & KOS.Modes (core/activities.js)
 - `KOS.Modes.register(id, {kind: 'sea'|'dom', create(host, activity) → instance})`.

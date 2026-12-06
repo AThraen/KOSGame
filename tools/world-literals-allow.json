@@ -1,0 +1,1436 @@
+{
+ "_comment": "Allowlist of the no-literals lint (tools/world-literals.js). Seeded with every hit of true-scale step 1. An entry without a reason is a world literal that still has to become a KOS.World anchor/tune read; an entry with a reason is a justified non-coordinate. Each mode commit removes the entries of its files; the lint fails on new hits AND on stale entries. exemptFiles are not scanned (canvas drawings, colours, audio).",
+ "exemptFiles": {
+  "js/modes/knots.js": "knot drawings: local canvas frame, no harbour position",
+  "js/modes/shed.js": "boat-shed scene: local canvas/frame layout, no harbour position",
+  "js/modes/rigging.js": "rigging scene: local drawing frame",
+  "js/modes/capsize.js": "capsize recovery scene: local screen frame (duck x), no harbour position",
+  "js/ui/audio.js": "audio frequencies and envelopes",
+  "js/render/water.js": "water colour ramps (RGB)",
+  "js/render/rain.js": "rain colour",
+  "js/render/tilt.js": "tilt sensor constants",
+  "js/render/sprites.js": "sprite drawing: local pixel frames",
+  "js/core/boatfacts.js": "boat facts: length ranges in cm"
+ },
+ "entries": [
+  {
+   "file": "js/modes/dock.js",
+   "rule": "P1",
+   "snippet": "x: -30, y: -50",
+   "count": 1,
+   "group": "c"
+  },
+  {
+   "file": "js/modes/dock.js",
+   "rule": "P1",
+   "snippet": "x: -60, y: -40",
+   "count": 1,
+   "group": "c"
+  },
+  {
+   "file": "js/modes/dock.js",
+   "rule": "P4",
+   "snippet": "x0: -320",
+   "count": 1,
+   "group": "c"
+  },
+  {
+   "file": "js/modes/dock.js",
+   "rule": "P4",
+   "snippet": "y0: -340",
+   "count": 1,
+   "group": "c"
+  },
+  {
+   "file": "js/modes/dock.js",
+   "rule": "P4",
+   "snippet": "x1: 280",
+   "count": 1,
+   "group": "c"
+  },
+  {
+   "file": "js/modes/dock.js",
+   "rule": "P4",
+   "snippet": "y1: 260",
+   "count": 1,
+   "group": "c"
+  },
+  {
+   "file": "js/modes/dock.js",
+   "rule": "P1",
+   "snippet": "x: -64, y: 74",
+   "count": 1,
+   "group": "c"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P3",
+   "snippet": "610",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P1",
+   "snippet": "x: 440, y: 115",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P2",
+   "snippet": "[275, 185, 95]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P1",
+   "snippet": "x: -398, y: -505",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P2",
+   "snippet": "[-610, -720, -830]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P5",
+   "snippet": "x: -441",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P5",
+   "snippet": "x: -535",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P5",
+   "snippet": "y: -980",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P1",
+   "snippet": "x: -500, y: -700",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P1",
+   "snippet": "x: -480, y: -860",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P1",
+   "snippet": "x: -470, y: -560",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P1",
+   "snippet": "x: 3480, y: -1440",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P1",
+   "snippet": "x: 3500, y: -1500",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P2",
+   "snippet": "[0, 130]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P2",
+   "snippet": "[70, 120]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P2",
+   "snippet": "[330, 110]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P2",
+   "snippet": "[150, 120]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P1",
+   "snippet": "x: 3450, y: -1420",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P2",
+   "snippet": "[-420, 1]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P2",
+   "snippet": "[700, 1]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P2",
+   "snippet": "[1020, -1]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P2",
+   "snippet": "[-160, -1]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P2",
+   "snippet": "[255, 233, 160]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P2",
+   "snippet": "[124, 196, 236]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P2",
+   "snippet": "[158, 212, 242]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P2",
+   "snippet": "[192, 228, 248]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P2",
+   "snippet": "[222, 241, 252]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P2",
+   "snippet": "[246, 251, 255]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/nav.js",
+   "rule": "P2",
+   "snippet": "[36, 76, 116]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/race.js",
+   "rule": "P1",
+   "snippet": "x: -290, y: -640",
+   "count": 1,
+   "group": "a"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: 52.6, y: -30.2",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: -84, y: -8",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P2",
+   "snippet": "[-118, 12]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P2",
+   "snippet": "[118, -40]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P4",
+   "snippet": "x0: -300",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P4",
+   "snippet": "y0: -300",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P4",
+   "snippet": "x1: 300",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P4",
+   "snippet": "y1: 300",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: -31, y: 45",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: -78, y: -72",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: -100, y: -135",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: 22, y: -64",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: 140, y: -90",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: 180, y: -175",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: -60, y: -40",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: 15, y: -52",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: -88, y: -92",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: -175, y: -330",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: -265, y: -250",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: -30, y: -68",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P2",
+   "snippet": "[-220, -300]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P2",
+   "snippet": "[-262, -342]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P2",
+   "snippet": "[-305, -305]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P2",
+   "snippet": "[-250, -392]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P2",
+   "snippet": "[-322, -372]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P2",
+   "snippet": "[-200, -362]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: -230, y: -290",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: -140, y: -470",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: -320, y: -520",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: -60, y: -120",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: 3750, y: -2000",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: -225, y: -470",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: -470, y: -215",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: -455, y: -70",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: -490, y: -295",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P1",
+   "snippet": "x: -400, y: -150",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P2",
+   "snippet": "[-170, -170]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P2",
+   "snippet": "[-250, -215]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P2",
+   "snippet": "[-130, -250]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P2",
+   "snippet": "[-290, -150]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P2",
+   "snippet": "[-200, -300]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rib.js",
+   "rule": "P2",
+   "snippet": "[-90, -200]",
+   "count": 1,
+   "group": "d"
+  },
+  {
+   "file": "js/modes/rowschool.js",
+   "rule": "P1",
+   "snippet": "x: 3750, y: -2000",
+   "count": 3,
+   "group": "c"
+  },
+  {
+   "file": "js/modes/rowschool.js",
+   "rule": "P1",
+   "snippet": "x: 480, y: -1050",
+   "count": 1,
+   "group": "c"
+  },
+  {
+   "file": "js/modes/rowschool.js",
+   "rule": "P1",
+   "snippet": "x: 4, y: 0",
+   "count": 1,
+   "group": "c"
+  },
+  {
+   "file": "js/modes/rowschool.js",
+   "rule": "P1",
+   "snippet": "x: 2600, y: -2270",
+   "count": 1,
+   "group": "c"
+  },
+  {
+   "file": "js/modes/rowschool.js",
+   "rule": "P1",
+   "snippet": "x: 62, y: -48",
+   "count": 1,
+   "group": "c"
+  },
+  {
+   "file": "js/modes/rowschool.js",
+   "rule": "P1",
+   "snippet": "x: -46, y: -50",
+   "count": 1,
+   "group": "c"
+  },
+  {
+   "file": "js/modes/rowschool.js",
+   "rule": "P1",
+   "snippet": "x: -8, y: 0",
+   "count": 1,
+   "group": "c"
+  },
+  {
+   "file": "js/modes/rowschool.js",
+   "rule": "P1",
+   "snippet": "x: -95, y: -40",
+   "count": 1,
+   "group": "c"
+  },
+  {
+   "file": "js/modes/rowschool.js",
+   "rule": "P1",
+   "snippet": "x: 60, y: 70",
+   "count": 1,
+   "group": "c"
+  },
+  {
+   "file": "js/modes/rowschool.js",
+   "rule": "P1",
+   "snippet": "x: -80, y: 75",
+   "count": 1,
+   "group": "c"
+  },
+  {
+   "file": "js/modes/sail.js",
+   "rule": "P4",
+   "snippet": "x0: -560",
+   "count": 1,
+   "group": "b"
+  },
+  {
+   "file": "js/modes/sail.js",
+   "rule": "P4",
+   "snippet": "y0: -960",
+   "count": 1,
+   "group": "b"
+  },
+  {
+   "file": "js/modes/sail.js",
+   "rule": "P4",
+   "snippet": "x1: 420",
+   "count": 1,
+   "group": "b"
+  },
+  {
+   "file": "js/modes/sail.js",
+   "rule": "P4",
+   "snippet": "y1: 60",
+   "count": 1,
+   "group": "b"
+  },
+  {
+   "file": "js/modes/sail.js",
+   "rule": "P1",
+   "snippet": "x: -46, y: -64",
+   "count": 1,
+   "group": "b"
+  },
+  {
+   "file": "js/modes/school.js",
+   "rule": "P5",
+   "snippet": "x: P.cx != null ? P.cx : -80",
+   "count": 1,
+   "group": "b"
+  },
+  {
+   "file": "js/modes/school.js",
+   "rule": "P5",
+   "snippet": "y: P.cy != null ? P.cy : -700 ",
+   "count": 1,
+   "group": "b"
+  },
+  {
+   "file": "js/modes/soslag.js",
+   "rule": "P1",
+   "snippet": "x: -290, y: -640",
+   "count": 1,
+   "group": "a"
+  },
+  {
+   "file": "js/ui/app.js",
+   "rule": "P2",
+   "snippet": "[110, 26, 96]",
+   "count": 1,
+   "reason": "skyline tower silhouettes (screen px), not harbour positions"
+  },
+  {
+   "file": "js/ui/app.js",
+   "rule": "P2",
+   "snippet": "[140, 34, 58]",
+   "count": 1,
+   "reason": "skyline tower silhouettes (screen px), not harbour positions"
+  },
+  {
+   "file": "js/ui/app.js",
+   "rule": "P2",
+   "snippet": "[182, 22, 120]",
+   "count": 1,
+   "reason": "skyline tower silhouettes (screen px), not harbour positions"
+  },
+  {
+   "file": "js/ui/app.js",
+   "rule": "P2",
+   "snippet": "[208, 30, 82]",
+   "count": 1,
+   "reason": "skyline tower silhouettes (screen px), not harbour positions"
+  },
+  {
+   "file": "js/ui/app.js",
+   "rule": "P2",
+   "snippet": "[246, 40, 64]",
+   "count": 1,
+   "reason": "skyline tower silhouettes (screen px), not harbour positions"
+  },
+  {
+   "file": "js/ui/app.js",
+   "rule": "P2",
+   "snippet": "[300, 18, 104]",
+   "count": 1,
+   "reason": "skyline tower silhouettes (screen px), not harbour positions"
+  },
+  {
+   "file": "js/ui/app.js",
+   "rule": "P2",
+   "snippet": "[322, 28, 76]",
+   "count": 1,
+   "reason": "skyline tower silhouettes (screen px), not harbour positions"
+  },
+  {
+   "file": "js/ui/app.js",
+   "rule": "P2",
+   "snippet": "[360, 46, 52]",
+   "count": 1,
+   "reason": "skyline tower silhouettes (screen px), not harbour positions"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[125, -32]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[-130, -60]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[70, -150]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P1",
+   "snippet": "x: 0, y: -350",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P4",
+   "snippet": "x0: -1100",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P4",
+   "snippet": "y0: -3600",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P4",
+   "snippet": "x1: 5000",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P4",
+   "snippet": "y1: 700",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[740, 600]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[790, -120]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[900, -290]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[1240, -280]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[-800, 900]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[-700, -300]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[-720, -1800]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[1560, -1180]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[1640, -760]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[2350, -500]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[3600, -1080]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[-300, -900]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[-120, -760]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[-40, -560]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[-180, -480]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[-340, -560]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[-380, -760]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[120, -78]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[200, -108]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[230, -200]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[180, -320]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[330, -330]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[390, -240]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[300, -170]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[215, -125]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[140, -95]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[470, 110]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[560, 60]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[1300, -1900]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[1600, -3000]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[1250, -2600]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[900, -1700]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[500, 120]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[3750, -1580]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[3600, -2000]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[3750, -2420]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[3900, -2000]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[2200, -2000]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[2800, -2300]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[3200, -3000]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[2900, -3400]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[2200, -3200]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[1900, -2500]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[4600, -500]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[4300, -2000]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[4100, -4300]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[4400, -4300]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[4650, -2000]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[4800, -500]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[-500, -300]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[200, -700]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[900, -400]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[400, 0]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[0, -1100]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[700, -1300]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[1100, -900]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[300, -800]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[2500, -1200]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[3300, -1600]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[3000, -2400]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[2300, -1900]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[-300, -600]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[-100, -100]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[-500, 50]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[-650, -500]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P3",
+   "snippet": "610",
+   "count": 2,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P1",
+   "snippet": "x: -25, y: -355",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P1",
+   "snippet": "x: 60, y: 60",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/hub.js",
+   "rule": "P2",
+   "snippet": "[-105, -485]",
+   "count": 1,
+   "group": "f"
+  },
+  {
+   "file": "js/ui/xmas.js",
+   "rule": "P2",
+   "snippet": "[-360, 120]",
+   "count": 1,
+   "group": "e"
+  },
+  {
+   "file": "js/ui/xmas.js",
+   "rule": "P2",
+   "snippet": "[510, -110]",
+   "count": 1,
+   "group": "e"
+  },
+  {
+   "file": "js/ui/xmas.js",
+   "rule": "P2",
+   "snippet": "[-604, -54]",
+   "count": 1,
+   "group": "e"
+  },
+  {
+   "file": "js/ui/xmas.js",
+   "rule": "P2",
+   "snippet": "[-443, -812]",
+   "count": 1,
+   "group": "e"
+  },
+  {
+   "file": "js/ui/xmas.js",
+   "rule": "P2",
+   "snippet": "[-453, -425]",
+   "count": 1,
+   "group": "e"
+  },
+  {
+   "file": "js/ui/xmas.js",
+   "rule": "P2",
+   "snippet": "[330, -230]",
+   "count": 1,
+   "group": "e"
+  },
+  {
+   "file": "js/ui/xmas.js",
+   "rule": "P2",
+   "snippet": "[4137, -1469]",
+   "count": 1,
+   "group": "e"
+  },
+  {
+   "file": "js/ui/xmas.js",
+   "rule": "P2",
+   "snippet": "[1010, -1558]",
+   "count": 1,
+   "group": "e"
+  },
+  {
+   "file": "js/ui/xmas.js",
+   "rule": "P2",
+   "snippet": "[450, 30]",
+   "count": 1,
+   "group": "e"
+  },
+  {
+   "file": "js/ui/xmas.js",
+   "rule": "P2",
+   "snippet": "[300, -727]",
+   "count": 1,
+   "group": "e"
+  },
+  {
+   "file": "js/ui/xmas.js",
+   "rule": "P2",
+   "snippet": "[-545, -560]",
+   "count": 1,
+   "group": "e"
+  },
+  {
+   "file": "js/render/scene.js",
+   "rule": "P4",
+   "snippet": "x0: 0",
+   "count": 1,
+   "group": "f",
+   "reason": "normalised view rectangle (0..1), not a world box"
+  },
+  {
+   "file": "js/render/scene.js",
+   "rule": "P4",
+   "snippet": "y0: 0",
+   "count": 1,
+   "group": "f",
+   "reason": "normalised view rectangle (0..1), not a world box"
+  },
+  {
+   "file": "js/render/scene.js",
+   "rule": "P4",
+   "snippet": "x1: 1",
+   "count": 1,
+   "group": "f",
+   "reason": "normalised view rectangle (0..1), not a world box"
+  },
+  {
+   "file": "js/render/scene.js",
+   "rule": "P4",
+   "snippet": "y1: 1",
+   "count": 1,
+   "group": "f",
+   "reason": "normalised view rectangle (0..1), not a world box"
+  },
+  {
+   "file": "js/net/lobby.js",
+   "rule": "P2",
+   "snippet": "[20, 60, 180]",
+   "count": 1,
+   "group": "a",
+   "reason": "countdown seconds option list [20,60,180], not a position"
+  },
+  {
+   "file": "js/core/wind.js",
+   "rule": "P4",
+   "snippet": "x0: -600",
+   "count": 1,
+   "reason": "default wind-field box when the caller passes none (callers pass venue bounds); not a harbour position"
+  },
+  {
+   "file": "js/core/wind.js",
+   "rule": "P4",
+   "snippet": "y0: -600",
+   "count": 1,
+   "reason": "default wind-field box when the caller passes none (callers pass venue bounds); not a harbour position"
+  },
+  {
+   "file": "js/core/wind.js",
+   "rule": "P4",
+   "snippet": "x1: 600",
+   "count": 1,
+   "reason": "default wind-field box when the caller passes none (callers pass venue bounds); not a harbour position"
+  },
+  {
+   "file": "js/core/wind.js",
+   "rule": "P4",
+   "snippet": "y1: 600",
+   "count": 1,
+   "reason": "default wind-field box when the caller passes none (callers pass venue bounds); not a harbour position"
+  }
+ ]
+}

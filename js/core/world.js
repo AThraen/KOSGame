@@ -448,6 +448,8 @@
       zones: D.zones.filter(z => (z.poly ? keep(z.poly) : inBounds(b, z.x, z.y, z.r))),
       courseArea: def.courseArea || null,
       info: def.info || null,
+      // named anchors / tuning values of this venue (spec 4.3): plain data, read through KOS.World.anchor() / KOS.World.tune()
+      anchors: def.anchors || {}, tune: def.tune || {},
     };
     for (const k of ['land', 'piers', 'breakwaters']) for (const p of v[k]) if (!p._bb) Object.defineProperty(p, '_bb', { value: bboxOf(p), enumerable: false });
     for (const z of v.depth) Object.defineProperty(z, '_bb', { value: bboxOf(z.poly), enumerable: false });
@@ -494,6 +496,8 @@
   const LEGACY_DATA = {
     coast: COAST, islands: [], breakwaters: BREAKWATERS, piers: PIERS, depth: DEPTH, defaultDepth: DEPTH_DEFAULT, buoys: BUOYS, lights: LIGHTS,
     lanes: LANES, zones: ZONES, landmarks: LANDMARKS, labels: LABELS, berths: BERTHS, slip: SLIP, jetties: JETTIES, venues: LEGACY_VENUE_DEFS,
+    // global (not venue-bound) anchors: channel, hub.*, xmas.*, rib.*, nav.*, rowschool.*, halloween.*, sound.* (spec 4.3). Empty-but-valid until the step-1 mode commits fill it with today's values.
+    anchors: {},
     poi: {
       club: { x: 60, y: 60 }, pier: { x: 10, y: -30 }, rib: { x: 56, y: -40 }, school: { x: -300, y: -150 },
       bay: { x: -290, y: -640 }, rules: { x: 200, y: -560 }, nav: { x: chanX(-700), y: -700 }, race: { x: 3750, y: -2000 },
@@ -510,14 +514,20 @@
     return {
       coast, islands, breakwaters: tagged(T.breakwaters), piers, depth: T.depth, defaultDepth: T.defaultDepth, buoys: T.buoys, lights: T.lights,
       lanes: T.lanes, zones: T.zones, landmarks: T.landmarks.map(l => (l.polyOf ? Object.assign({}, l, { poly: (piers.find(p => p.id === l.polyOf) || {}).poly || null }) : l)),
-      labels: T.labels, berths: T.berths, slip: T.slip, jetties, venues: T.venues, poi: T.poi,
+      labels: T.labels, berths: T.berths, slip: T.slip, jetties, venues: T.venues, poi: T.poi, anchors: T.anchors || {},
     };
+  }
+  function deepFreeze(o) {
+    if (o && typeof o === 'object' && !Object.isFrozen(o)) { Object.freeze(o); for (const k of Object.keys(o)) deepFreeze(o[k]); }
+    return o;
   }
   function buildSet(variant) {
     const T = KOS.WorldData && KOS.WorldData.true;
     const D = variant === 'true' && T ? fromBaked(T) : LEGACY_DATA;
     const vs = {};
     for (const def of D.venues) vs[def.id] = makeVenue(def, D);
+    // anchors are read-only data: freeze so a mode that mutates one in place fails loudly instead of corrupting the map
+    deepFreeze(D.anchors); for (const id of Object.keys(vs)) { deepFreeze(vs[id].anchors); deepFreeze(vs[id].tune); }
     return { D, venues: vs };
   }
   function pickVariant() {
@@ -639,6 +649,33 @@
     return true;
   }
 
+  // ------------------------------------------------------------------ named anchors and tune values (true-scale spec 4.3)
+  // anchor(scope, name[, fallback])  scope = venue id or venue object (that venue's anchors) or 'global' / null (W.anchors).
+  // name may be dotted ('mooringBuoys', 'swim.spawn'). A missing anchor THROWS, unless a fallback is passed: then the fallback is
+  // returned and the miss is recorded in W.misses ({kind, scope, name, variant}) so tests (the 'world' suite sweep) see every
+  // silent fallback. Modes must call this when an activity starts, never at module load (use() swaps the data in place).
+  const misses = [];
+  function dig(table, name) {
+    let o = table;
+    for (const k of String(name).split('.')) { if (o == null || typeof o !== 'object' || !Object.prototype.hasOwnProperty.call(o, k)) return undefined; o = o[k]; }
+    return o;
+  }
+  function tableOf(scope, kind) {
+    if (scope == null || scope === 'global') return W.anchors; // (a global tune value lives in the same table)
+    const v = getV(scope);
+    return v ? v[kind === 'tune' ? 'tune' : 'anchors'] : undefined;
+  }
+  function lookupNamed(kind, scope, name, fallback) {
+    const t = tableOf(scope, kind), val = t === undefined ? undefined : dig(t, name);
+    if (val !== undefined) return val;
+    const sc = scope == null ? 'global' : (typeof scope === 'string' ? scope : scope.id);
+    if (arguments.length >= 4 && fallback !== undefined) { misses.push({ kind, scope: sc, name, variant: W.variant }); return fallback; }
+    throw new Error('KOS.World.' + kind + ': missing ' + kind + ' "' + sc + '.' + name + '" on the ' + W.variant + ' world');
+  }
+  function anchor(scope, name, fallback) { return arguments.length >= 3 ? lookupNamed('anchor', scope, name, fallback) : lookupNamed('anchor', scope, name); }
+  function tune(scope, name, fallback) { return arguments.length >= 3 ? lookupNamed('tune', scope, name, fallback) : lookupNamed('tune', scope, name); }
+  function hasAnchor(scope, name) { const t = tableOf(scope, 'anchor'); return t !== undefined && dig(t, name) !== undefined; }
+
   const W = (KOS.World = {
     variant,
     venues,
@@ -647,6 +684,7 @@
     isLand, isSolid, depthAt, depthSmooth, hit, nearestShore, inZone, clearPath,
     // the whole shared world (for the hub map and previews)
     global: null, poi: null, geo: null,
+    anchor, tune, hasAnchor, anchors: null, misses,
     chanX, // legacy channel axis (the true variant gets a channel anchor in a later step)
     util: { pointInPoly, polyNearest, bboxOf, strip, rectFrom, rectAt, ellipse },
     // rebuild the venues for another variant on this same object (tools/tests; browsers reload instead)
@@ -658,6 +696,7 @@
       W.global = { coast: D.coast, islands: D.islands, breakwaters: D.breakwaters, piers: D.piers, depth: D.depth, defaultDepth: D.defaultDepth, buoys: D.buoys, lights: D.lights, lanes: D.lanes, zones: D.zones, landmarks: D.landmarks, labels: D.labels, berths: D.berths, slip: D.slip, jetties: D.jetties };
       // points of interest in world meters (used by the hub map pins and by modes for camera intros)
       W.poi = D.poi;
+      W.anchors = D.anchors; misses.length = 0;
       W.geo = variant === 'true' && KOS.Geo ? KOS.Geo.make(KOS.WorldData.true.meta.geo.origin) : null;
       return W;
     },

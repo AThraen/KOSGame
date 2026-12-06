@@ -225,6 +225,7 @@ host.finish({stars /*0..3*/, score, timeMs, success, stats: {...}, msgKey, msgVa
   plays the same every time.
 - Start every challenge inside the venue's water. Check spots with `KOS.World.isSolid`, `depthAt(v, x, y) > draft + 0.3`
   and `inZone(v, x, y, 'swim')` (sail.js `okSpot`). Mind the swim zone along Svanemøllestranden.
+- Never write a harbour coordinate or distance in a mode. Read it from the world: `KOS.World.anchor(venueId|'global', 'name.path'[, fallback])` and `KOS.World.tune(venueId, 'name')`, **when the activity starts**, not at file load (`KOS.World.use()` swaps the data in place, so a load-time capture tests the wrong map). A missing anchor throws; a fallback you pass is returned and logged in `KOS.World.misses`. Anchors are frozen plain data. `node tools/run-tests.js world` fails on a new coordinate literal (`tools/world-literals.js`, allowlist `tools/world-literals-allow.json`) and on a new unchecked fallback (`tools/world-sweep-baseline.json`).
 - Show the player where to go: an edge arrow with the distance, a pulsing ring on the next mark, and a coach line at the start.
 - Phones first: check 390×844 and 844×390. Keep the centre of the screen (the boat) free of panels.
 - `destroy()` must leave nothing behind: DOM, listeners (KOS.Events, window, layer), audio loops, timers.

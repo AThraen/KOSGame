@@ -350,6 +350,15 @@ function bake(F) {
   for (const z of OVR.depthPolys || []) depth.push({ id: z.id, d: z.d, poly: z.poly });
   // 10. venues (game metres, authored against the baked coast in the overrides) + poi
   const venues = OVR.venues.map(v => JSON.parse(JSON.stringify(v)));
+  // named anchors/tune (spec 4.3): until the true values are authored (steps 6-7) the true variant carries the LEGACY values as
+  // placeholders, copied from the legacy world; an entry in the overrides (anchors / venue.anchors / venue.tune) wins per top-level key
+  const clone = (o) => JSON.parse(JSON.stringify(o || {}));
+  const anchors = Object.assign(clone(KOS.World.anchors), clone(OVR.anchors));
+  for (const v of venues) {
+    const lv = KOS.World.get(v.id);
+    v.anchors = Object.assign(clone(lv && lv.anchors), v.anchors || {});
+    v.tune = Object.assign(clone(lv && lv.tune), v.tune || {});
+  }
   // 11. override sanity: every override feature must touch water/land as intended (warnings only)
   for (const j of jetties) { if (!U.pointInPoly(j.x, j.y, coast)) warn.push('placeholder jetty ' + j.id + ' root is not on land'); }
   const placeholderBerths = LG.berths.map(b => Object.assign({}, b));
@@ -365,7 +374,7 @@ function bake(F) {
     coast, islands, breakwaters, piers: clubPiers.concat(piers), depth, defaultDepth: 3.5,
     buoys: [], lights, lanes: [], zones: [],
     landmarks, labels, berths: placeholderBerths, slip: Object.assign({}, LG.slip), jetties, venues,
-    poi: OVR.poi,
+    poi: OVR.poi, anchors,
   };
 }
 function centroid(pts) { let x = 0, y = 0; const n = pts.length - 1 || 1; for (let i = 0; i < n; i++) { x += pts[i][0]; y += pts[i][1]; } return [x / n, y / n]; }

@@ -106,6 +106,102 @@ function legacyHash() {
   W.use('legacy');
 }
 
+// ---- 3b. named anchors and tune values (spec 4.3): API, structure on both variants, missing-anchor behaviour
+{
+  const isPt = (p) => Array.isArray(p) ? p.length >= 2 && p.every(Number.isFinite) : p && Number.isFinite(p.x) && Number.isFinite(p.y);
+  const plain = (o, path) => { // anchors are plain data: no functions, no NaN, no cycles
+    if (o === null || ['string', 'boolean'].includes(typeof o)) return true;
+    if (typeof o === 'number') return Number.isFinite(o);
+    if (Array.isArray(o)) return o.every((v, i) => plain(v, path + '[' + i + ']'));
+    if (typeof o === 'object') return Object.keys(o).every(k => plain(o[k], path + '.' + k));
+    return false;
+  };
+  for (const variant of ['legacy', 'true']) {
+    W.use(variant);
+    const tag = variant + ': ';
+    ok(W.anchors && typeof W.anchors === 'object' && !Array.isArray(W.anchors), tag + 'KOS.World.anchors is an object');
+    ok(plain(W.anchors, 'anchors'), tag + 'global anchors are plain data');
+    ok(Object.isFrozen(W.anchors), tag + 'global anchors are frozen (read-only)');
+    for (const id of W.ids) {
+      const v = W.get(id);
+      ok(v.anchors && typeof v.anchors === 'object' && v.tune && typeof v.tune === 'object', tag + id + ' has anchors and tune tables');
+      ok(plain(v.anchors, id) && plain(v.tune, id), tag + id + ' anchors/tune are plain data');
+      ok(Object.isFrozen(v.anchors) && Object.isFrozen(v.tune), tag + id + ' anchors/tune are frozen');
+      // any anchor that is a point must be water (spec 6 anchor sanity), unless marked onLand; checked for the entries that look like points
+      for (const k of Object.keys(v.anchors)) {
+        const a = v.anchors[k];
+        if (a && typeof a === 'object' && !Array.isArray(a) && isPt(a) && !a.onLand) ok(!W.isSolid(v, a.x, a.y), tag + id + '.' + k + ' point is not solid');
+      }
+    }
+    // API behaviour
+    const m0 = W.misses.length;
+    let threw = null; try { W.anchor('bay', '__no_such_anchor__'); } catch (e) { threw = e; }
+    ok(threw && /missing anchor "bay.__no_such_anchor__"/.test(threw.message) && threw.message.includes(variant), tag + 'a missing anchor throws a clear error');
+    threw = null; try { W.tune('pier', 'nope'); } catch (e) { threw = e; }
+    ok(threw && /missing tune "pier.nope"/.test(threw.message), tag + 'a missing tune value throws');
+    threw = null; try { W.anchor('nowhere', 'x'); } catch (e) { threw = e; }
+    ok(threw && /missing anchor "nowhere.x"/.test(threw.message), tag + 'an unknown venue throws, not a TypeError');
+    ok(W.misses.length === m0, tag + 'a throw is not recorded as a fallback');
+    const fb = { x: 1, y: 2 };
+    ok(W.anchor('bay', '__no_such_anchor__', fb) === fb && W.misses.length === m0 + 1 && W.misses[m0].name === '__no_such_anchor__' && W.misses[m0].variant === variant, tag + 'a fallback is returned AND recorded in KOS.World.misses (silent fallbacks are flagged)');
+    ok(W.tune('bay', 'nope', 0) === 0 && W.misses.length === m0 + 2, tag + 'a falsy fallback (0) is honoured and recorded');
+    ok(W.hasAnchor('bay', '__no_such_anchor__') === false && W.hasAnchor('global', 'a.b.c') === false, tag + 'hasAnchor is false for missing names');
+    W.misses.length = 0;
+  }
+  // dotted names, global scope and venue objects resolve on an injected table (the real tables are empty until the mode commits fill them)
+  W.use('legacy');
+  const gT = W.anchors, bT = W.get('bay').anchors, tT = W.get('bay').tune;
+  W.anchors = { channel: { p: [1, 2], hw: 40 }, hub: { focus: { x: 5, y: 6 } } }; W.get('bay').anchors = { swim: { spawn: { x: 3, y: 4 } } }; W.get('bay').tune = { maxB: 240 };
+  ok(W.anchor('global', 'channel.hw') === 40 && W.anchor(null, 'hub.focus').y === 6, 'dotted names resolve in the global scope');
+  ok(W.anchor('bay', 'swim.spawn').x === 3 && W.anchor(W.get('bay'), 'swim.spawn').y === 4, 'dotted names resolve on a venue (id or object)');
+  ok(W.tune('bay', 'maxB') === 240 && W.hasAnchor('bay', 'swim.spawn') && W.hasAnchor('global', 'channel.p'), 'tune and hasAnchor read the same tables');
+  W.anchors = gT; W.get('bay').anchors = bT; W.get('bay').tune = tT; W.misses.length = 0;
+  // use() swaps the tables in place and clears the miss log
+  W.anchor('bay', 'zz', 1); ok(W.misses.length === 1, 'miss recorded before use()');
+  const wsame = W; W.use('true'); ok(KOS.World === wsame && W.misses.length === 0 && W.anchors !== gT, 'use() swaps anchors in place and clears the miss log'); W.use('legacy');
+  ok(legacyHash() === '0aab4b1306b0c54dead3db1b5468dca42a0d0b39 116425', 'adding anchors/tune left the legacy map hash unchanged');
+  // the true variant keeps the same anchor/tune values as legacy until the true ones are authored (placeholder rule, step 1)
+  const leg = {}, tru = {};
+  W.use('legacy'); leg.g = JSON.stringify(W.anchors); for (const id of W.ids) leg[id] = JSON.stringify([W.get(id).anchors, W.get(id).tune]);
+  W.use('true'); tru.g = JSON.stringify(W.anchors); for (const id of W.ids) tru[id] = JSON.stringify([W.get(id).anchors, W.get(id).tune]);
+  ok(leg.g === tru.g && W.ids.every(id => leg[id] === tru[id]), 'true variant carries the legacy anchors/tune as placeholders (until the true values are authored)');
+  W.use('legacy');
+}
+
+// ---- 3c. no-literals lint (spec 4.3 / 6 / 14.6): world coordinates in the shipped modes/ui/render files must come from anchors
+{
+  const L = require('./world-literals.js');
+  const allow = L.loadAllow();
+  const r = L.check(L.scan(allow.exemptFiles), allow);
+  ok(r.over.length === 0, 'no new world-coordinate literals outside tools/world-literals-allow.json' + (r.over.length ? ': ' + r.over.slice(0, 8).map(o => o.file + ':' + o.lines.join(',') + ' ' + o.snippet).join(' | ') + (r.over.length > 8 ? ' ... (+' + (r.over.length - 8) + ')' : '') + ' (read an anchor via KOS.World.anchor(), or, if it is a local-frame/non-coordinate number, add an allowlist entry with a reason)' : ''));
+  ok(r.stale.length === 0, 'allowlist has no stale entries (shrink tools/world-literals-allow.json when literals move to anchors)' + (r.stale.length ? ': ' + r.stale.slice(0, 8).map(o => o.file + ' ' + o.snippet + ' (allowed ' + o.allowed + ', found ' + o.found + ')').join(' | ') : ''));
+  ok(allow.entries.every(e => e.file && e.rule && e.snippet && e.count > 0), 'allowlist entries are well formed');
+  ok(Object.keys(allow.exemptFiles).every(f => fs.existsSync(path.join(ROOT, f)) && allow.exemptFiles[f].length > 10), 'every exempt file exists and has a reason');
+  ok(allow.entries.filter(e => e.reason).every(e => e.reason.length > 10), 'justified entries carry a reason');
+  // scanner self-test: it must see the literal shapes it is meant to catch
+  const sample = ['const A = { x: -46, y: -64 };', 'const B = [3750, -2000];', 'const C = { x0: -560, y0: -960, x1: 420, y1: 60 };', 'const D = 610 - 0.36 * y;', 'const E = { x: P.cx != null ? P.cx : -80, y: 5 };', 'const F = { x: 0, y: 0 };  // origin', '// { x: 123, y: 456 } in a comment', 'const G = [1, 2];'].join('\n');
+  const hits = L.scanText('sample.js', sample);
+  const rules = hits.map(h => h.rule + ':' + h.snippet);
+  ok(rules.includes('P1:x: -46, y: -64') && rules.includes('P2:[3750, -2000]') && rules.some(s => s.startsWith('P4:x0')) && rules.some(s => s.startsWith('P3:')) && rules.some(s => s.startsWith('P5:x: P.cx')), 'lint self-test: pairs, arrays, boxes, channel constant and ternary defaults are caught (' + rules.join(' | ') + ')');
+  ok(!rules.some(s => s.includes('123') || s.includes('x: 0, y: 0') || s.includes('[1, 2]')), 'lint self-test: comments, (0, 0) and small arrays are not hits');
+}
+
+// ---- 3d. placement-sweep baseline (spec 6): silent fallback sites per mode must not get worse; anchor misses must stay at zero
+{
+  const base = JSON.parse(fs.readFileSync(path.join(__dirname, 'world-sweep-baseline.json'), 'utf8')).legacy;
+  W.use('legacy');
+  const counts = {};
+  for (const s of base.sites) {
+    const src = fs.readFileSync(path.join(ROOT, s.file), 'utf8');
+    const n = s.count === 0 && s.re === '^$' ? 0 : (src.match(new RegExp(s.re, 'g')) || []).length;
+    counts[s.mode] = (counts[s.mode] || 0) + (s.flagged ? 0 : n);
+    ok(n <= s.count, 'sweep baseline: ' + s.mode + ' ' + s.kind + ' sites ' + n + ' <= baseline ' + s.count + (n > s.count ? ' (a NEW unchecked fallback: make it checked or flag it)' : ''));
+    if (n < s.count) console.log('  note: sweep baseline for ' + s.mode + ' "' + s.kind + '" improved (' + n + ' < ' + s.count + '): update tools/world-sweep-baseline.json');
+  }
+  ok(W.misses.length === base.anchorMisses, 'sweep baseline: anchor fallbacks recorded on legacy = ' + base.anchorMisses + ' (got ' + W.misses.length + ')');
+  console.log('  sweep baseline (legacy, unchecked fallback sites per mode): ' + Object.keys(counts).map(k => k + '=' + counts[k]).join(' '));
+}
+
 // ---- 4. token hygiene: a fake token must never reach stdout, stderr, the cache dir or the baked file
 function run(args, env) {
   return new Promise((resolve) => {
