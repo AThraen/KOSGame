@@ -14,55 +14,6 @@
  },
  "entries": [
   {
-   "file": "js/modes/dock.js",
-   "rule": "P1",
-   "snippet": "x: -30, y: -50",
-   "count": 1,
-   "group": "c"
-  },
-  {
-   "file": "js/modes/dock.js",
-   "rule": "P1",
-   "snippet": "x: -60, y: -40",
-   "count": 1,
-   "group": "c"
-  },
-  {
-   "file": "js/modes/dock.js",
-   "rule": "P4",
-   "snippet": "x0: -320",
-   "count": 1,
-   "group": "c"
-  },
-  {
-   "file": "js/modes/dock.js",
-   "rule": "P4",
-   "snippet": "y0: -340",
-   "count": 1,
-   "group": "c"
-  },
-  {
-   "file": "js/modes/dock.js",
-   "rule": "P4",
-   "snippet": "x1: 280",
-   "count": 1,
-   "group": "c"
-  },
-  {
-   "file": "js/modes/dock.js",
-   "rule": "P4",
-   "snippet": "y1: 260",
-   "count": 1,
-   "group": "c"
-  },
-  {
-   "file": "js/modes/dock.js",
-   "rule": "P1",
-   "snippet": "x: -64, y: 74",
-   "count": 1,
-   "group": "c"
-  },
-  {
    "file": "js/modes/nav.js",
    "rule": "P3",
    "snippet": "610",
@@ -558,76 +509,6 @@
    "snippet": "[-90, -200]",
    "count": 1,
    "group": "d"
-  },
-  {
-   "file": "js/modes/rowschool.js",
-   "rule": "P1",
-   "snippet": "x: 3750, y: -2000",
-   "count": 3,
-   "group": "c"
-  },
-  {
-   "file": "js/modes/rowschool.js",
-   "rule": "P1",
-   "snippet": "x: 480, y: -1050",
-   "count": 1,
-   "group": "c"
-  },
-  {
-   "file": "js/modes/rowschool.js",
-   "rule": "P1",
-   "snippet": "x: 4, y: 0",
-   "count": 1,
-   "group": "c"
-  },
-  {
-   "file": "js/modes/rowschool.js",
-   "rule": "P1",
-   "snippet": "x: 2600, y: -2270",
-   "count": 1,
-   "group": "c"
-  },
-  {
-   "file": "js/modes/rowschool.js",
-   "rule": "P1",
-   "snippet": "x: 62, y: -48",
-   "count": 1,
-   "group": "c"
-  },
-  {
-   "file": "js/modes/rowschool.js",
-   "rule": "P1",
-   "snippet": "x: -46, y: -50",
-   "count": 1,
-   "group": "c"
-  },
-  {
-   "file": "js/modes/rowschool.js",
-   "rule": "P1",
-   "snippet": "x: -8, y: 0",
-   "count": 1,
-   "group": "c"
-  },
-  {
-   "file": "js/modes/rowschool.js",
-   "rule": "P1",
-   "snippet": "x: -95, y: -40",
-   "count": 1,
-   "group": "c"
-  },
-  {
-   "file": "js/modes/rowschool.js",
-   "rule": "P1",
-   "snippet": "x: 60, y: 70",
-   "count": 1,
-   "group": "c"
-  },
-  {
-   "file": "js/modes/rowschool.js",
-   "rule": "P1",
-   "snippet": "x: -80, y: 75",
-   "count": 1,
-   "group": "c"
   },
   {
    "file": "js/ui/app.js",

@@ -151,7 +151,7 @@
     { id: 'dock.opti.buoy', order: 30, boat: 'opti', icon: 'buoy', minutes: 3, difficulty: 2, unlock: { after: 'dock.opti.leave' },
       title: { da: 'Tag fortøjningsbøjen · Optimist', en: 'Pick up the mooring buoy · Optimist' },
       desc: { da: 'Sejl op til bøjen med næsen mod vinden og stop lige ved den. Grib den med bådshagen!', en: 'Sail up to the buoy with the bow into the wind and stop right next to it. Grab it with the boat hook!' },
-      params: { windDeg: 270, windKn: 6, gust: 0.2, seed: 5, stages: [{ kind: 'buoy', buoy: { x: -30, y: -50 } }] } },
+      params: { windDeg: 270, windKn: 6, gust: 0.2, seed: 5, stages: [{ kind: 'buoy', buoy: { i: 0 } }] } },
     { id: 'dock.zest.jetty', order: 40, boat: 'zest', icon: 'anchor', minutes: 3, difficulty: 2, unlock: { stars: BOAT_STARS.zest },
       title: { da: 'Langs Langbroen · Zest', en: 'Alongside the long jetty · Zest' },
       desc: { da: 'Læg Zesten til langs Langbroen mellem to andre både. Vinden kommer lidt skråt – find den rigtige vinkel.', en: 'Bring the Zest alongside the long jetty between two other boats. The wind is a little on the angle – find the right line.' },
@@ -175,7 +175,7 @@
     { id: 'dock.hboat.buoy', order: 65, boat: 'hboat', icon: 'buoy', minutes: 4, difficulty: 4, unlock: { after: 'dock.hboat.jetty' },
       title: { da: 'Bøjen med H-båden', en: 'Mooring buoy · H-boat' },
       desc: { da: 'Tag fortøjningsbøjen med en tung kølbåd. Luf op i god tid – den stopper ikke af sig selv!', en: 'Pick up the mooring buoy in a heavy keelboat. Luff up in good time – she will not stop by herself!' },
-      params: { windDeg: 30, windKn: 9, gust: 0.25, seed: 10, stages: [{ kind: 'buoy', buoy: { x: -60, y: -40 } }] } },
+      params: { windDeg: 30, windKn: 9, gust: 0.25, seed: 10, stages: [{ kind: 'buoy', buoy: { i: 1 } }] } },
     { id: 'dock.rib.pontoon', order: 70, boat: 'rib', icon: 'rib', minutes: 3, difficulty: 2, unlock: { stars: BOAT_STARS.rib },
       title: { da: 'Til pontonen · RIB', en: 'To the pontoon · RIB' },
       desc: { da: 'Læg klubbens orange RIB til langs RIB-pontonen mellem de andre følgebåde. Brems med bak!', en: 'Bring the club\'s orange RIB alongside the RIB pontoon between the other coach boats. Brake with reverse!' },
@@ -253,7 +253,7 @@
     const st0 = stages[0];
     const windDir = P.windDeg != null ? U.rad(P.windDeg) : U.wrapPi(st0.target.heading + U.rad(P.windRel || 0));
     const wind = KOS.Wind.create({ dir: windDir, speed: P.windKn, gust: P.gust, shift: 0.08, seed: P.seed,
-      bounds: { x0: -320, y0: -340, x1: 280, y1: 260 } });
+      bounds: KOS.World.anchor('pier', 'windBox') });
     for (let i = 0; i < 120; i++) wind.update(0.5);
     const env = { wind, venue, assist, t: 0 };
     stages.forEach(placeStart);
@@ -334,10 +334,11 @@
           sg.poles = [facePt(f, at.s - half, L + 0.9), facePt(f, at.s + half, L + 0.9)];
         }
       } else if (def.kind === 'buoy') {
-        sg.buoy = { x: def.buoy.x, y: def.buoy.y, r: 0.38, id: 'mooring' };
-        sg.target = { x: def.buoy.x, y: def.buoy.y, heading: 0, side: 0, type: 'buoy' }; // heading set from the wind later
+        const mb = KOS.World.anchor('pier', 'mooringBuoys')[def.buoy.i];
+        sg.buoy = { x: mb.x, y: mb.y, r: 0.38, id: 'mooring' };
+        sg.target = { x: mb.x, y: mb.y, heading: 0, side: 0, type: 'buoy' }; // heading set from the wind later
       } else if (def.kind === 'slip') {
-        const sl = venue.slip || { x: -64, y: 74, heading: -40 * D2R };
+        const fb = KOS.World.anchor('global', 'slipFallback'), sl = venue.slip || { x: fb.x, y: fb.y, heading: fb.heading * D2R };
         const bowPt = add(sl, vec(sl.heading), 3.2);   // just off the end of the slipway ramp
         const h = U.wrapPi(sl.heading + Math.PI);
         const c = add(bowPt, vec(h), -L / 2);
@@ -396,6 +397,7 @@
       });
       cands.sort((a, b) => a.score - b.score);
       const c = cands[0];
+      sg.unsafeStart = c.score >= 100; // the +100 penalty won: even the best approach start is in unsafe water (flag only, behaviour unchanged)
       sg.start = { x: c.sp.x, y: c.sp.y, heading: c.H, speed: isRib ? 0 : U.ms(cls.polar(Math.abs(U.wrapPi(w - c.H)), P.windKn)) * 0.45 };
       sg.approach = c.H;
       const prev = idx > 0 ? stages[idx - 1].target : null;
@@ -1268,6 +1270,6 @@
     function skipIntro() { if (introCd) { introCd.cancel(); introCd = null; } if (S.phase === 'intro') { S.phase = 'go'; paintAction(true); } }
 
     return { start, update, render, destroy, pause, resume, onResize, boat, scene, state: S, ctrl, stages, setAutopilot, skipIntro, get controls() { return controls; },
-      debug: { errors, tolPos, tolAng, vPerfect, vOk, throwLine, onAction, snapCamera: () => camera(true) } };
+      debug: { get unsafeStarts() { return stages.filter(g => g.unsafeStart).length; }, errors, tolPos, tolAng, vPerfect, vOk, throwLine, onAction, snapCamera: () => camera(true) } };
   }
 })(typeof window !== 'undefined' ? window : globalThis);

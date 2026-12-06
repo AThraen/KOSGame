@@ -475,6 +475,8 @@
       bounds: { x0: -260, y0: -200, x1: 220, y1: 140 }, pad: 150,
       spawn: { x: -70, y: -70, heading: +(140 * D2R).toFixed(4) },
       labelMax: 20,
+      anchors: { mooringBuoys: [{ x: -30, y: -50 }, { x: -60, y: -40 }],   // dock: the two mooring buoys (Optimist / H-boat)
+        windBox: { x0: -320, y0: -340, x1: 280, y1: 260 } },                // dock: wind field box
       info: { da: 'Bassinet ved KØS: 1,6 m dybt, lukket af stenmoler og øbølgebryderen.', en: 'The KØS basin: 1.6 m deep, closed by rock breakwaters and the island breakwater.' },
     },
     {
@@ -503,7 +505,17 @@
     coast: COAST, islands: [], breakwaters: BREAKWATERS, piers: PIERS, depth: DEPTH, defaultDepth: DEPTH_DEFAULT, buoys: BUOYS, lights: LIGHTS,
     lanes: LANES, zones: ZONES, landmarks: LANDMARKS, labels: LABELS, berths: BERTHS, slip: SLIP, jetties: JETTIES, venues: LEGACY_VENUE_DEFS,
     // global (not venue-bound) anchors: channel, hub.*, xmas.*, rib.*, nav.*, rowschool.*, halloween.*, sound.* (spec 4.3). Empty-but-valid until the step-1 mode commits fill it with today's values.
-    anchors: {},
+    anchors: {
+      slipFallback: { x: -64, y: 74, heading: -40 },                      // dock: slip target when the venue has no slip (heading in degrees)
+      sound: { open: { x: 3750, y: -2000 } },                               // rowschool: open-water scenario origin (Øresund)
+      rowschool: {
+        harb: { x: 480, y: -1050 },                                         // harbour-channel scenario origin
+        sh2: { x: 2600, y: -2270 },                                         // ferry-draught scenario origin
+        kalkY: [-1000, -800],                                               // harbour-channel scenarios (sh1, ex2): y of the conflict point on the 'kalk' lane
+        kalkC: [{ x: 4, y: 0 }, { x: -8, y: 0 }],                           // their conflict point in the lane frame
+        traffic: { ex1: [{ x: 62, y: -48 }, { x: -46, y: -50 }], ex2: [{ x: -95, y: -40 }], ex3: [{ x: 60, y: 70 }, { x: -80, y: 75 }] }, // fixed traffic boats (world metres)
+      },
+    },
     poi: {
       club: { x: 60, y: 60 }, pier: { x: 10, y: -30 }, rib: { x: 56, y: -40 }, school: { x: -300, y: -150 },
       bay: { x: -290, y: -640 }, rules: { x: 200, y: -560 }, nav: { x: chanX(-700), y: -700 }, race: { x: 3750, y: -2000 },

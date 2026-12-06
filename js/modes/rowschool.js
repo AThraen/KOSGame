@@ -264,10 +264,21 @@
   // `rot` turns the local frame into the world (deg); `lane` puts the frame on a venue channel (local north = up-channel).
   // npc placement: meet {dt (s later than you at C), side (own lengths to its right)} | rel {fwd, side} (your lengths
   // from your start) | at {x, y} (local m). Scripts: [{t, h (local deg), v (speed factor)}]. auto = how YOU sail it right.
-  const OPEN = { venue: 'sound', at: { x: 3750, y: -2000 } };
-  const HARB = { venue: 'harbor', at: { x: 480, y: -1050 } };
+  // Built when first asked for (never at file load): the origins are named anchors of the active world.
+  let SC_CACHE = null, SC_KEY = null;
+  function scenarios() {
+    const key = KOS.World.anchors;
+    if (SC_CACHE && SC_KEY === key) return SC_CACHE;
+    SC_KEY = key;
+    return (SC_CACHE = buildScenarios());
+  }
+  function buildScenarios() {
+  const A = n => KOS.World.anchor('global', n), RS = n => KOS.World.anchor('global', 'rowschool.' + n);
+  const OPEN = { venue: 'sound', at: A('sound.open') };
+  const HARB = { venue: 'harbor', at: RS('harb') };
+  const kalkY = RS('kalkY'), kalkC = RS('kalkC'), traf = RS('traffic');
   const S_ = (base, o) => Object.assign({}, base, o);
-  const SC = {
+  return {
     r10a: S_(OPEN, { rot: 225, rule: 'R10', ans: 'me', me: { hdg: 50 }, T: 11,
       npcs: [{ name: 'Freja', color: '#2f7de1', hdg: -50, meet: { dt: -0.4 }, focus: 1 }],
       auto: [{ t: 5.0, h: 110 }, { t: 12.5, h: 50 }], dur: 18 }),
@@ -313,28 +324,29 @@
     pp2: S_(OPEN, { rot: 250, rule: 'C-crossing', ans: 'me', noAhead: 1, me: { kind: 'rib', hdg: 0, thr: 0.3 }, T: 8,
       npcs: [{ kind: 'motor', name: 'Brumbassen', color: '#d6452f', hdg: 270, speed: 3.6, meet: { dt: -0.2 }, focus: 1 }],
       auto: [{ t: 2.6, h: 90 }, { t: 8.6, h: 0 }], dur: 14 }),
-    sh1: { venue: 'harbor', lane: 'kalk', laneY: -1000, wind: 270, rule: 'narrow', ans: 'me', keepout: 1, me: { hdg: 0 }, T: 22, C: { x: 4, y: 0 }, encEnd: 26,
+    sh1: { venue: 'harbor', lane: 'kalk', laneY: kalkY[0], wind: 270, rule: 'narrow', ans: 'me', keepout: 1, me: { hdg: 0 }, T: 22, C: kalkC[0], encEnd: 26,
       npcs: [{ kind: 'ferry', name: 'Færgen', hdg: 0, speedRel: 6, relM: { fwd: -110, side: -8 }, focus: 1 }],
       auto: [{ t: 0.4, h: 70 }, { t: 8.5, h: 10 }], dur: 26 },
-    sh2: { venue: 'sound', at: { x: 2600, y: -2270 }, laneRot: 'ferry', wind: -34, rule: 'draught', ans: 'me', noAhead: 1, me: { hdg: 90 }, T: 16, encEnd: 23,
+    sh2: { venue: 'sound', at: RS('sh2'), laneRot: 'ferry', wind: -34, rule: 'draught', ans: 'me', noAhead: 1, me: { hdg: 90 }, T: 16, encEnd: 23,
       npcs: [{ kind: 'ship', name: 'Nordstjernen', hdg: 0, speed: 7, meet: { dt: 0 }, focus: 1, horn: 1 }],
       auto: [{ t: 0.8, h: 180 }, { t: 19, h: 95 }], dur: 29 },
     ex1: S_(HARB, { rot: 240, rule: 'R10', ans: 'me', me: { hdg: 50 }, T: 11,
       npcs: [{ name: 'Lukas', color: '#1fb5c9', hdg: -50, meet: { dt: -0.4 }, focus: 1 },
-        { kind: 'motor', name: 'Speedy', color: '#1f6fd1', hdg: 270, speed: 3.2, at: { x: 62, y: -48 }, traffic: 1 },
-        { name: 'Ella', color: '#ffd23f', hdg: 135, at: { x: -46, y: -50 }, traffic: 1 }],
+        { kind: 'motor', name: 'Speedy', color: '#1f6fd1', hdg: 270, speed: 3.2, at: traf.ex1[0], traffic: 1 },
+        { name: 'Ella', color: '#ffd23f', hdg: 135, at: traf.ex1[1], traffic: 1 }],
       auto: [{ t: 5.0, h: 110 }, { t: 12.5, h: 50 }], dur: 18 }),
-    ex2: { venue: 'harbor', lane: 'kalk', laneY: -800, wind: 80, rule: 'narrow', reason: 'narrowRib', ans: 'me', keepout: 1, headon: 1,
-      me: { kind: 'rib', hdg: 0, thr: 0.3 }, T: 12, C: { x: -8, y: 0 }, encEnd: 16,
+    ex2: { venue: 'harbor', lane: 'kalk', laneY: kalkY[1], wind: 80, rule: 'narrow', reason: 'narrowRib', ans: 'me', keepout: 1, headon: 1,
+      me: { kind: 'rib', hdg: 0, thr: 0.3 }, T: 12, C: kalkC[1], encEnd: 16,
       npcs: [{ kind: 'ferry', name: 'Færgen', hdg: 180, speed: 5.5, meet: { dt: 0, side: 0 }, focus: 1 },
-        { name: 'Ella', color: '#ffd23f', hdg: 100, at: { x: -95, y: -40 }, traffic: 1 }],
+        { name: 'Ella', color: '#ffd23f', hdg: 100, at: traf.ex2[0], traffic: 1 }],
       auto: [{ t: 0.6, h: 60 }, { t: 7.5, h: 0 }], dur: 19 },
     ex3: S_(HARB, { rot: 235, rule: 'C-power-sail', ans: 'other', hold: 1, me: { hdg: -90 }, T: 10,
       npcs: [{ kind: 'rib', name: 'Trænerbåden', hdg: 180, speed: 4.5, meet: { dt: 0.3 }, script: [{ t: 3.6, v: 0.05 }, { t: 13, v: 1 }], focus: 1 },
-        { name: 'Ella', color: '#ffd23f', hdg: -30, at: { x: 60, y: 70 }, traffic: 1 },
-        { name: 'Viggo', color: '#ffb000', hdg: 40, at: { x: -80, y: 75 }, traffic: 1 }],
+        { name: 'Ella', color: '#ffd23f', hdg: -30, at: traf.ex3[0], traffic: 1 },
+        { name: 'Viggo', color: '#ffb000', hdg: 40, at: traf.ex3[1], traffic: 1 }],
       auto: [], dur: 14 }),
   };
+  }
 
   const POWER = {
     motor: { L: 7, B: 2.6, turn: 30, tau: 2 },
@@ -384,7 +396,7 @@
     const wind = KOS.Wind.steady(0, kn), venue = venueOf('sound'), out = [];
     for (let a = 0; a <= 180; a += 10) {
       const h = a * D2R;
-      const b = KOS.Physics.createBoat(clsId, { x: 3750, y: -2000, heading: h, speed: 1.6 });
+      const o = KOS.World.anchor('global', 'sound.open'), b = KOS.Physics.createBoat(clsId, { x: o.x, y: o.y, heading: h, speed: 1.6 });
       const c = KOS.Physics.controls(); c.autoTrim = true; c.autoHike = true;
       const env = { wind, venue, assist: 'easy', t: 0 };
       for (let i = 0; i < 420; i++) { env.t += KOS.DT; KOS.Physics.step(b, c, env, KOS.DT); b.heading = h; b.yawRate = 0; }
@@ -396,7 +408,7 @@
   function ribSpeed(thr) {
     const key = 'rib@' + thr;
     if (TABLES[key]) return TABLES[key];
-    const b = KOS.Physics.createBoat('rib', { x: 3750, y: -2000, heading: 0 }), c = KOS.Physics.controls();
+    const o = KOS.World.anchor('global', 'sound.open'), b = KOS.Physics.createBoat('rib', { x: o.x, y: o.y, heading: 0 }), c = KOS.Physics.controls();
     c.throttle = thr;
     const env = { wind: KOS.Wind.steady(0, 8), venue: venueOf('sound'), assist: 'easy', t: 0 };
     for (let i = 0; i < 600; i++) { env.t += KOS.DT; KOS.Physics.step(b, c, env, KOS.DT); b.heading = 0; }
@@ -450,7 +462,7 @@
   /** Build the plan of a scenario: geometry, speeds, the autopilot dry run (goal ring, ghost path) and the right answer. */
   function prepare(id, o) {
     o = o || {};
-    const scn = SC[id];
+    const scn = scenarios()[id];
     const F = frameOf(scn);
     const kn = scn.kn || 9;
     const sailCls = DINGHIES.indexOf(o.sailCls) >= 0 ? o.sailCls : 'zest';
@@ -693,7 +705,7 @@
     return sim;
   }
 
-  KOS.RowSchool = { SC, ACTS, prepare, makeSim, speedTable };
+  KOS.RowSchool = { get SC() { return scenarios(); }, ACTS, prepare, makeSim, speedTable };
 
   // ======================================================================== 5. drawing helpers (world meters, bow = −y)
   function rr(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
@@ -822,7 +834,7 @@
 
   function createRowSchool(host, activity) {
     const assist = host.assist || 'easy';
-    const ids = ((activity.params && activity.params.scenarios) || ['r10a']).filter(id => SC[id]);
+    const ids = ((activity.params && activity.params.scenarios) || ['r10a']).filter(id => scenarios()[id]);
     const profile = host.profile || {};
     const sailCls = (() => { const b = KOS.Boats.get(host.boat); return b && !b.isMotor ? b.id : 'zest'; })();
     const touch = KOS.Input.isTouchDevice ? KOS.Input.isTouchDevice() : false;
@@ -1506,7 +1518,7 @@
     }
     function validate() {   // test hook: every scenario, autopilot run + hold-course run
       const out = [];
-      for (const id of Object.keys(SC)) {
+      for (const id of Object.keys(scenarios())) {
         const p = prepare(id, { assist, sailCls });
         const run = hold => {
           const sim = makeSim(p, { assist });
@@ -1514,7 +1526,7 @@
           while (sim.t < p.late && !f) { sim.step(KOS.DT, sim.autoControls(hold)); f = sim.check(); minGap = Math.min(minGap, sim.focus().gap); if (!f && sim.success()) break; }
           return { fail: f ? f.kind : null, ok: !f && sim.success(), t: +sim.t.toFixed(1), minGap: +minGap.toFixed(2) };
         };
-        out.push({ id, rule: p.rule, ans: p.ans, want: SC[id].ans, mismatch: p.ansMismatch, dry: p.dryFail ? p.dryFail.kind : null, auto: run(false), hold: run(true), vp: +p.vp.toFixed(2) });
+        out.push({ id, rule: p.rule, ans: p.ans, want: scenarios()[id].ans, mismatch: p.ansMismatch, dry: p.dryFail ? p.dryFail.kind : null, auto: run(false), hold: run(true), vp: +p.vp.toFixed(2) });
       }
       return out;
     }
