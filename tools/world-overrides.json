@@ -226,6 +226,18 @@
       "info": {
         "da": "Bassinet ved KØS: 1,6 m dybt, lukket af stenmoler og øbølgebryderen.",
         "en": "The KØS basin: 1.6 m deep, closed by the mole and the island breakwater."
+      },
+      "anchors": {
+        "mooringBuoys": [
+          {
+            "x": -36,
+            "y": -18
+          },
+          {
+            "x": -55,
+            "y": -5
+          }
+        ]
       }
     },
     {
@@ -376,7 +388,165 @@
       "from": 51,
       "to": 60,
       "width": 8,
-      "why": "the real mole is a thin boardwalk on piles; widened to 8 m so hit() sees a solid breakwater (spec 5.5, keeps id mole)"
+      "why": "the real mole is a thin boardwalk on piles; widened to 8 m so hit() sees a solid breakwater (spec 5.5, keeps id mole)",
+      "style": "boardwalk"
     }
-  ]
+  ],
+  "clubJetties": [
+    {
+      "id": "A",
+      "osm": 609539128,
+      "kind": "jetty",
+      "name": {
+        "da": "Jollebroen",
+        "en": "Dinghy jetty"
+      },
+      "berths": {
+        "len": 3.4,
+        "beam": 1.6,
+        "sides": [
+          "R",
+          "L"
+        ],
+        "names": [
+          {
+            "da": "Måge",
+            "en": "Gull"
+          },
+          {
+            "da": "Terne",
+            "en": "Tern"
+          },
+          {
+            "da": "Ælling",
+            "en": "Duckling"
+          },
+          {
+            "da": "Krabbe",
+            "en": "Crab"
+          },
+          {
+            "da": "Ederfugl",
+            "en": "Eider"
+          },
+          {
+            "da": "Hejre",
+            "en": "Heron"
+          }
+        ]
+      },
+      "why": "MIDDLE straight jetty seen from the slipway = the club's dinghy jetty (Optimist/Zest alongside, leaving exercises). OSM way 609539128: narrow walkway on the shore, then a ~3 m wide head heading NW. Replaces legacy 'A' (Optibroen) and the dropped 'B' (Langbroen)."
+    },
+    {
+      "id": "C",
+      "osm": 609539129,
+      "kind": "jetty",
+      "name": {
+        "da": "RIB-broen",
+        "en": "RIB jetty"
+      },
+      "fit": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        13,
+        14,
+        15
+      ],
+      "berths": {
+        "len": 5.5,
+        "beam": 2.4,
+        "sides": [
+          "R"
+        ],
+        "names": [
+          {
+            "da": "Sæl",
+            "en": "Seal"
+          },
+          {
+            "da": "Marsvin",
+            "en": "Porpoise"
+          },
+          {
+            "da": "Delfin",
+            "en": "Dolphin"
+          }
+        ]
+      },
+      "why": "LEFT jetty seen from the slipway = the RIB jetty (RIBs, sometimes dinghies, the occasional H-boat/J70 picking things up; about 2 m deep). OSM way 609539129: a long arm heading NW with a short branch to the SW; only the arm (vertices 0-6, 13-15) is fitted as the dock face, the branch stays solid scenery on the L side, so berths are on the R side only. Replaces legacy 'C' (RIB-pontonen)."
+    },
+    {
+      "id": "D",
+      "osm": 609539127,
+      "kind": "jetty",
+      "name": {
+        "da": "Badebroen",
+        "en": "Swim jetty"
+      },
+      "scenery": true,
+      "why": "RIGHT jetty seen from the slipway = NOT the club's (swimmers/kayaks): solid scenery, no faces, no berths, no exercises. OSM way 609539127."
+    }
+  ],
+  "marinaPiers": {
+    "25556789": "M1",
+    "25556798": "M4",
+    "25556809": "M5",
+    "25556825": "M2",
+    "25556835": "M3"
+  },
+  "boxRow": {
+    "pier": "M4",
+    "side": "L",
+    "guess": true,
+    "why": "GUESS (exact row unknown): box berths (Zest box exercise; H-boats sometimes, the club's J70s always) move to Svanemoellehavnen. Row = the north-facing finger row of the comb pontoon 02 (M4), the comb nearest the marina entrance (lights marinaN/marinaS). Slots are the real gaps between the OSM fingers."
+  },
+  "slip": {
+    "osmNode": 1864241350,
+    "at": [
+      3.2,
+      5.2
+    ],
+    "rampLen": 10,
+    "rampWid": 4,
+    "why": "OSM has only a node (access=private slipway) and it sits on the root of the dinghy jetty (-1,8); the ramp is centred on the shore gap between jetties A and D (photo club-slipway-northwest: ramp between the narrow jetty and the platform). Heading = outward normal of the coast; the ramp rectangle (10 x 5 m, running inland) is a documented guess, OSM has no ramp polygon."
+  },
+  "clubBuildings": [
+    {
+      "osm": 216625910,
+      "kind": "clubhouse",
+      "name": "KØS",
+      "floors": 2,
+      "why": "the long 2-storey black building (about 36 x 8.5 m) = the KØS clubhouse (matches photo club-clubhouse-front and the legacy position (60,60)); no OSM name on this way"
+    },
+    {
+      "osm": 175866993,
+      "kind": "building",
+      "role": "gearshed",
+      "color": "#3b3b3b",
+      "why": "gear shed 1 (small, KØS sign, nearest the slipway): OSM building=boathouse. Identification from photo club-dinghy-park-sheds is a best guess"
+    },
+    {
+      "osm": 380184504,
+      "kind": "building",
+      "role": "gearshed",
+      "color": "#3b3b3b",
+      "why": "gear shed 2 (the larger one next to it in the dinghy park). Best guess among the row of similar OSM buildings"
+    }
+  ],
+  "buildingBox": {
+    "x0": -45,
+    "y0": -45,
+    "x1": 300,
+    "y1": 100,
+    "why": "other OSM buildings on Svaneknoppen are kept as plain footprints (oriented rectangles); legacy placeholders (Badhal, containers, boat park, flagpole) are dropped on the true map because they are not real"
+  },
+  "marinaPiersWhy": "the five main pontoon systems of Svanemoellehavnen keep the legacy ids M1-M5 (structure contract, hub grid): M1 = the long north-west spine, M2/M3 = the two arms (named M2/M3 in OSM), M4/M5 = the two comb pontoons named 02/01 in OSM. Every other marina pier keeps its P<osm id>.",
+  "anchorNotes": {
+    "pier.mooringBuoys": "[0] Optimist buoy: ~25 m off the tips of the jetties A and C, ~14 m from the island breakwater. [1] H-boat buoy: H-boats normally lie on a mooring buoy inshore in the bay, ~28 m from the RIB jetty tip and >= 50 m from the shore, clear of every jetty. Both are provisional: depth in the club basin is the step-2 placeholder (1.6 m everywhere); step 5 re-authors depth and must keep >= 2.0 m at [1]."
+  }
 }

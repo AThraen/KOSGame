@@ -83,8 +83,8 @@ function legacyHash() {
   ok(!U.pointInPoly(-100, -300, g.coast), 'open bay is water');
   ok(g.islands.length >= 1, 'islands present (' + g.islands.length + ')');
   for (const id of ['island', 'mole']) ok(g.breakwaters.some(b => b.id === id), 'breakwater ' + id + ' exists');
-  for (const id of ['A', 'B', 'C']) ok(g.jetties.some(j => j.id === id), 'jetty ' + id + ' placeholder exists');
   ok(W.ids.join() === 'bay,pier,harbor,sound', 'venue ids ' + W.ids.join());
+  trueHarbourChecks(W, KOS, T);
   for (const id of W.ids) {
     const v = W.get(id), s = v.spawn;
     ok(!W.isSolid(v, s.x, s.y) && W.depthAt(v, s.x, s.y) >= 0.8, 'true ' + id + ' spawn is water >= 0.8 m (depth ' + W.depthAt(v, s.x, s.y) + ')');
@@ -104,6 +104,93 @@ function legacyHash() {
   let xw = null; for (let x = -400; x < 0; x += 1) if (!W.isLand('pier', x, -40)) { xw = x; break; }
   ok(xw !== null && xw > -330 && xw < -240, 'club basin west wall at y=-40 is at x ~ ' + xw + ' (legacy -556)');
   W.use('legacy');
+}
+
+// ---- 3a. true harbour geometry (spec step 4): club jetties, berths, slip, club buildings, marina pontoons, boardwalk, mooring buoys
+function trueHarbourChecks(W, KOS, T) {
+  const g = W.global, U = W.util, pip = U.pointInPoly;
+  const onLand = (x, y) => pip(x, y, g.coast) || g.islands.some(r => pip(x, y, r));
+  const solidAt = (x, y) => W.isSolid(W.get('pier'), x, y);
+  const rect = (cx, cy, len, beam, hdgRad) => U.rectAt(cx, cy, len, beam, hdgRad * 180 / Math.PI - 90);
+  const samples = (r) => { const out = r.slice(); for (let i = 0; i <= 6; i++) for (let j = 0; j <= 2; j++) { const a = i / 6, b = j / 2; out.push([ (r[0][0] * (1 - a) + r[1][0] * a) * (1 - b) + (r[3][0] * (1 - a) + r[2][0] * a) * b, (r[0][1] * (1 - a) + r[1][1] * a) * (1 - b) + (r[3][1] * (1 - a) + r[2][1] * a) * b ]); } return out; };
+  const inPoly = (r, p) => pip(p[0], p[1], r);
+  const segX = (a, b, c, d) => { const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0; };
+  const overlap = (A, B) => { for (const p of A) if (inPoly(B, p)) return true; for (const p of B) if (inPoly(A, p)) return true; for (let i = 0; i < A.length; i++) for (let j = 0; j < B.length; j++) if (segX(A[i], A[(i + 1) % A.length], B[j], B[(j + 1) % B.length])) return true; return false; };
+  const pierOf = (id) => g.piers.find(p => p.id === id);
+  // jetties
+  ok(g.jetties.map(j => j.id).join() === 'A,C,M4', 'true jetties are A (dinghy jetty), C (RIB jetty) and M4 (marina box row): ' + g.jetties.map(j => j.id).join());
+  ok(!g.jetties.some(j => j.id === 'B') && !g.piers.some(p => p.id === 'B'), 'Langbroen (B) does not exist on the true map');
+  ok(g.piers.some(p => p.id === 'D') && !g.jetties.some(j => j.id === 'D') && !g.berths.some(b => b.jetty === 'D'), 'D (not the club\'s) is solid scenery: a pier, but no face and no berths');
+  const insidePt = (poly) => { const bb = U.bboxOf(poly); for (let x = bb.x0; x <= bb.x1; x += 0.25) for (let y = bb.y0; y <= bb.y1; y += 0.25) if (pip(x, y, poly) && !pip(x, y, g.coast)) return [x, y]; return null; };
+  { const q = insidePt(pierOf('D')); ok(q && solidAt(q[0], q[1]), 'D is solid for hit()'); }
+  for (const j of g.jetties.filter(q => q.id !== 'M4')) {
+    ok(j.name && j.name.da && j.name.en, 'jetty ' + j.id + ' has da/en names');
+    ok(pip(j.x, j.y, g.coast), 'jetty ' + j.id + ' root is on land');
+    const hr = j.hdg * Math.PI / 180, d = [Math.sin(hr), -Math.cos(hr)], tip = [j.x + d[0] * j.len, j.y + d[1] * j.len];
+    ok(!onLand(tip[0], tip[1]), 'jetty ' + j.id + ' tip is in the water');
+    const poly = pierOf(j.id); let worst = 0;
+    for (let s = 2; s < j.len - 0.5; s += 0.5) { const x = j.x + d[0] * s, y = j.y + d[1] * s; worst = Math.max(worst, pip(x, y, poly) ? 0 : U.polyNearest(x, y, poly).d); }
+    ok(worst < 1.2, 'jetty ' + j.id + ' dock face follows the real OSM polygon (centreline strays at most ' + worst.toFixed(2) + ' m)');
+    ok(j.wid >= 1.5 && j.wid <= 5 && j.len >= 15 && j.len <= 40, 'jetty ' + j.id + ' dimensions are boat-scale (len ' + j.len + ', wid ' + j.wid + ')');
+  }
+  ok(Math.abs(g.jetties[0].len - 17.6) < 3 && g.jetties[1].len > 22, 'A is the short straight dinghy jetty, C the longer RIB jetty');
+  // berths
+  const ids = g.berths.map(b => b.id); ok(new Set(ids).size === ids.length && ids.every(i => /^[AC]\d+$/.test(i)), 'berth ids are unique A1.. / C1..');
+  ok(g.berths.filter(b => b.jetty === 'A').length >= 4 && g.berths.filter(b => b.jetty === 'C').length >= 2, 'berths on both club jetties (A ' + g.berths.filter(b => b.jetty === 'A').length + ', C ' + g.berths.filter(b => b.jetty === 'C').length + ')');
+  const hulls = g.berths.map(b => rect(b.x, b.y, b.len, b.beam, b.heading));
+  g.berths.forEach((b, i) => {
+    const j = g.jetties.find(q => q.id === b.jetty); ok(!!j && Math.abs(b.heading - j.hdg * Math.PI / 180) < 0.01, 'berth ' + b.id + ' bow points out along its jetty');
+    ok(samples(hulls[i]).every(p => !onLand(p[0], p[1])), 'berth ' + b.id + ' hull is entirely in water');
+    ok(!g.piers.some(p => overlap(hulls[i], p)), 'berth ' + b.id + ' hull does not touch any pier');
+    for (let k = i + 1; k < hulls.length; k++) if (overlap(hulls[i], hulls[k])) ok(false, 'berth hulls ' + b.id + ' and ' + g.berths[k].id + ' overlap');
+  });
+  ok(g.berths.every(b => W.depthAt(W.get('pier'), b.x, b.y) >= 0.8), 'every berth is >= 0.8 m deep');
+  // slipway
+  { const sl = g.slip, n = [Math.sin(sl.heading), -Math.cos(sl.heading)], rib = KOS.Boats.get('rib');
+    ok(!onLand(sl.x, sl.y) && !solidAt(sl.x, sl.y), 'slip point is at the water edge, not on land');
+    ok(onLand(sl.x - n[0] * 3, sl.y - n[1] * 3) && !onLand(sl.x + n[0] * 6, sl.y + n[1] * 6), 'slip heading points from the land into the water');
+    const L = rib ? rib.length : 5, c = [sl.x + n[0] * (3.2 + L / 2), sl.y + n[1] * (3.2 + L / 2)], hull = rect(c[0], c[1], L, rib ? rib.beam : 2.2, sl.heading + Math.PI);
+    ok(samples(hull).every(p => !onLand(p[0], p[1])) && !g.piers.some(p => overlap(hull, p)), 'the RIB that picks the coach up at the slip floats clear of land and of every pier');
+    const ramp = g.landmarks.find(l => l.kind === 'slipway'); ok(ramp && ramp.poly && ramp.poly.length === 4, 'slipway ramp polygon present');
+    const rc = ramp.poly.reduce((a, p) => [a[0] + p[0] / 4, a[1] + p[1] / 4], [0, 0]); ok(onLand(rc[0], rc[1]) && Math.hypot(rc[0] - sl.x, rc[1] - sl.y) < 12, 'ramp runs inland from the slip point');
+    ok(Math.hypot(sl.x - (-1), sl.y - 8) < 8, 'slip is within 8 m of the OSM slipway node (-1, 8)');
+  }
+  // buildings
+  { const lm = g.landmarks, club = lm.find(l => l.kind === 'clubhouse'), sheds = lm.filter(l => l.role === 'gearshed'), bl = lm.filter(l => l.kind === 'building' || l.kind === 'clubhouse');
+    ok(club && club.w > 30 && club.w < 45 && club.h > 7 && club.h < 14 && club.floors === 2 && club.osm === 216625910, 'clubhouse is the real ~36 m footprint (' + (club && club.w) + ' x ' + (club && club.h) + ')');
+    ok(sheds.length === 2, 'two gear sheds');
+    ok(bl.length >= 20 && bl.every(l => l.osm && l.w > 0 && l.h > 0 && l.w >= l.h && l.rot > -90 && l.rot <= 90), 'building landmarks are OSM footprints as oriented rectangles (' + bl.length + ')');
+    ok(bl.every(l => onLand(l.x, l.y)), 'every building stands on land');
+    ok(['flagpole', 'boatpark', 'container', 'gangway'].every(k => !lm.some(l => l.kind === k)) && !lm.some(l => l.name === 'Bådhal'), 'no invented legacy club props on the true map');
+    ok(Math.hypot(club.x - 60, club.y - 60) < 40, 'the real clubhouse is near the legacy (60, 60) position'); }
+  // marina
+  { const T2 = KOS.WorldData.true.meta.club;
+    for (const id of ['M1', 'M2', 'M3', 'M4', 'M5']) { const p = pierOf(id); ok(p && p.length >= 4, 'marina pontoon system ' + id + ' exists'); const c = p.reduce((a, q) => [a[0] + q[0] / p.length, a[1] + q[1] / p.length], [0, 0]); ok(!onLand(c[0], c[1]) && c[0] > -160 && c[0] < 300 && c[1] > 100 && c[1] < 470, id + ' lies in the Svanemøllehavnen basin'); }
+    ok(T2.marinaPiersInBasin >= 30, 'marina basin carries all OSM pontoons (' + T2.marinaPiersInBasin + ')');
+    ok(g.piers.every(p => p.length >= 3 && p.length <= 260), 'pier polygons are sensibly simplified (<= 260 points)');
+    const m4 = g.jetties.find(j => j.id === 'M4'), bx = m4 && m4.box;
+    ok(bx && bx.guess === true && bx.side === 'L' && bx.slots.length >= 10 && bx.pitch >= 5 && bx.pitch <= 8, 'box-berth row M4 (a documented GUESS) has >= 10 slots at a 5-8 m pitch');
+    if (bx) { const hr = m4.hdg * Math.PI / 180, d = [Math.sin(hr), -Math.cos(hr)], n = [Math.cos(hr), Math.sin(hr)];
+      ok(bx.slots.every(s => { const x = m4.x + d[0] * s - n[0] * (m4.wid / 2 + 2.5), y = m4.y + d[1] * s - n[1] * (m4.wid / 2 + 2.5); return !onLand(x, y) && !g.piers.some(p => pip(x, y, p)); }), 'every box slot is open water between two fingers'); }
+    // cross-check against the OSM cache when it is present (git-ignored): every pier way in the basin is in the baked data
+    const mf = path.join(__dirname, 'data', 'osm', 'marine.json');
+    if (fs.existsSync(mf)) {
+      const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'world-geo.json'), 'utf8')), geo = KOS.Geo.make(cfg.origin), marine = JSON.parse(fs.readFileSync(mf, 'utf8')), ovr = JSON.parse(fs.readFileSync(path.join(__dirname, 'world-overrides.json'), 'utf8'));
+      let n = 0, miss = [];
+      for (const e of marine.elements) { const t = e.tags || {}; if (t.man_made !== 'pier' || !e.geometry) continue; const c = e.geometry.reduce((a, p) => { const q = geo.toGame(p.lat, p.lon); return [a[0] + q.x / e.geometry.length, a[1] + q.y / e.geometry.length]; }, [0, 0]); if (!(c[0] > -160 && c[0] < 300 && c[1] > 100 && c[1] < 470)) continue; n++;
+        const id = (ovr.marinaPiers || {})[String(e.id)] || 'P' + e.id; if (!pierOf(id)) miss.push(e.id); }
+      ok(n >= 30 && miss.length === 0, 'all ' + n + ' OSM marina pier ways are in the baked data' + (miss.length ? ' (missing ' + miss.join() + ')' : ''));
+    }
+  }
+  // boardwalk
+  { const mole = g.breakwaters.find(b => b.id === 'mole'); ok(mole && mole.style === 'boardwalk', 'the bathing pier (mole) carries style "boardwalk" and stays a solid breakwater');
+    const q = insidePt(mole); ok(q && W.isSolid(W.get('bay'), q[0], q[1]), 'mole is solid for hit()'); }
+  // mooring buoys (provisional depth: step 5 re-authors it)
+  { const mb = W.get('pier').anchors.mooringBuoys, pv = W.get('pier');
+    ok(mb.length === 2 && mb.every(b => !onLand(b.x, b.y) && !solidAt(b.x, b.y)), 'both mooring buoys are in open water');
+    ok(g.piers.every(p => U.polyNearest(mb[1].x, mb[1].y, p).d > 25), 'H-boat mooring buoy is clear of every jetty (> 25 m)');
+    ok(g.piers.every(p => U.polyNearest(mb[0].x, mb[0].y, p).d > 15) && g.breakwaters.every(p => U.polyNearest(mb[0].x, mb[0].y, p).d > 12), 'Optimist buoy is clear of the jetties and the breakwater');
+    ok(W.nearestShore(pv, mb[1].x, mb[1].y).d > 30 && W.depthAt(pv, mb[1].x, mb[1].y) >= 1.5, 'H-boat buoy is inshore in the bay, off the shore, with the provisional depth >= 1.5 m (' + W.depthAt(pv, mb[1].x, mb[1].y) + ')'); }
 }
 
 // ---- 3b. named anchors and tune values (spec 4.3): API, structure on both variants, missing-anchor behaviour
@@ -167,7 +254,11 @@ function legacyHash() {
   const leg = {}, tru = {};
   W.use('legacy'); leg.g = canon(W.anchors); for (const id of W.ids) leg[id] = canon([W.get(id).anchors, W.get(id).tune]);
   W.use('true'); tru.g = canon(W.anchors); for (const id of W.ids) tru[id] = canon([W.get(id).anchors, W.get(id).tune]);
-  ok(leg.g === tru.g && W.ids.every(id => leg[id] === tru[id]), 'true variant carries the legacy anchors/tune as placeholders (until the true values are authored)');
+  const noBuoys = (id) => { const a = Object.assign({}, W.get(id).anchors); delete a.mooringBuoys; return canon([a, W.get(id).tune]); };
+  const truNoB = {}; for (const id of W.ids) truNoB[id] = id === 'pier' ? noBuoys(id) : tru[id];
+  W.use('legacy'); const legNoB = {}; for (const id of W.ids) legNoB[id] = id === 'pier' ? noBuoys(id) : leg[id];
+  ok(leg.g === tru.g && W.ids.every(id => legNoB[id] === truNoB[id]), 'true variant carries the legacy anchors/tune as placeholders (until the true values are authored; step 4 re-authored only pier.mooringBuoys)');
+  W.use('true'); ok(canon(W.get('pier').anchors.mooringBuoys) !== canon([{ x: -30, y: -50 }, { x: -60, y: -40 }]), 'true mooring buoys differ from the legacy ones'); W.use('legacy');
   W.use('legacy');
 }
 

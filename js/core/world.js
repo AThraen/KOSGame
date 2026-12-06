@@ -606,7 +606,7 @@
   };
   // the baked file stores plain arrays; give polygons their id/kind/name tags and rebuild the same shape as LEGACY_DATA
   function fromBaked(T) {
-    const tagged = (list) => list.map(o => tag(o.poly.slice(), { id: o.id, kind: o.kind, name: o.name }));
+    const tagged = (list) => list.map(o => tag(o.poly.slice(), { id: o.id, kind: o.kind, name: o.name, style: o.style }));
     const coast = tag(T.coast.map(p => p.slice()), { id: 'coast', kind: 'coast' });
     const islands = (T.islands || []).map((r, i) => tag(r.map(p => p.slice()), { id: 'islet' + (i + 1), kind: 'islet' }));
     const jetties = T.jetties;

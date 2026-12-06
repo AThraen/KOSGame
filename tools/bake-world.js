@@ -9,6 +9,7 @@
 //   node tools/bake-world.js --source=dfi   force Dataforsyningen/GeoDanmark (fails while token/layers are not active)
 //   node tools/bake-world.js --probe        only test the Dataforsyningen token (HTTP status), then exit
 //   node tools/bake-world.js --fetch        refresh the OSM cache over the world box (network, polite Overpass), then bake
+//   node tools/bake-world.js --fetch-club   (re)fetch tools/data/osm/club.json: buildings + slipways around the club and marina (one polite Overpass call)
 //   node tools/bake-world.js --check        re-bake in memory and compare with the committed file (exit 1 on a diff;
 //                                           prints a notice and exits 0 when no source cache is present)
 //
@@ -100,12 +101,44 @@ function loadOsm() {
     if (e.type === 'node') { const q = geo.toGame(e.lat, e.lon); F.nodes[e.id] = { x: q.x, y: q.y, tags: e.tags || {} }; }
     else if (e.geometry) F.landmarks.push(wayOf(e));
   }
+  // club.json (step 4): buildings + slipways around the club and the marina, game box CLUB_BOX (see --fetch-club)
+  F.buildings = []; F.slipways = [];
+  {
+    const cl = rd('club');
+    for (const e of cl.elements) {
+      const t = e.tags || {};
+      if (e.type === 'node') { const q = geo.toGame(e.lat, e.lon); F.nodes[e.id] = { x: q.x, y: q.y, tags: t }; continue; }
+      if (!e.geometry) continue;
+      const w = wayOf(e); w.closed = isClosed(w.pts);
+      if (t.building && w.closed) F.buildings.push(w); else if (t.leisure === 'slipway' || t.man_made === 'slipway') F.slipways.push(w);
+    }
+  }
   // coverage actually fetched (build-scenery.js / --fetch use this box)
   F.coverage = { s: 55.700, w: 12.560, n: 55.740, e: 12.640 };
   F.sourceDate = String((coast.osm3s && coast.osm3s.timestamp_osm_base) || 'unknown').slice(0, 10); // from the data, not the file time: the bake must be reproducible
   return F;
 }
 function loadDfi() { throw new Error('dataforsyningen: layers are not configured/verified yet (tools/dfi-layers.json); use --source=osm'); }
+
+// one polite Overpass call for tools/data/osm/club.json: buildings + slipways in the club/marina game box (OSM, ODbL; cache is git-ignored)
+const CLUB_BOX = { x0: -250, y0: -200, x1: 450, y1: 450 };
+function fetchClub() {
+  const a = geo.toLatLon(CLUB_BOX.x0, CLUB_BOX.y1), b = geo.toLatLon(CLUB_BOX.x1, CLUB_BOX.y0);
+  const bb = [a.lat, a.lon, b.lat, b.lon].map(v => v.toFixed(4)).join(',');
+  const q = '[out:json][timeout:60];(way["building"](' + bb + ');way["leisure"="slipway"](' + bb + ');way["man_made"="slipway"](' + bb + ');node["leisure"="slipway"](' + bb + '););out geom;';
+  const body = 'data=' + encodeURIComponent(q);
+  return new Promise((resolve, reject) => {
+    const req = https.request({ host: 'overpass-api.de', path: '/api/interpreter', method: 'POST', timeout: 90000, headers: { 'User-Agent': 'kos-bake-world/1 (hobby sailing game, one request)', 'Content-Type': 'application/x-www-form-urlencoded', 'Content-Length': Buffer.byteLength(body) } }, (res) => {
+      const chunks = []; res.on('data', c => chunks.push(c));
+      res.on('end', () => {
+        const txt = Buffer.concat(chunks).toString('utf8');
+        if (res.statusCode !== 200) return reject(new Error('overpass HTTP ' + res.statusCode));
+        JSON.parse(txt); fs.mkdirSync(OSM_DIR, { recursive: true }); fs.writeFileSync(path.join(OSM_DIR, 'club.json'), txt); resolve(txt.length);
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout'))); req.on('error', reject); req.end(body);
+  });
+}
 
 // ----------------------------------------------------------------------------- geometry helpers
 function polyArea(r) { let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; }
@@ -312,10 +345,12 @@ function bake(F) {
   for (const st of OVR.coastStrips || []) {
     const w = F.coastWays.find(c => c.id === st.way);
     if (!w) { warn.push('strip ' + st.id + ': coast way ' + st.way + ' not in source'); continue; }
-    breakwaters.push({ id: st.id, kind: st.kind, name: st.name, poly: U.strip(w.pts.slice(st.from, st.to + 1), st.width, true).map(p => [r1(p[0]), r1(p[1])]) });
+    breakwaters.push({ id: st.id, kind: st.kind, name: st.name, style: st.style, poly: U.strip(w.pts.slice(st.from, st.to + 1), st.width, true).map(p => [r1(p[0]), r1(p[1])]) });
   }
-  // 7. piers (marina pontoons etc.) from the source; club jetties come from the placeholders below
-  const piers = [];
+  // 7. piers from the source. Club jetties (overrides.clubJetties) and the five marina pontoon systems (overrides.marinaPiers) get
+  //    their game ids; every other pier keeps 'P<osm id>'. All keep the real OSM polygon.
+  const clubCfg = {}; for (const c of OVR.clubJetties || []) clubCfg[c.osm] = c;
+  const piers = [], pierWays = {};
   for (const w of F.piers.slice().sort((a, b) => a.id - b.id)) {
     if (!inBox(w.pts)) continue;
     const near = w.pts.some(p => Math.hypot(p[0], p[1]) < 1300);
@@ -323,15 +358,155 @@ function bake(F) {
     let poly = w.closed ? w.pts.slice(0, -1) : U.strip(w.pts, 2.4, false);
     if (w.closed && Math.abs(polyArea(poly)) < 6) poly = U.strip(w.pts, 2.4, false);
     poly = poly.map(p => [r1(p[0]), r1(p[1])]);
-    if (poly.length >= 3) piers.push({ id: 'P' + w.id, kind: 'jetty', poly });
+    if (poly.length < 3) continue;
+    const cc = clubCfg[w.id], mid = (OVR.marinaPiers || {})[String(w.id)];
+    const rec = { id: cc ? cc.id : (mid || 'P' + w.id), kind: cc ? cc.kind : 'jetty', poly };
+    if (cc && cc.name) rec.name = cc.name;
+    piers.push(rec); pierWays[w.id] = rec;
   }
-  // 8. club kit placeholders (legacy values, re-seated on the pinned club corner: identical coordinates), see overrides
-  const LG = KOS.World.global;
-  const jetties = LG.jetties.map(j => Object.assign({}, j));
-  const clubPiers = LG.piers.filter(p => /^(A|B|C|A-head|C-gangway)$/.test(p.id)).map(p => ({ id: p.id, kind: p.kind, name: p.name, poly: p.map(q => q.slice()) }));
-  const clubLm = LG.landmarks.filter(l => ['clubhouse', 'flagpole', 'boatpark', 'container', 'slipway', 'gangway'].includes(l.kind) || (l.kind === 'building' && l.name === 'Bådhal')).map(l => {
-    const o = Object.assign({}, l); if (l.kind === 'gangway') { delete o.poly; o.polyOf = 'C-gangway'; } return o;
-  });
+  for (const c of OVR.clubJetties || []) if (!pierWays[c.osm]) warn.push('club jetty ' + c.id + ': OSM way ' + c.osm + ' not in source');
+  for (const [wid, id] of Object.entries(OVR.marinaPiers || {})) if (!pierWays[wid]) warn.push('marina pier ' + id + ': OSM way ' + wid + ' not in source');
+
+  // 8. club kit (step 4): jetty descriptors fitted to the real pier polygons, berths on them, the slipway, the club buildings.
+  //    Everything is derived from OSM geometry; the overrides only choose WHICH ways play which role (and why).
+  const pip = U.pointInPoly;
+  const onLand = (x, y) => pip(x, y, coast) || islands.some(r => pip(x, y, r));
+  const dir = (h) => [Math.sin(h * Math.PI / 180), -Math.cos(h * Math.PI / 180)];       // heading in degrees, 0 = north
+  const nrm = (h) => [Math.cos(h * Math.PI / 180), Math.sin(h * Math.PI / 180)];        // right-hand normal
+  const pca = (pts) => {
+    let mx = 0, my = 0; for (const p of pts) { mx += p[0]; my += p[1]; } mx /= pts.length; my /= pts.length;
+    let sxx = 0, syy = 0, sxy = 0; for (const p of pts) { const dx = p[0] - mx, dy = p[1] - my; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
+    const th = 0.5 * Math.atan2(2 * sxy, sxx - syy); return { cx: mx, cy: my, ux: Math.cos(th), uy: Math.sin(th) };
+  };
+  // rectangle-ish overlap between two polygons (vertex containment or edge crossing); used for berth hulls vs piers
+  const segX = (a, b, c, d) => { const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0; };
+  const overlap = (A, Bp) => {
+    for (const p of A) if (pip(p[0], p[1], Bp)) return true;
+    for (const p of Bp) if (pip(p[0], p[1], A)) return true;
+    for (let i = 0; i < A.length; i++) for (let j = 0; j < Bp.length; j++) if (segX(A[i], A[(i + 1) % A.length], Bp[j], Bp[(j + 1) % Bp.length])) return true;
+    return false;
+  };
+  // fit {x, y (root, 1 m inland of the shoreline), hdg, len, wid} to the water part of a pier polygon (PCA axis; wid = lateral extent of the
+  // water vertices, so a boat laid against the face never overlaps the real polygon; the root end is the end nearer the coast)
+  const jettyDesc = (cfg, poly) => {
+    let pts = cfg.fit ? cfg.fit.map(i => poly[i]) : poly;
+    const wv = pts.filter(p => !onLand(p[0], p[1])); if (wv.length >= 3) pts = wv;
+    const a = pca(pts); let ux = a.ux, uy = a.uy;
+    const us = pts.map(p => (p[0] - a.cx) * ux + (p[1] - a.cy) * uy), u0 = Math.min.apply(null, us), u1 = Math.max.apply(null, us);
+    const e0 = [a.cx + ux * u0, a.cy + uy * u0], e1 = [a.cx + ux * u1, a.cy + uy * u1];
+    const dist = (e) => { let b = 1e9; for (let i = 0, j = coast.length - 1; i < coast.length; j = i++) { const ax = coast[j][0], ay = coast[j][1], dx = coast[i][0] - ax, dy = coast[i][1] - ay, L = dx * dx + dy * dy; let t = L > 0 ? ((e[0] - ax) * dx + (e[1] - ay) * dy) / L : 0; t = Math.max(0, Math.min(1, t)); b = Math.min(b, Math.hypot(ax + dx * t - e[0], ay + dy * t - e[1])); } return b; };
+    if (dist(e1) < dist(e0)) { ux = -ux; uy = -uy; }                                      // axis now points from the coast end to the free end
+    const vs = pts.map(p => -(p[0] - a.cx) * uy + (p[1] - a.cy) * ux), v0 = Math.min.apply(null, vs), v1 = Math.max.apply(null, vs), vm = (v0 + v1) / 2;
+    const ps = pts.map(p => (p[0] - a.cx) * ux + (p[1] - a.cy) * uy), tipS = Math.max.apply(null, ps);
+    const ox = a.cx - uy * vm, oy2 = a.cy + ux * vm;                                      // centreline origin (lateral offset removed)
+    let rootS, shoreS = 1;
+    if (cfg.noShore) { rootS = Math.min.apply(null, ps); shoreS = 0; }                    // free-standing pontoon: root = its end nearer the coast
+    else { let s0 = tipS; while (s0 > tipS - 60 && !onLand(ox + ux * s0, oy2 + uy * s0)) s0 -= 0.05; rootS = s0 - 1; }   // first land walking from the tip inwards, 1 m inland of the shoreline
+    const hdg = Math.atan2(ux, -uy) * 180 / Math.PI;
+    return { x: r1(ox + ux * rootS), y: r1(oy2 + uy * rootS), hdg: r1(hdg), len: r1(tipS - rootS), wid: r1(v1 - v0), shoreS };
+  };
+  // berths alongside a jetty: bow out, hull len x beam, centred `off` from the centreline, first slot where the whole hull is water and
+  // clear of every pier (the jetty's own polygon included); next slot one hull length + 0.4 m further
+  const allPierPolys = piers.map(p => p.poly), placed = [];
+  const mkBerths = (j, cfg, names) => {
+    const out = [], sides = cfg.sides || ['R', 'L'], d = dir(j.hdg), n = nrm(j.hdg), h = j.hdg * Math.PI / 180;
+    const slots = { R: [], L: [] };
+    for (const side of sides) {
+      const sg = side === 'R' ? 1 : -1; let s = j.shoreS + (cfg.headMargin == null ? 0.6 : cfg.headMargin) + cfg.len / 2;
+      while (s + cfg.len / 2 <= j.len - (cfg.tipMargin == null ? 0.3 : cfg.tipMargin) && slots[side].length < (cfg.max || 99)) {
+        let ok = null;
+        for (let off = j.wid / 2 + cfg.beam / 2 + 0.25; off < j.wid / 2 + cfg.beam / 2 + 2.2; off += 0.1) {
+          const cx = j.x + d[0] * s + n[0] * off * sg, cy = j.y + d[1] * s + n[1] * off * sg, hull = U.rectAt(cx, cy, cfg.len, cfg.beam, j.hdg - 90);
+          const wet = hull.every(p => !onLand(p[0], p[1])) && !onLand(cx, cy);
+          if (wet && !allPierPolys.some(pp => overlap(hull, pp)) && !placed.some(pp => overlap(hull, pp))) { ok = { x: r2(cx), y: r2(cy), off: r2(off), hull }; break; }
+        }
+        if (ok) { slots[side].push({ s: r2(s), x: ok.x, y: ok.y }); placed.push(ok.hull); s += cfg.len + 0.4; } else s += 0.2;
+      }
+    }
+    const n2 = Math.max(slots.R.length, slots.L.length);
+    for (let i = 0; i < n2; i++) for (const side of ['R', 'L']) {
+      const sl = slots[side][i]; if (!sl) continue;
+      out.push({ id: '', name: names[out.length % names.length], jetty: j.id, x: sl.x, y: sl.y, heading: +h.toFixed(4), len: cfg.len, beam: cfg.beam, side: side === 'R' ? 'port' : 'starboard' });
+    }
+    return out;
+  };
+  const r2 = (n) => Math.round(n * 100) / 100;
+  const jetties = [], berths = [];
+  for (const c of OVR.clubJetties || []) {
+    const rec = pierWays[c.osm]; if (!rec || c.scenery) continue;
+    const j = Object.assign({ id: c.id }, jettyDesc(c, rec.poly), { name: c.name, kind: c.kind });
+    if (!onLand(j.x, j.y)) warn.push('club jetty ' + c.id + ': fitted root is not on land');
+    jetties.push(j);
+    if (c.berths) { const bs = mkBerths(j, c.berths, c.berths.names); const cnt = {}; for (const b of bs) { cnt[c.id] = (cnt[c.id] || 0) + 1; b.id = c.id + cnt[c.id]; } berths.push.apply(berths, bs); }
+  }
+  // the marina box-berth row (a GUESS, see the overrides): the spine of one comb pontoon as a dock face, plus the box slots between its fingers
+  if (OVR.boxRow) {
+    const br = OVR.boxRow, rec = pierWays[Object.keys(OVR.marinaPiers).find(k => OVR.marinaPiers[k] === br.pier)];
+    if (rec) {
+      const spine = jettyDesc({ noShore: true }, rec.poly), h = spine.hdg, d = dir(h), n = nrm(h), sg = br.side === 'R' ? 1 : -1;
+      // jettyDesc measures wid over all vertices (the fingers): re-measure the spine from the vertices close to the axis
+      const near = rec.poly.map(p => ({ s: (p[0] - spine.x) * d[0] + (p[1] - spine.y) * d[1], v: (p[0] - spine.x) * n[0] + (p[1] - spine.y) * n[1] })).filter(q => Math.abs(q.v) < 2.1);
+      const med = (arr) => arr.slice().sort((p, q) => p - q)[arr.length >> 1], v0 = med(near.map(q => q.v).filter(v => v < 0)), v1 = med(near.map(q => q.v).filter(v => v >= 0));   // spine edges = median of the vertices on each side
+      const sp = Object.assign({}, spine, { id: br.pier, x: r1(spine.x + n[0] * (v0 + v1) / 2), y: r1(spine.y + n[1] * (v0 + v1) / 2), wid: r1(v1 - v0), kind: 'jetty', shoreS: 0 });
+      // spine root: the polygon's end nearest the coast was chosen by jettyDesc and moved 1 m inland; the spine here starts at that end
+      const fv = rec.poly.map(p => ({ s: (p[0] - sp.x) * d[0] + (p[1] - sp.y) * d[1], v: ((p[0] - sp.x) * n[0] + (p[1] - sp.y) * n[1]) * sg })).filter(q => q.v > sp.wid / 2 + 3);
+      fv.sort((a, b) => a.s - b.s);
+      const fingers = []; for (const q of fv) { const f = fingers[fingers.length - 1]; if (f && q.s - f.s1 < 1.2) { f.s1 = q.s; f.n++; f.vmax = Math.max(f.vmax, q.v); f.sum += q.s; } else fingers.push({ s0: q.s, s1: q.s, n: 1, vmax: q.v, sum: q.s }); }
+      const fc = fingers.map(f => (f.s0 + f.s1) / 2), slots = [], gaps = [];
+      for (let i = 0; i + 1 < fc.length; i++) { const g = fc[i + 1] - fc[i]; if (g >= 3.5 && g <= 9) { slots.push(r1((fc[i] + fc[i + 1]) / 2)); gaps.push(g); } }
+      gaps.sort((a, b) => a - b);
+      sp.box = { side: br.side, guess: true, fingerLen: r1(med(fingers.map(f => f.vmax)) - sp.wid / 2), pitch: r1(gaps[gaps.length >> 1] || 0), slots };
+      jetties.push(sp);
+    } else warn.push('boxRow: marina pier ' + br.pier + ' not in source');
+  }
+  // slipway: the OSM node sits on the root of the dinghy jetty, so the ramp is centred on the override point (shore gap between jetties A and D);
+  // heading = outward normal of the coast there (towards the water); the ramp polygon is a rectangle running inland from the shoreline
+  let slip, slipPoly;
+  {
+    const S = OVR.slip, nd = F.nodes[S.osmNode];
+    if (!nd) warn.push('slip: OSM node ' + S.osmNode + ' not in source');
+    let best = { d: 1e9 }; for (let i = 0, j = coast.length - 1; i < coast.length; j = i++) { const ax = coast[j][0], ay = coast[j][1], dx = coast[i][0] - ax, dy = coast[i][1] - ay, L = dx * dx + dy * dy; let t = L > 0 ? ((S.at[0] - ax) * dx + (S.at[1] - ay) * dy) / L : 0; t = Math.max(0, Math.min(1, t)); const qx = ax + dx * t, qy = ay + dy * t, dd = Math.hypot(qx - S.at[0], qy - S.at[1]); if (dd < best.d) best = { d: dd, qx, qy, tx: dx / Math.sqrt(L), ty: dy / Math.sqrt(L) }; }
+    let nx = best.ty, ny = -best.tx; if (onLand(best.qx + nx * 3, best.qy + ny * 3)) { nx = -nx; ny = -ny; }
+    const hdg = Math.atan2(nx, -ny);
+    slip = { x: r1(best.qx + nx * 0.6), y: r1(best.qy + ny * 0.6), heading: +hdg.toFixed(4) };
+    slipPoly = U.rectFrom(best.qx - nx * S.rampLen, best.qy - ny * S.rampLen, hdg * 180 / Math.PI, S.rampLen + 0.4, S.rampWid).map(p => [r1(p[0]), r1(p[1])]);
+    slip.snapped = r1(best.d);
+  }
+  // club buildings and the other buildings on Svaneknoppen: oriented bounding rectangle of each real footprint (the renderer draws w x h x rot)
+  const hull2 = (pts) => { pts = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]); const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); const lo = [], up = []; for (const p of pts) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); } for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i]; while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); } up.pop(); lo.pop(); return lo.concat(up); };
+  const obb = (pts) => {
+    const H = hull2(pts); let best = null;
+    for (let i = 0; i < H.length; i++) {
+      const a = H[i], b = H[(i + 1) % H.length], th = Math.atan2(b[1] - a[1], b[0] - a[0]), c = Math.cos(th), s = Math.sin(th);
+      let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+      for (const p of H) { const u = p[0] * c + p[1] * s, v = -p[0] * s + p[1] * c; x0 = Math.min(x0, u); x1 = Math.max(x1, u); y0 = Math.min(y0, v); y1 = Math.max(y1, v); }
+      const area = (x1 - x0) * (y1 - y0);
+      if (!best || area < best.area - 1e-9) best = { area, th, c, s, x0, x1, y0, y1 };
+    }
+    let w = best.x1 - best.x0, h = best.y1 - best.y0, th = best.th;
+    const mu = (best.x0 + best.x1) / 2, mv = (best.y0 + best.y1) / 2;
+    if (h > w) { const t = w; w = h; h = t; th += Math.PI / 2; }
+    let rot = th * 180 / Math.PI; while (rot > 90) rot -= 180; while (rot <= -90) rot += 180;
+    return { x: r1(mu * best.c - mv * best.s), y: r1(mu * best.s + mv * best.c), w: r1(w), h: r1(h), rot: r1(rot) };
+  };
+  const clubLm = [];
+  const bById = {}; for (const b of F.buildings) bById[b.id] = b;
+  const claimed = {};
+  for (const cb of OVR.clubBuildings || []) {
+    const b = bById[cb.osm]; if (!b) { warn.push('club building ' + cb.osm + ' not in source'); continue; }
+    claimed[cb.osm] = 1;
+    const o = Object.assign({ kind: cb.kind }, obb(b.pts.slice(0, -1)));
+    if (cb.name) o.name = cb.name; if (cb.color) o.color = cb.color; if (cb.floors) o.floors = cb.floors; o.osm = cb.osm; if (cb.role) o.role = cb.role;
+    clubLm.push(o);
+  }
+  const bx = OVR.buildingBox; let nOther = 0;
+  for (const b of F.buildings.slice().sort((p, q) => p.id - q.id)) {
+    if (claimed[b.id]) continue;
+    const c = centroid(b.pts); if (c[0] < bx.x0 || c[0] > bx.x1 || c[1] < bx.y0 || c[1] > bx.y1) continue;
+    const o = obb(b.pts.slice(0, -1)); if (o.w * o.h < 12) continue;
+    clubLm.push(Object.assign({ kind: 'building', osm: b.id }, o)); nOther++;
+  }
+  clubLm.push({ kind: 'slipway', poly: slipPoly, heading: slip.heading, x: slip.x, y: slip.y });
   // 9. real landmarks, lights, labels, beaches, parks (geo-anchored in the overrides or taken from the source)
   const landmarks = clubLm.slice();
   for (const w of F.beaches) { const c = centroid(w.pts); if (Math.hypot(c[0] + 300, c[1] + 600) < 1100 && Math.abs(polyArea(w.pts)) > 1500) landmarks.push({ kind: 'beach', x: r1(c[0]), y: r1(c[1]), poly: simplifyRing(w.pts.slice(0, -1), tolAt).map(p => [r1(p[0]), r1(p[1])]) }); }
@@ -360,20 +535,21 @@ function bake(F) {
     v.tune = Object.assign(clone(lv && lv.tune), v.tune || {});
   }
   // 11. override sanity: every override feature must touch water/land as intended (warnings only)
-  for (const j of jetties) { if (!U.pointInPoly(j.x, j.y, coast)) warn.push('placeholder jetty ' + j.id + ' root is not on land'); }
-  const placeholderBerths = LG.berths.map(b => Object.assign({}, b));
+  for (const j of jetties) { if (j.shoreS && !onLand(j.x, j.y)) warn.push('jetty ' + j.id + ' root is not on land'); }
+  const marinaN = piers.filter(p => /^M[1-5]$/.test(p.id)).length, marinaAll = piers.filter(p => { const c = centroid(p.poly.concat([p.poly[0]])); return c[0] > -160 && c[0] < 300 && c[1] > 100 && c[1] < 470; }).length;
   return {
     meta: {
       source: F.source, sourceDate: F.sourceDate, attribution: F.attribution.slice(),
       geo: { origin: GEO_CFG.origin, convergenceDeg: +(geo.g * 180 / Math.PI).toFixed(4), scale: +geo.k.toFixed(6), pin: GEO_CFG.pin },
       coverage: F.coverage, box: B, cell: CELL,
       license: F.source === 'osm' ? 'ODbL 1.0 (derived database); (c) OpenStreetMap contributors; https://www.openstreetmap.org/copyright' : 'see attribution',
-      placeholders: 'jetties/berths/slip/club landmarks are the legacy values (step 3 of the spec); depth, buoys, lanes, zones are not yet true',
+      placeholders: 'depth, buoys, lanes, zones and the anchors tables are not yet true (steps 5-7 of the spec); club jetties, berths, slip, club buildings and the marina pontoons are real (step 4)',
+      club: { jetties: jetties.map(j => j.id), berths: berths.length, buildings: clubLm.filter(l => l.kind !== 'slipway').length, otherBuildings: nOther, marinaPontoonSystems: marinaN, marinaPiersInBasin: marinaAll, slipSnapM: slip.snapped },
       warnings: warn,
     },
-    coast, islands, breakwaters, piers: clubPiers.concat(piers), depth, defaultDepth: 3.5,
+    coast, islands, breakwaters, piers, depth, defaultDepth: 3.5,
     buoys: [], lights, lanes: [], zones: [],
-    landmarks, labels, berths: placeholderBerths, slip: Object.assign({}, LG.slip), jetties, venues,
+    landmarks, labels, berths, slip: { x: slip.x, y: slip.y, heading: slip.heading }, jetties, venues,
     poi: OVR.poi, anchors,
   };
 }
@@ -401,6 +577,7 @@ async function main() {
     console.log(r.ok ? 'dataforsyningen: token OK (HTTP ' + r.status + ')' : 'dataforsyningen: token missing or not active (' + (r.status ? 'HTTP ' + r.status : r.why) + ')');
     return r.ok ? 0 : 1;
   }
+  if (flag('fetch-club')) { const n = await fetchClub(); console.log('club.json refreshed (' + n + ' bytes)'); }
   if (flag('fetch')) { console.log('--fetch: not run in this build (the OSM cache was copied from the 3D spike). See spec 3 "OSM cache coverage"; use the same polite Overpass pattern as the spike\'s tools/build-scenery.js over the world box + 300 m.'); }
   let src = opt('source');
   if (!src) src = DFI_CFG.verified ? 'dfi' : 'osm';
