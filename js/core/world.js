@@ -508,6 +508,11 @@
     anchors: {
       slipFallback: { x: -64, y: 74, heading: -40 },                      // dock: slip target when the venue has no slip (heading in degrees)
       sound: { open: { x: 3750, y: -2000 } },
+      // xmas: where the 12 hub elves hide, world metres (ui/xmas.js reads them lazily, per elf spot)
+      xmas: { hide: {
+        jetty: [-360, 120], harbour: [510, -110], school: [-604, -54], club: [69, 90], bay: [-443, -812], pier: [-453, -425],
+        rib: [330, -230], race: [4137, -1469], sea: [1010, -1558], shed: [450, 30], rules: [300, -727], rescue: [-545, -560],
+      } },
       // rib: the coach-boat missions (modes/rib.js). Positions are world metres; park.h is a heading in degrees.
       rib: {
         park: { x: 52.6, y: -30.2, h: -15, len: 7.2, wid: 3.4 },            // the RIB pontoon box (west side of pontoon C)
