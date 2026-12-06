@@ -1,7 +1,7 @@
 # First-person 3D view (Optimist first)
 
 Date: 2026-12-06. Branch `view-3d` (worktree `C:\Projects\KOSGame-view3d`, branched from `true-scale`).
-Status: design, no product code yet. Builders implement the STEPS in section 15, in order.
+Status: design reviewed by a builder-check; amendments folded in (section 20 lists them, section 21 the rejected findings). No product code yet. Builders implement the STEPS in section 18 (detail in `docs/superpowers/plans/2026-12-06-view3d-plan.md`), in order.
 
 Calls marked **(designer's call)** are decisions I made; the user can overrule them. Everything else is a requirement from the user or the requester (section 2.1).
 
@@ -24,7 +24,7 @@ Why this shape (the prototype's weaknesses become the design's rules):
 1. An optional **"3D" toggle** when sailing an Optimist in **free sailing** and in **races** (including single-player races vs AI). 2D is the default and the game works fully without 3D. The player's choice is remembered.
 2. **Same simulation underneath.** Physics, wind, AI, marks, rules, scoring unchanged. 3D is only a different renderer + camera + HUD.
 3. **No duplicated race logic.** `race.js` is split so course geometry and race state are a UI-free module consumed by both views.
-4. Scenery is **generated from the true-scale world data** (coast, moles, jetties A/C/D, clubhouse and buildings, marina pontoons, landmarks such as Svanemølleværket, Nordhavn, horizon).
+4. Scenery is **generated from the true-scale world data** (coast, moles, jetties A/C/M4, clubhouse and buildings, marina pontoons, landmarks such as Svanemølleværket, Nordhavn, horizon).
 5. Cameras: **cockpit** (first person), **chase**, **TV**. Corner **minimap HUD** with next-mark indicator. Essential sailing HUD (speed, wind, heading/sail trim, race position/timer) reusing existing HUD logic.
 6. **Controls identical to 2D** (keyboard, touch, tilt), including tiller-key behaviour.
 7. three.js **vendored** (no CDN), **lazy-loaded** on first 3D open, **not in the install precache**, runtime-cached by the service worker after first use so it works offline later. Budget about 1-1.5 MB. Players who never open 3D never download it.
@@ -57,7 +57,7 @@ Why this shape (the prototype's weaknesses become the design's rules):
 ## 3. Constraints
 - Plain JS, classic scripts, `KOS.*` IIFEs for everything that ships in the install. The lazy 3D bundle is **ES modules** (three.js is ESM only) **(designer's call)**.
 - ES module `import()` needs http(s). The game itself also runs from `file://` (the smoke and perf tests do). So **3D is unavailable on `file://`**: the button is hidden (`location.protocol` not `http:`/`https:`). The 3D tests serve the repo with `tools/serve.js`.
-- three.js r187 (the version the prototype was built on) **(designer's call: keep r187, do not chase newer; patches to `Sky.js` from the prototype are carried over and marked `[KOS patch]`)**.
+- three.js r187 (the version the prototype was built on) **(designer's call: keep r187, do not chase newer; any real patches to `Sky.js` found by diffing the prototype against upstream are carried over and marked `[KOS patch]`; see 5.2)**.
 - Tiers: `KOS.Perf.level` 0..3 (`js/ui/app.js` ~l.1004-1040; `lowFx` setting caps at 1, `#perf=N` forces in tests).
 - i18n: `KOS.I18n.add('da'|'en', {...})` blocks, checked by `tools/check-i18n.js`.
 - The no-literals lint and the byte-identical legacy output guard in the `world` suite must keep passing; this work does not touch `world.js` data.
@@ -67,7 +67,7 @@ Why this shape (the prototype's weaknesses become the design's rules):
 
 **Hide the 3D button when `KOS.World.variant !== 'true'`.** Do not build scenery from legacy data.
 
-Why: the legacy map is ~2x too big around the basin and the Nordhavn side is invented; the prototype proved that scenery cannot be placed correctly on it with one transform (its own README lists the "known gaps"). Building a legacy scenery path would be a second, permanently wrong pipeline that dies when the true map becomes the default (the true-scale spec's section 4.2 switch). Hiding the button costs nothing today (3D is only reachable on `?world=true` builds, which is where this branch lives anyway) and keeps one scenery pipeline. The gate is one predicate, `KOS.View3D.available()`, tested in step 6.
+Why: the legacy map is ~2x too big around the basin and the Nordhavn side is invented; the prototype proved that scenery cannot be placed correctly on it with one transform (its own README lists the "known gaps"). Building a legacy scenery path would be a second, permanently wrong pipeline that dies when the true map becomes the default (the true-scale spec's section 4.2 switch). Hiding the button costs nothing today (3D is only reachable on `?world=true` builds, which is where this branch lives anyway) and keeps one scenery pipeline. The gate is one predicate, `KOS.View3D.available()`, tested in plan S5.
 
 ## 5. Architecture
 
@@ -90,7 +90,7 @@ The mode instances (`sail.js`, `race.js`) already own everything except the pixe
 
 Consequences: the HUD, panel, penalties card, intro card, coaching, sounds, haptics, results, `ctrl` (all controls) and tilt input are **the same code and DOM in both views**. Switching 2D <-> 3D mid-race is just flipping which canvas is drawn; nothing is torn down.
 
-What the 2D `SailScene` still does while 3D is active: it keeps being updated (cheap) so switching back is instant, but `scene.render()` is skipped and `#game-canvas` is hidden (`display:none`) so there is no double drawing. 2D-only canvas decorations (spray, stars, confetti, float text, target arrow, lost arrow, laylines) do not show in 3D; section 12 says what replaces each.
+What the 2D `SailScene` does while 3D is active **(amended, review A12)**: nothing. `SailScene` has no separate update; camera follow, zoom and the effects clock all run inside `scene.render()`, so skipping it freezes them. `scene.render()` is skipped and `#game-canvas` is hidden so there is no double drawing. On switching back, `View3D` snaps the scene's follow target to the player, calls `scene.resize()` once and renders one frame before showing the canvas (the app governor may have changed `Perf.level` meanwhile, and a hidden canvas has `clientWidth` 0) 2D-only canvas decorations (spray, stars, confetti, float text, target arrow, lost arrow, laylines) do not show in 3D; section 11 says what replaces each.
 
 ### 5.2 Files (all new unless marked)
 
@@ -109,8 +109,8 @@ Lazy, **not** in the install precache (top-level directory `view3d/`, which `gen
 
 | File | What |
 |---|---|
-| `view3d/vendor/three.module.min.js`, `three.core.min.js` | three.js r187, **minified** builds from `npm pack three@0.187.0`, unmodified. |
-| `view3d/vendor/addons/Sky.js`, `Water.js` | The two addons the prototype uses (Sky with the prototype's marked patches). Only these two. |
+| `view3d/vendor/three.module.min.js`, `three.core.min.js` | three.js r187, **minified** builds from `npm pack three@0.187.0`, unmodified (the builder confirms `build/three.module.min.js` imports `./three.core.min.js`; the prototype's vendor files are the UNMINIFIED names, 2.1 MB, so its import paths do not carry over). |
+| `view3d/vendor/addons/Sky.js`, `Water.js` | The two addons the prototype uses. Only these two. **(amended, review A15/A16)** The `[KOS patch]` marker the earlier text claimed is NOT present in the prototype's Sky.js: the builder diffs the prototype's Sky.js against `npm pack three@0.187.0` and marks any real differences `[KOS patch]`. Both files have `from 'three'` rewritten to `./three.module.min.js` (also `[KOS patch]`). |
 | `view3d/vendor/LICENSE-three.txt` | MIT text. |
 | `view3d/index.js` | `export function create(host, feed, opts)`: builds the renderer/scene/cameras/minimap, returns `{frame(alpha), resize(), setCamera(id), setQuality(preset), destroy()}`. |
 | `view3d/scenery.js` | World data + baked scenery -> three.js geometry (section 7). |
@@ -123,6 +123,8 @@ Lazy, **not** in the install precache (top-level directory `view3d/`, which `gen
 | `view3d/quality.js` | Presets and the FPS governor (section 13). |
 | `view3d/data/scenery-true.json` | Baked OSM scenery in true game metres, ODbL header in `meta`. Budget 350 KB (the prototype's was 254 KB). |
 | `view3d/CREDITS.md` | Licences (three.js MIT, OSM ODbL, nothing else). |
+| `view3d/data/roles.json` | Index -> role table for the 24 `breakwaters` (section 20.2). |
+| `view3d/manifest.json` | List of every file under `view3d/` (generated by `gen-precache.js`), used to warm the offline cache (section 15, point 5). |
 
 Tools: `tools/bake-view3d.js` (bakes `scenery-true.json` from the OSM cache `tools/data/osm/*.json` that `bake-world.js` already uses, plus `KOS.World.geo` from `js/core/geo.js`; deterministic; `--check` mode like `bake-world.js`), `tools/test-racecourse.js`, `tools/test-view3d.js` (headless smoke), and edits to `tools/test-perf-tier.js`, `tools/gen-precache.js`, `tools/run-tests.js`.
 
@@ -131,9 +133,9 @@ Tools: `tools/bake-view3d.js` (bakes `scenery-true.json` from the OSM cache `too
 ```js
 // js/ui/view3d.js  (classic script, always loaded, ~no cost)
 KOS.View3D = {
-  available(),            // true only if: protocol http(s) && KOS.World.variant==='true' && WebGL2 && Perf.level>=1 && !deviceMemory<=2 && not blocked by a failed load this session
+  available(),            // true only if: protocol http(s) && KOS.World.variant==='true' && WebGL2 && Perf.level>=1 && !(navigator.deviceMemory && navigator.deviceMemory <= 2) && not blocked by a failed load this session
   wanted(),               // the remembered choice: Storage.settings().view3d === true
-  eligible(host, activity)// boat is 'opti' && mode is 'sail' (free or any sail activity with a sea) or 'race' && !host.live
+  eligible(host, activity)// boat is 'opti' && (sail with P.kind==='free' || race && !host.live) **(amended, review B7/B8: rings, cleanup, timetrial, school levels get no 3D button in v1; ring and pickup meshes are not built)**
   attach(inst, host),     // called by a mode after it built its instance: adds the toggle, restores the remembered choice
   set(on),                // switch the attached instance's view (loads the bundle the first time)
   active,                 // bool
@@ -151,7 +153,9 @@ inst.view3dFeed = () => ({
   course: course || null, // KOS.RaceCourse object (races) or a small free-sail pseudo course (null marks)
   state,                  // the mode's S: { phase:'pre'|'race'|'finish'|..., clock, raceT, place, ... } (read-only)
   assist, clsId, t: env.t,
-  hud: { nextMark(): {x,y,label,leg,kind}|null, place(), raceT() },  // thin getters on the existing mode logic
+  marks: [],              // {x,y,kind,label}; races: from course.marks; free sail: [] **(added, review B7)**
+  hud: { nextMark(): {x,y,label,leg,kind}|null, place(), raceT() },  // thin getters on the existing mode logic; sail.js has no such structure yet and gets a minimal one
+  // NOTE (review A11): `inst` already returns `boat`/`boats` (not `me`); the feed adds `me` as an alias. Ideal boom is `KOS.Physics.idealBoom(cls, awaAbs)` (the `P` in race.js is the params object). Sail state fields `boom/awa/aws` are boat fields maintained by physics.js.
 });
 ```
 
@@ -159,22 +163,24 @@ inst.view3dFeed = () => ({
 
 ### 5.4 Lazy loader and mount/unmount inside the screen flow
 
-- **Open**: `View3D.set(true)` -> if the bundle is not loaded, show a small "Loading 3D..." chip (the 2D keeps running) -> `import('../../view3d/index.js')` (relative to the loader script via `import.meta`-free `new URL('../../view3d/index.js', document.currentScript.src)` captured at load time) -> `create(host, feed)`. On success: insert `<canvas id="view3d-canvas">` right after `#game-canvas`, hide `#game-canvas`, add class `v3d` on `#screen-play`, persist `view3d:true`.
+- **Open**: `View3D.set(true)` -> if the bundle is not loaded, show a small "Loading 3D..." chip (the 2D keeps running) -> `import(url)` where `url = new URL('../../view3d/index.js', document.currentScript.src).href` captured at load time **(amended, review B3: no `<importmap>`; the vendored `Sky.js` and `Water.js` have `from 'three'` rewritten to the relative `./three.module.min.js` as a documented `[KOS patch]`, and a node test asserts there is no bare specifier anywhere under `view3d/**`)** -> `create(host, feed)`. On success: insert `<canvas id="view3d-canvas">` right after `#game-canvas`, hide `#game-canvas`, add class `v3d` on `#screen-play`, persist `view3d:true`.
+- **Frame-path containment (amended, review B14)**: `app.js` wraps `inst.update/render` in try/catch -> `crash(e)`. `View3D.frame` therefore wraps the bundle call in its own try/catch; on any exception it closes 3D, falls back to 2D, sets `available()` false for the session and shows the error toast. A three.js exception must never reach the crash screen.
 - **Failure** (offline and never cached, blocked, WebGL context creation fails, exceptions in `create`): remove the chip, stay in 2D, show a toast `view3d.err.load` once, set `available()` false for the session, never persist. 2D is unaffected by construction.
 - **Close** (user taps 2D, or the FPS governor gives up, or context lost twice): `destroy()` disposes geometries/materials/textures/renderer (`renderer.dispose()`, `forceContextLoss()`), removes the canvas, unhides `#game-canvas`, calls `scene.resize()`.
 - **Mode exit** (`inst.destroy()` -> `KOS.View3D.detach()`): same dispose path. The loaded JS stays in memory (no re-download), the GPU resources are freed. Starting a new sail/race with the remembered choice re-creates the view (no flash: 3D comes up while the intro card is showing; the 2D canvas is never drawn first when `wanted()`).
 - **Pause / resume** (`KOS.App` pause overlay): the mode already stops calling `render`; the 3D view needs nothing. On `visibilitychange` hidden, `frame` is not called. A `webglcontextlost` handler pauses drawing and calls `preventDefault`; `webglcontextrestored` rebuilds via `create` (designer's call: simplest, rare).
-- **Resize / orientation**: `onResize` of the mode calls `View3D.resize()`; camera FOV follows aspect (prototype: portrait 88, wide 76, ultrawide 66).
+- **Resize / orientation (amended, review B15)**: `race.js` `onResize` calls `scene.resize()` and `sail.js` has its own; both are edited to also call `View3D.resize()`; camera FOV follows aspect (prototype: portrait 88, wide 76, ultrawide 66).
+- **Canvas visibility (amended, review B6)**: `css/game.css` drives `#game-canvas` (hidden unless `body.mode-sea[data-screen=play]` or `body.results-over-sea`, blurred/dimmed on results). `#view3d-canvas` gets the same rules in `css/view3d.css`: visibility, `z-index:1`, `touch-action:none`, the results blur, hidden on any screen change, so it never shows over the hub or results.
 - **Tilt (Skrå visning)**: that setting is a 2D rendering option. It has no effect in 3D; with 3D active the 2D scene's tilt state is left alone.
 
 ### 5.5 The 3D button
-- A round button in the HUD strip, label from `view3d.btn.on/off` ("3D" / "2D"), icon from the existing icon set (add a `cube` icon next to the others in `js/ui/ui.js` only if no suitable one exists; otherwise text "3D"). Desktop: always visible next to the other round buttons. Portrait phones: the existing `host.menuItems` mechanism (`{id, icon, labelKey, show, on, run}`, `ui.js` ~l.449) carries it in the "..." menu, same as `ff` and `layl` in race.js.
-- Hotkey **V** (not used by `KOS.Input`; builder greps `input.js` first). `C` cycles cameras only while in 3D.
+- A round button in the HUD strip, label from `view3d.btn.on/off` ("3D" / "2D"), icon from the existing icon set (add a `cube` icon next to the others in `js/ui/ui.js` only if no suitable one exists; otherwise text "3D"). **(amended, review A7/B5)** The button is wired exactly like `ff` and `layl` in race.js (l.599-613): an `extraButtons` entry `{id:'view3d', icon, labelKey:'view3d.btn.aria', key:'V'}` passed to `KOS.Input` (desktop and landscape round buttons; hidden by CSS in portrait) **plus** a `host.menuItems` entry (`{id, icon, labelKey, show, on, run}`) for the portrait play/pause menu (the menu code is `js/ui/app.js` ~l.449-475, portrait only). `race.js` already creates `host.menuItems` (l.613); **`sail.js` has none and must create it** (and an `extraButtons` array; today it has `done` only for `kind:'free'`). Acceptance asserts both the round button and the menu item. The 3D button state (`3D`/`2D` label) updates through `on()`.
+- Hotkeys **V** (toggle), **C** (camera, only while in 3D), **M** (map). Existing extra-button keys are G, L and T and `KEYMAP` is A/D/W/S/arrows/Space/E/Enter/F/P/Esc/B/Q/Z/N, so V, C, M are free, but extra-button matching is case-insensitive and window-level: the V key is therefore handled by the extraButton `key` only, and C and M by one `document` keydown listener in `view3d.js` that ignores events whose target is INPUT or TEXTAREA and only acts while 3D is active.
 - Visible only if `View3D.available() && View3D.eligible(host, activity)`.
 - Decision (designer's call): **only the Optimist** gets the button in v1. Other classes in free sail/race show no button.
 
 ### 5.6 Data flow per frame
-`App loop -> inst.update(dt)` (sim, unchanged) `-> inst.render(alpha)`. In `render`: `if (!KOS.View3D || !KOS.View3D.frame(alpha)) scene.render(alpha);` `View3D.frame` calls the bundle's `frame`, which (1) reads `feed()`, (2) interpolates boat poses with `alpha`, (3) poses hulls on waves, sails from physics state, (4) updates camera, (5) updates minimap and 3D-only HUD bits, (6) `renderer.render`. The bundle holds **no simulation state** and never writes to the feed.
+`App loop -> inst.update(dt)` (sim, unchanged) `-> inst.render(alpha)`. In `render`: `if (!KOS.View3D || !KOS.View3D.frame(alpha)) scene.render(alpha);` (see 5.1 for what happens on switching back) `View3D.frame` calls the bundle's `frame`, which (1) reads `feed()`, (2) interpolates boat poses with `alpha`, (3) poses hulls on waves, sails from physics state, (4) updates camera, (5) updates minimap and 3D-only HUD bits, (6) `renderer.render`. The bundle holds **no simulation state** and never writes to the feed.
 
 ## 6. The `race.js` extraction (detailed)
 
@@ -187,7 +193,7 @@ New `js/core/racecourse.js`, `KOS.RaceCourse`:
 ```js
 KOS.RaceCourse = {
   // Pure geometry. Consumes the caller's rng in EXACTLY the order race.js does today.
-  build({ P, cls, venue, rand, live, nBoats, wd, targetBeat?, world }) -> course,
+  build({ P, cls, venue, rand, live, nBoats, wd, targetBeat?, world, routeTime }) -> course,   // routeTime REQUIRED (review A9): race.js passes KOS.SailMode.routeTime (js/modes/sail.js l.916); a node-loaded module has no SailMode and would silently take the 1.5 m/s fallback at race.js l.371 and produce a different B and course geometry
   // Per-boat leg tracker
   tracker(course, hooks) -> { track(b, px, py, ctx), reset(rc), mkRc() , rank(boats, ctx) }
 };
@@ -212,18 +218,18 @@ KOS.RaceCourse = {
 ### 6.2 How the tracker keeps side effects out
 `tracker.track(b, px, py, ctx)` returns a small **event list** instead of calling sound/UI functions:
 `[{type:'started', b}, {type:'ocsBack', b}, {type:'markRounded', b, m}, {type:'wrongSide', b, m}, {type:'finishLine', b, ok}, {type:'wrongFinish', b}, {type:'leg', b, leg}]`.
-`ctx` carries what race.js knows and the module must not: `{phase, raceT, hasAutopilot(b), helmLeg(b), isMe(b), meOnlyHullTest}`. The `trust the helm` shortcut (`hl.leg > rc.leg`) and the "our boat is back only when the whole hull is on the pre-start side" branch are expressed as ctx callbacks, not copied conditionals. `race.js`'s `track(b,px,py)` becomes: call the tracker, then `for (const e of events) handle(e)` where `handle` runs the exact side effects that used to sit inline (`setLeg`, `startBonus`, `sfx`, `say`, `tip`, `finished`, `markRounded`). Order of effects within one call is preserved (events are emitted in the same order the inline code reached them).
+`ctx` carries what race.js knows and the module must not **(amended, review B2)**: `{phase, raceT, hasAutopilot(b), helmLeg(b), isMe(b), meOnlyHullTest}` where `hasAutopilot` replaces the closure `autopilot`, `phase` is `S.phase`, `raceT` is `env.t`-based, `WATCH`/`LIVE` become `ctx.watch`/`ctx.live` flags, and `S.wrongFinT`/`tip` stay in race.js (handled from the events). `setLeg` stays inside the module and the event order is preserved: gate and `markRounded` branches read `me.rc.leg` AFTER `setLeg`, and `finished(b)` mutates `S.fin`, `rc.place`, `LIVE` and `playerFinished` synchronously, so the tracker must never read state its handlers mutate within the same call (review C3). `rank()` must be called with the SAME `boats` array identity since it reorders `rc.place` in place and LIVE has `b.rc.place` overrides (review C4). AI creation consumes `rand()` after `build()` (race.js l.511-514: sailNo, skill, aggression), so the golden fixture also records the first N `rand()` values after `build()` The `trust the helm` shortcut (`hl.leg > rc.leg`) and the "our boat is back only when the whole hull is on the pre-start side" branch are expressed as ctx callbacks, not copied conditionals. `race.js`'s `track(b,px,py)` becomes: call the tracker, then `for (const e of events) handle(e)` where `handle` runs the exact side effects that used to sit inline (`setLeg`, `startBonus`, `sfx`, `say`, `tip`, `finished`, `markRounded`). Order of effects within one call is preserved (events are emitted in the same order the inline code reached them).
 
 ### 6.3 Keeping 2D byte/behaviour-identical (the contract)
 1. **RNG order is the contract.** `build()` takes `rand` from the caller and uses it only in the origin search loop; the caller keeps shuffling names with the *same* `rand` afterwards. Same draws, same order, same results.
-2. **Golden course fixtures, taken BEFORE the refactor** (step 1 first commit): a node script that loads core through `tools/harness.js`, runs the *old* `createRace` geometry through `debug.courseInfo()` plus the marks' coordinates, for a grid of params: course `wl|tri`, laps 1..3, fleet 1/5/11, windDeg 0/90/220/310, windKn 4/8/14, targetS 120/160/300, venues `bay`/`sound`, seeds 1..6, live grid vs offline, bias 0/+8/-8, both map variants. Output `tools/fixtures/racecourse-golden.json` (marks with id/kind/label/round/x/y, pin/com/fpin/fcom, `seq`, `kinds`, `B`, `O`, `originFallback`, `roundR`, `lineLen`). Committed. This is the "before" truth.
-3. **Tracker golden walks**: scripted boat paths (start-line crossing from the right and wrong side, OCS and return, port rounding of each mark, wrong-way rounding, gate rounding via each gate mark, finish crossing right/wrong direction, `any` direction) replayed through the old `debug.walk/crossFinish/setLeg` hooks. Fixture `tools/fixtures/racetrack-golden.json` records `(leg, started, ocs, finT, place)` after each step. Committed with the old results.
-4. `tools/test-racecourse.js` (new suite `racecourse`): (a) `build()` equals the fixtures exactly (deep equal on numbers with 1e-9 tolerance, ids and orders exact); (b) tracker walks equal; (c) `rank()` order equals a brute-force recomputation; (d) module loads in node with no `window`/DOM/`document`, and `racecourse.js` contains no reference to `KOS.UI`, `KOS.Audio`, `document`, `host`, `scene` (grep assertion).
+2. **Golden course fixtures, taken BEFORE the refactor** (plan S1, committed alone) **(amended, review A10)**: `createRace` needs a DOM host, `SailScene`, `KOS.UI` and `KOS.App`, and `debug.courseInfo()` returns no coordinates, so a node script on `tools/harness.js` cannot run it. The capture script is Playwright headless (`chromium.launch({headless:true, channel:'chrome'})`) over `tools/serve.js` (as `test-perf-tier.js` does; `file://` is also fine for 2D), uses `KOS.App.play(id,{force:true})` and reads `inst.debug.marks/pin/com/line/fl/seq/originFallback/...` (the builder lists the real `debug` keys first), for for a grid of params: course `wl|tri`, laps 1..3, fleet 1/5/11, windDeg 0/90/220/310, windKn 4/8/14, targetS 120/160/300, venues `bay`/`sound`, seeds 1..6, live grid vs offline, bias 0/+8/-8, both map variants. Output `tools/fixtures/racecourse-golden.json` (marks with id/kind/label/round/x/y, pin/com/fpin/fcom, `seq`, `kinds`, `B`, `O`, `originFallback`, `roundR`, `lineLen`, plus the first 8 post-build `rand()` values). Committed. This is the "before" truth.
+3. **Tracker golden walks**: scripted boat paths (start-line crossing from the right and wrong side, OCS and return, port rounding of each mark, wrong-way rounding, gate rounding via each gate mark, finish crossing right/wrong direction, `any` direction) replayed through the old `debug.walk/crossFinish/setLeg` hooks (browser-only, so also captured via Playwright), including one single call that finishes (leg -> finish -> place) (review C3). Fixture `tools/fixtures/racetrack-golden.json` records `(leg, started, ocs, finT, place)` after each step. Committed with the old results.
+4. `tools/test-racecourse.js` (new suite `racecourse`): (a) `build()` equals the fixtures exactly (deep equal on numbers with 1e-9 tolerance, ids and orders exact); (b) tracker walks equal; (c) `rank()` order equals a brute-force recomputation; (d) module loads in node with no `window`/DOM/`document` and `build()` is given `routeTime` by the test as race.js does, and `racecourse.js` contains no reference to `KOS.UI`, `KOS.Audio`, `document`, `host`, `scene` (grep assertion).
 5. **Existing suites are the behavioural backstop**: `core`, `world`, `liveserver`, `livestate`, `livefoul`, `liveclient`, `liverace`, `livereconnect`, `smoke` must pass untouched (live races use the same code path; their golden timing would break on any drift). `liverace` was just fixed for the DSU single-player triangle layout; the fixture grid includes it.
 6. No changes to `race.js` HUD DOM, CSS class names, i18n keys, `debug.*` hooks (they now delegate to the module and keep their signatures), or the instance's returned shape.
 
 ### 6.4 What `sail.js` free sailing needs
-Free sail has no race course. `view3dFeed().course` is `null` and `marks`/goals in `sail.js` (S.course, S.goals for school levels) are exposed through `feed.marks = [{x,y,kind,label}]` (read from `S`). No extraction needed in `sail.js` beyond the feed and the render `if`. Where a sail activity does have marks (levels), 3D draws them with the same `marks3d.js`.
+Free sail has no race course. `view3dFeed().course` is `null` and `feed.marks` is `[]` **(amended, review B7/B8)**. `sail.js` has no `view3dFeed`, `hud`, `course` or `host.menuItems` structure to copy and `S.course/goals` differ by `P.kind` (`free|rings|cleanup|timetrial`), so v1 offers 3D only for `kind:'free'` and races; rings, cleanup pickups, timetrial marks and school levels are not drawn and get no button **(designer's call)**. `sail.js` needs the feed, a minimal `hud`, the render `if`, an `extraButtons` entry and a `host.menuItems` array.
 
 ### 6.5 3D reading the course
 `marks3d.js` takes `course.marks`, `course.pin/com/fpin/fcom`, `course.seq` and `course.legKind` directly: buoys (orange/yellow, gate pairs), start/finish lines (drawn as a thin line on the water plus the committee boat and pin buoy), the committee boat model (prototype `marks3d.js`). The next-mark indicator reads `feed.hud.nextMark()` which is `seq[me.rc.leg]` resolved via `course.ptOf`. This is why the prototype's replica can be deleted: it only existed to get these numbers.
@@ -231,10 +237,10 @@ Free sail has no race course. `view3dFeed().course` is `null` and `marks`/goals 
 ## 7. Scenery from the world data
 
 ### 7.1 Sources (two layers, both in the true game frame: x east, y south, 1 unit = 1 m; mapping to three.js axes in 7.2)
-1. **Authoritative, from `KOS.World` at runtime** (what physics and the 2D map use): `coast` (332 pts), `islands`, `breakwaters` (24: island breakwater, moles, harbour breakwaters), `piers` (100, marina pontoons and jetties), `jetties` A/C/D (with `hdg`, `len`, `wid`), `berths` (12), `slip`, `landmarks` (32: clubhouse, building, slipway, beach, powerstation, silo, lighthouse; each with `x,y,w,h,rot,floors`), `lights` (5), `depth` bands, `labels`. The scene reads these through the `KOS.World` API (`KOS.World.global` / `venue`) so a later map edit flows into 3D.
-2. **Baked, OSM-derived, offline**: `view3d/data/scenery-true.json` made by `tools/bake-view3d.js`: building footprints with heights (from OSM `height`, else `building:levels * 3.2 m`, else a deterministic footprint-area guess, marked `guess:true`), green areas, tree points (sampled inside parks, capped), the three Svanemølleværket chimneys (position, height ~ OSM or 110 m, **(designer's call: use the OSM height tag when present, else 110 m)**), Nordhavn/Tuborg/Hellerup building mass, a coarse ring of **far skyline** (Middelgrunden turbines, Middelgrundsfort and Flakfortet, Trekroner, Amagerværket/CopenHill as simple extruded silhouettes, from the reference overview notes; positions from OSM nodes, not from photos). Coordinates go through `KOS.World.geo.toGame` / `js/core/geo.js` at **bake time** (the same transverse Mercator the true world uses), so the baked file is already in game metres and needs no runtime fit. Buildings that overlap an authoritative `landmarks` building (clubhouse, powerstation) are dropped from the baked layer to avoid doubles (match by `osm` id, else centroid distance < footprint radius).
+1. **Authoritative, from `KOS.World` at runtime** (what physics and the 2D map use): `coast` (332 pts), `islands`, `breakwaters` (24: island breakwater, moles, harbour breakwaters), `piers` (100, marina pontoons and jetties), `jetties` A/C/M4 (ids read from data; with `hdg`, `len`, `wid`), `berths` (12), `slip`, `landmarks` (32: clubhouse, building, slipway, beach, powerstation, silo, lighthouse; each with `x,y,w,h,rot,floors`), `lights` (5), `depth` bands, `labels`. The scene reads these through the `KOS.World` API (`KOS.World.global` / `venue`) so a later map edit flows into 3D.
+2. **Baked, OSM-derived, offline**: `view3d/data/scenery-true.json` made by `tools/bake-view3d.js`: building footprints with heights (from OSM `height`, else `building:levels * 3.2 m`, else a deterministic footprint-area guess, marked `guess:true`), green areas, tree points (sampled inside parks, capped), the three Svanemølleværket chimneys **(amended, review A5)**: `landmarks.json` holds 5 `man_made=chimney` nodes with heights 52, 40 and 102 (the 102 m one has `min_height:42`); they are not game landmarks. The bake selects the Svanemølleværket stacks by position (within 250 m of the powerstation landmark at (18,541)) and keeps the tallest three; height = OSM `height`, fallback 102 m **(designer's call)**, Nordhavn/Tuborg/Hellerup building mass, a coarse ring of **far skyline** (Middelgrunden turbines, Middelgrundsfort and Flakfortet, Trekroner, Amagerværket/CopenHill as simple extruded silhouettes, from the reference overview notes; positions from OSM nodes, not from photos). Coordinates go through `KOS.World.geo.toGame` / `js/core/geo.js` at **bake time** (the same transverse Mercator the true world uses), so the baked file is already in game metres and needs no runtime fit. Buildings that overlap an authoritative `landmarks` building (clubhouse, powerstation) are dropped from the baked layer to avoid doubles (match by `osm` id, else centroid distance < footprint radius).
 
-Raw material: the OSM Overpass dumps the spike committed in `scenery/raw` (buildings-ne/nw/se/sw, green, landmarks, marine, coast) are copied into `tools/data/osm/` (git-ignored, like `bake-world.js`'s cache) by the builder; bake is deterministic and offline. The world box differs from the spike's (see true-scale spec "OSM cache coverage"): skyline beyond the covered bbox is simply absent; the horizon ring (7.4) fills the gap.
+Raw material **(amended, review B1)**: `tools/data/osm/` is git-ignored and absent in this worktree. Nine files are needed: `club.json`, `coast.json`, `green.json`, `landmarks.json`, `marine.json` from `C:\Projects\KOSGame-truescale\tools\data\osm\`, and `buildings-ne.json`, `buildings-nw.json`, `buildings-se.json`, `buildings-sw.json` (2.7 MB, ~3300 buildings) from `C:\Projects\KOSGame-3d\proto\3d\scenery\raw\`. The builder copies them into `tools/data/osm/` (`bake-world.js` honours `KOS_OSM_DIR`); bake is deterministic and offline. `view3dbake --check` SKIPs when the files are missing, like `worldbake`. The OSM bbox is s55.700 w12.560 n55.740 e12.640 while the true world box is x -1700..3200, y -2400..1950; the part of the box outside the bbox has no baked buildings and is covered by the horizon ring The world box differs from the spike's (see true-scale spec "OSM cache coverage"): skyline beyond the covered bbox is simply absent; the horizon ring (7.4) fills the gap.
 
 ### 7.2 Frame and units
 Three.js is y-up. Mapping **(designer's call, same as the prototype so its code ports)**: game `(x, y)` -> three `(x, h, z)` with `X = x`, `Z = y`, `Y = height above sea level`. Because game y is south and three's `+Z` is towards the viewer, heading `h` (radians, 0 = north, clockwise) maps to `rotation.y = -h`. All distances are metres. Water level `Y = 0`; land top `Y = +0.9 m` (quay height; the prototype used 1.0).
@@ -243,16 +249,16 @@ Three.js is y-up. Mapping **(designer's call, same as the prototype so its code 
 
 | World feature | 3D geometry | Height / material | Notes |
 |---|---|---|---|
-| `coast` polygon(s) (land) | Flat land mesh: `ShapeGeometry` from the land polygon minus water, triangulated (earcut is inside three core `ShapeUtils`) | top 0.9 m; mid-grey asphalt/gravel colour, slight vertex-colour noise | Land is "everything not water", built once from the coast chains + `islands` as holes/islets. |
+| `coast` polygon(s) (land) | Flat land mesh: `ShapeGeometry`, triangulated (earcut is inside three core `ShapeUtils`), **built from `venue.land` / `KOS.World.isLand`, not from the raw `coast` array** **(amended, review A6)**; `coast` is one flat array of 332 points and the world code already closes the chains against the box, so a builder must not re-derive that | top 0.9 m; mid-grey asphalt/gravel colour, slight vertex-colour noise | Land is `venue.land` (already closed against the world box) with `islands` as extra islets. |
 | Shoreline edge | Quay wall: vertical strip from -0.6 to +0.9 m along coast; rock revetment (rough dark grey) on the Nordhavn/spit sides, concrete/wood on the marina | `MeshStandardMaterial` flat-shaded | Material chosen per coast segment tag from the baked data (`revetment` default). |
 | `islands` (small) | extruded grass/rock islets | 0.9 m | |
-| `breakwaters` (island breakwater, Badestrandens mole, harbour breakwaters) | Extruded polygon: rock mound (low, rough) for `island`/harbour breakwaters; the **bathing mole is a curved wooden boardwalk** (from the reference notes: wooden deck, backrest rail on the south side, steel ladders, life rings, lamp posts) | rock 1.5 m crest; boardwalk deck 1.0 m, rail 1.0 m above | Boardwalk uses a plank texture drawn on canvas at runtime. Posts every ~12 m as instanced meshes. |
-| `jetties` A/C/D (`x,y,hdg,len,wid`) + `berths` | Wooden jetty decks (long thin boxes, plank texture) on piles (instanced thin cylinders every 3 m) | deck 0.7 m above water | Berth markers: nothing (the dinghies are not modelled at berths in v1). |
-| `piers` (marina pontoons, 100) | Floating pontoon boxes, 0.35 m above water, finger piers merged by id into one mesh per ~20 | light grey, 0.35 m | Instanced `BoxGeometry`; at medium/low only those within the draw distance. |
+| `breakwaters` (24 bare polygons, no id/kind; role from `view3d/data/roles.json`, section 20.2) | Extruded polygon: rock mound (low, rough) for `island`/harbour breakwaters; the **bathing mole is a curved wooden boardwalk** (from the reference notes: wooden deck, backrest rail on the south side, steel ladders, life rings, lamp posts) | rock 1.5 m crest; boardwalk deck 1.0 m, rail 1.0 m above | Boardwalk uses a plank texture drawn on canvas at runtime. Posts every ~12 m as instanced meshes. |
+| `jetties` A/C/M4 (`x,y,hdg,len,wid`, ids from `KOS.World.global.jetties`) + `berths` | Wooden jetty decks (long thin boxes, plank texture) on piles (instanced thin cylinders every 3 m) | deck 0.7 m above water | Berth markers: nothing (the dinghies are not modelled at berths in v1). |
+| `piers` (100 bare polygons `[[x,y],...]`, no id) | Floating pontoon boxes, 0.35 m above water, merged by **spatial chunk (50 m grid cell of the centroid)**, not by id **(amended, review A3)** | light grey, 0.35 m | Instanced `BoxGeometry`; at medium/low only those within the draw distance. |
 | `slip` | Concrete ramp quad sloping from +0.9 to -0.3 m | concrete | Heading from `slip.heading`. |
-| `landmarks` `clubhouse` | **KØS clubhouse**: 2 storeys, black horizontal timber cladding, flat roof, wide first-floor window band, roof terrace with glass balustrade and blue parasols, external steel stair on the right (reference notes) | `w,h,rot` from landmark, `floors:2`, `h:10.9` | Procedural, canvas-drawn cladding texture (dark with horizontal seams), blue terrace parasols as 3 small cones. The two black gable-roof sheds in the dinghy park next to it (smaller one with a KØS sign) are drawn from the baked data if present, else two fixed boxes at the club anchor offsets. |
-| `landmarks` `building` | Extruded box with window texture (the prototype's `windowTexture`, canvas) | `h` from landmark | Roof flat, slight colour variance by id hash. |
-| `landmarks` `powerstation` + the three chimneys | **Svanemølleværket**: the boiler house block + **three chimneys** (tall cylinders with dark/white banding, red aviation light blinking at the top) | chimney height 110 m (or baked) | Always drawn (all presets, never culled) because they are the horizon marker for the kids. |
+| `landmarks` `clubhouse` | **KØS clubhouse**: 2 storeys, black horizontal timber cladding, flat roof, wide first-floor window band, roof terrace with glass balustrade and blue parasols, external steel stair on the right (reference notes) | landmark fields: `w` = footprint width, `h` = building HEIGHT (10.9 m), `rot` in degrees, `floors:2`; there is no depth field: depth = from the baked OSM way for the landmark's `osm` id (216625910 for the clubhouse), else `w*0.5` **(amended, review A4)** | Procedural, canvas-drawn cladding texture (dark with horizontal seams), blue terrace parasols as 3 small cones. The two black gable-roof sheds in the dinghy park next to it (smaller one with a KØS sign) are drawn from the baked data if present, else two fixed boxes at the club anchor offsets. |
+| `landmarks` `building` | Extruded box with window texture (the prototype's `windowTexture`, canvas) | `h` = building height from landmark; footprint depth as for the clubhouse (OSM way, else `w*0.5`) | Roof flat, slight colour variance by id hash. |
+| `landmarks` `powerstation` + the three chimneys | **Svanemølleværket**: the boiler house block + **three chimneys** (tall cylinders with dark/white banding, red aviation light blinking at the top) | chimney height 102 m (or baked, 7.1) | Always drawn (all presets, never culled) because they are the horizon marker for the kids. |
 | `landmarks` `silo` | Large grey cylinder block at its true true-world position | `h` from landmark | Only visible from the south end; fine. |
 | `landmarks` `lighthouse`, `lights` (5) | Small tower / spar with the real light character (`light: 'Fl W 3s'`, colour W/R/G) animated as an emissive blink + point light off at low preset | tower 6-9 m | Parse the `Fl`/`Iso`/`Oc` text into period and on-time; unknown -> steady. |
 | `landmarks` `slipway`, `beach` | Slipway: ramp (see `slip`); beach: sand-coloured land patch (Svanemøllestranden) | | |
@@ -270,7 +276,7 @@ Three.js is y-up. Mapping **(designer's call, same as the prototype so its code 
 - Wake/spray: a short ribbon trail per boat and a few sprites, high/med only (prototype `effects.js`).
 
 ### 7.5 Credits and attribution
-A one-line credit "© OpenStreetMap contributors" (link text only, no network) is rendered in a corner of the 3D HUD **whenever the baked layer is drawn** (every preset), `pointer-events:none`, readable, in DA and EN (`view3d.credit.osm`). The Credits screen (`screen-credits`) gets a "3D" entry listing three.js (MIT) and OSM (ODbL), via `view3d/CREDITS.md` text copied to the screen's i18n strings. `view3d/data/scenery-true.json` carries `meta.license` and `meta.attribution`. A test asserts the credit element exists and is visible in the 3D smoke.
+A one-line credit "© OpenStreetMap contributors" (link text only, no network) is rendered in a corner of the 3D HUD **whenever the baked layer is drawn** (every preset), `pointer-events:none`, readable, in DA and EN (`view3d.credit.osm`). The Credits screen (`app.js` `renderers.credits`, ~l.1639) gets a "3D" entry listing three.js (MIT) and OSM (ODbL) from the `view3d.credits.*` i18n strings (the text of `view3d/CREDITS.md`). **(designer's call, review B17)** The entry is static text registered by the always-loaded `view3d.js`, so it shows even for players who never opened 3D; it is hidden when `View3D.available()` is false. `view3d/data/scenery-true.json` carries `meta.license` and `meta.attribution`. A test asserts the credit element exists and is visible in the 3D smoke.
 
 ### 7.6 Legacy/true consistency check
 A node test (`world`-style, in `test-view3d.js` part A, no browser) builds the scenery *data layer* (not meshes) for the true variant and asserts: every landmark and every jetty/pier is inside the world box; the clubhouse centroid is within 1 m of `KOS.World.global.landmarks[clubhouse]`; no baked building overlaps water (point-in-coast test, tolerance 3 m) except piers; no baked building centroid is inside the 2D start-area zones (`courseArea`). This is what "3D and 2D always agree" means in test form.
@@ -303,10 +309,10 @@ The mode's DOM HUD (`KOS.UI.hud`: wind, speed, timer, place), the race flag/stan
 
 ### 11.2 3D-only additions (small DOM/canvas layer `view3d/hud.js` is folded into `index.js`)
 - **Compass / heading ribbon** at the top (north up, wind direction marker, next-mark bearing tick). Heading and AWA come from `me`.
-- **Sail trim indicator**: a mini sail with the ideal-trim marker (reuses `KOS.SailAids` data: `me.sheet`, `P.idealBoom`); only in assists `easy|normal`.
+- **Sail trim indicator**: a mini sail with the ideal-trim marker (reuses `KOS.SailAids` data: `me.sheet`, `KOS.Physics.idealBoom(cls, awaAbs)`); only in assists `easy|normal`.
 - **Next-mark arrow**: a screen-space arrow at the edge when the mark is off-screen (replaces the 2D `drawTargetArrow`), plus a 3D beacon above the target mark (a tall translucent column, high/med).
 - **Laylines**: drawn on the minimap only (`L` toggles `S.laylines` exactly as 2D). In 3D water they are off (designer's call: lines on water are hard to make readable).
-- **No-go zone** indicator: wind-wedge in the compass ribbon when `S.showNoGo` logic says so (read `Math.abs(me.twa) < cls.noGo + 0.12`).
+- **No-go zone** indicator: wind-wedge in the compass ribbon when the same condition race.js uses for `scene.showNoGo` (l.1723: `assist==='easy' && (Math.abs(me.twa) < cls.noGo + 0.12 || me.inIrons)`) is true; `showNoGo` is a field of the 2D scene, not of `S`.
 - Float texts (+ "Mark 1 · 2nd", "Plane!"): `KOS.View3D` offers `fx.text(str, color)` that the mode's `floatText` calls when 3D is active; it shows a brief DOM label near the screen centre. Stars/confetti: skipped (sounds and haptics still fire).
 - Countdown and flags: already in the race panel DOM.
 
@@ -314,7 +320,7 @@ The mode's DOM HUD (`KOS.UI.hud`: wind, speed, timer, place), the race flag/stan
 `view3d/minimap.js`: a 2D canvas, bottom-left on landscape (bottom-right is the sheet control on phones) and top-left on portrait **(designer's call)**, ~22 % of the short screen side, tap to enlarge to 60 % for 4 s, `M` toggles. Contents, all from existing data: water/land silhouette from `KOS.World` (coast, islands, breakwaters, piers; pre-rendered once into an offscreen canvas for the current view window), course marks and gate, start/finish lines (`course`), player arrow rotated to heading, AI dots coloured by hull, next-mark indicator (highlighted mark + a dotted line to it), wind arrow, optional laylines (`S.laylines`). Rotation: **north-up** (designer's call; head-up confuses on small maps). Window: course bounding box + 20 m (as `cb` in race.js), or 150 m around the player in free sail.
 
 ## 12. Input
-Identical to 2D by construction: `KOS.Input.attach(host.layer, ...)` is the mode's own and stays attached; keyboard (A/D/arrows steer, W/S sheet, tiller key `T` mode via `KOS.Input` options and `ctrl`), touch layouts (two-thumb tiller), and tilt steering are untouched. The 3D view adds only: `V` (toggle 3D), `C` (camera), `M` (map), look-drag (section 10). The tiller-key behaviour is whatever `input.js` does (tested: step 5 runs the existing tiller keyboard test in 3D mode and checks `controls.rudder` responds identically via `feed`).
+Identical to 2D by construction: `KOS.Input.attach(host.layer, ...)` is the mode's own and stays attached; keyboard (A/D/arrows steer, W/S sheet), touch layouts (two-thumb layout and the 'tiller' touch layout, `input.js` ~l.134), and tilt steering are untouched. (`T` is the penalty-turn extra button in race.js, not a tiller key; amended, review A8.) The 3D view adds only: `V` (toggle 3D, via extraButton), `C` (camera), `M` (map), look-drag (section 10). Tested: keyboard steering plus the touch tiller give the same `controls.rudder` trace in 2D and 3D for a scripted input.
 Tilt devices: `tilt.js`/device orientation feed `KOS.Input` as today. Nothing 3D-specific.
 
 ## 13. Quality presets and perf gating
@@ -348,11 +354,12 @@ The preset may only go *down* during a session (see 13.3). The governor's tier c
 | Target frame budget | 60 fps | 45-60 fps | 30 fps |
 
 ### 13.3 FPS fallback (`view3d/quality.js`)
-Rolling mean of `frame` times over 2 s. If the mean is above the preset's budget by 25 % for 3 s: step the preset down one level and flash a small toast `view3d.q.lowered`; wait 5 s before judging again; remember the lowered level in `Storage` (`view3dQ`, per device) so the next session starts there. If `low` is also below 24 fps for 4 s: auto-return to 2D with the toast `view3d.q.back2d`, set `view3dQ = 'off'`, and hide the button for this session (the player can force it from Settings: a "3D view" switch, default on). A hidden tab / paused game resets the window. Also: `KOS.Perf` heat logic (phones, `html[data-mobile]`) already lowers tier on long play; the preset follows.
+Rolling mean of `frame` times over 2 s. If the mean is above the preset's budget by 25 % for 3 s: step the preset down one level and flash a small toast `view3d.q.lowered`; wait 5 s before judging again; remember the lowered level in `Storage` (its own key `view3dQ`, per device, see 13.4) so the next session starts there. If `low` is also below 24 fps for 4 s: auto-return to 2D with the toast `view3d.q.back2d`, set `view3dQ = 'off'`, and hide the button for this session (the player can force it from Settings: a "3D view" switch, default on). A hidden tab / paused game resets the window. Also: `KOS.Perf` heat logic (phones, `html[data-mobile]`) already lowers tier on long play; the preset follows.
+**One governor in 3D (amended, review A14/C6):** `KOS.Perf` `govern(dt, work)` (app.js ~l.1051) counts the render cost, so 3D frames would feed the app governor and `Perf.level` could drop to 0 while 3D is open, with two governors fighting. Decision **(designer's call)**: while 3D is active, `quality.js` owns frame-cost control; the app governor still runs, but a `Perf.level` drop is mapped to a preset step down, and a drop to 0 triggers the auto-return to 2D with the `view3d.q.back2d` toast. The 3D draw is excluded from the `work` measurement passed to `govern()` where the loop allows it (the builder reads app.js ~l.1105-1119 and picks the least invasive hook).
 Rendering is driven by the game's own loop (`render(alpha)`), which is already capped to ~60 fps on phones by the existing heat limiter, so 3D adds no extra rAF loop (the perf test counts rAF loops: must still be 1).
 
 ### 13.4 Settings (small)
-`Storage.settings()` gains `view3d` (bool, the remembered choice, default false) and `view3dCam`. A Settings switch "3D view available" (default on) lets a parent turn the 3D button off entirely. Default storage keys follow `storage.js` conventions.
+`Storage.settings()` gains `view3d` (bool, the remembered choice, default false) and `view3dCam`. `view3dQ` is **not** in the settings blob **(amended, review B16)**: device sync (#35) may sync settings, and the quality is per device, so it lives under its own `Storage.get/set` key like `perfTier`. A Settings switch "3D view available" (default on) lets a parent turn the 3D button off entirely. Default storage keys follow `storage.js` conventions.
 
 ## 14. Strings (DA + EN) — `js/ui/view3d.js` registers all of them with `KOS.I18n.add`
 
@@ -385,20 +392,21 @@ Rendering is driven by the game's own loop (`render(alpha)`), which is already c
 
 Current `sw.js`: precache list + versioned cache `kos-sejl-<VERSION>`, cache-first, same-origin misses are runtime-cached **into the same versioned cache** (which `activate` deletes on every new version). Using that for three.js would re-download ~1 MB at every app update. So (designer's call):
 
-1. `gen-precache.js` is **not** taught to scan `view3d/` (it scans `css`, `js`, `assets` only). A precache test asserts no path starting with `view3d/` is in `PRECACHE`, and that `js/ui/view3d.js`, `js/core/racecourse.js`, `css/view3d.css` **are**. The precache size grows by only those small files (< 20 KB).
-2. New cache `kos-view3d-<V3>` where `V3` = a 12-char hash of every file under `view3d/` computed by `gen-precache.js` and written into `sw.js` as `const V3 = '...'` inside the generated block (so a changed 3D file gives a new cache; unchanged 3D files survive game-only updates because the cache name is stable).
-3. `fetch` handler: for same-origin GETs whose path contains `/view3d/`: cache-first from `kos-view3d-<V3>`, else network, then `put` into that cache. Works offline after the first open. Everything else is untouched.
+0. **(amended, review C1: deploy)** `.github/workflows/pages.yml` l.75 does `cp -r index.html sw.js manifest.webmanifest css js assets _site/` and only those are published, so `view3d/` would 404 in production. Add `view3d` to that `cp` (the rsync of `_site/` then carries it) and add a CI step/test asserting `_site/view3d` exists. `gen-precache.js` still skips it. Because of ODbL (D2) the deploy `cp` of `view3d/data/scenery-true.json` must stay off `main` until the licence is decided: `test-view3d.js` asserts `meta.license` and `meta.attribution` are present, and the final report says so (same constraint and header pattern as `js/core/world-true.js`).
+1. `gen-precache.js` is **not** taught to scan `view3d/` (it scans `css`, `js`, `assets` only). Assertions live in `tools/test-view3d.js` part A **(amended, review B13; the `precache` suite is only `gen-precache.js --check`)**: no path starting with `view3d/` is in `PRECACHE`, and `js/ui/view3d.js`, `js/core/racecourse.js`, `css/view3d.css` **are**. The precache size grows by only those small files (< 20 KB).
+2. New cache `kos-view3d-<V3>` where `V3` = a 12-char hash of every file under `view3d/` computed by `gen-precache.js` and written into `sw.js` as `const V3 = '...'` inside the generated block (so a changed 3D file gives a new cache; unchanged 3D files survive game-only updates because the cache name is stable). `--check` compares V3 too. A 3D-only change changes the `sw.js` bytes (the browser installs a new SW) but not `VERSION`, so there is no "new version" toast; this is acceptable and stated here (review C2).
+3. `fetch` handler: this branch comes BEFORE the generic runtime-cache branch (otherwise misses are copied into `kos-sejl-VERSION` and deleted at every update). For same-origin GETs whose `url.pathname` contains `/view3d/` (works on a GH Pages subpath): cache-first from `kos-view3d-<V3>`, else network, then `put` into that cache. Works offline after the first open. Everything else is untouched.
 4. `activate` deletes old `kos-sejl-*` (as now) **and** old `kos-view3d-*` whose name differs from the current.
-5. The loader never preloads or `link rel=prefetch`es the bundle. An optional "Download 3D for offline" button is a non-goal.
+5. The loader never preloads or `link rel=prefetch`es the bundle at install or start-up. **(amended, review B4: offline completeness)** The SW caches only what was fetched, and preset-dependent paths (high-preset water reflection, turbines, shadows, textures) may not be exercised on the first open (e.g. first open at `low`, later `#perf=3`). So `view3d/manifest.json` lists every file under `view3d/` (generated by `gen-precache.js`), and on the first successful `View3D.set(true)` the loader posts a message to the SW, which fetches the whole list into the `kos-view3d-*` cache. Still lazy (never at install) and no change for players who never tap 3D. An optional "Download 3D for offline" button is a non-goal.
 6. `?query` cache-busting params are ignored (`ignoreSearch:true`, as today).
-7. The service-worker test (`precache` suite and an http check in `test-view3d.js`): open 3D once online, then `context.setOffline(true)`, reload, open 3D again, assert it draws. Also: a never-opened profile has no `kos-view3d-*` cache.
+7. The service-worker test (an http check in `test-view3d.js`): open 3D once online at `#perf=1`, wait for the warm-up message to finish, then `context.setOffline(true)`, reload, open 3D again, reload at `#perf=3` while offline and assert it still draws. Also: a never-opened profile has no `kos-view3d-*` cache.
 
-Footprint: raw three.js minified (`three.core.min.js` + `three.module.min.js`) + Sky + Water + our modules + `scenery-true.json`. **Target <= 1.5 MB raw on disk, ~400 KB over the wire gzipped** (the prototype's unminified vendor dir was 2.1 MB). Step 2 measures and the test `view3d size` fails above 1.6 MB (designer's call: tolerance 6 % over the stated budget so a three.js patch does not break the build; anything beyond that needs the user's say).
+Footprint: raw three.js minified (`three.core.min.js` + `three.module.min.js`) + Sky + Water + our modules + `scenery-true.json`. **Target <= 1.5 MB raw on disk, ~400 KB over the wire gzipped** (the prototype's unminified vendor dir was 2.1 MB). Plan S4 measures and the test `view3d size` fails above 1.6 MB (designer's call: tolerance 6 % over the stated budget so a three.js patch does not break the build; anything beyond that needs the user's say).
 
-## 16. Testing strategy (overview; per step in section 17)
+## 16. Testing strategy (overview; per step in section 18 and the plan)
 - `racecourse` suite (node): golden fixtures, tracker walks, no-UI grep. New entry in `tools/run-tests.js` (`racecourse: tools/test-racecourse.js`).
-- `view3d` suite: part A node (scenery data layer, i18n key parity, gating predicate, no-three-import in install files, size budget); part B headless Chrome over `tools/serve.js`, `chromium.launch({headless:true, channel:'chrome'})`, **no SwiftShader flags**: boots `?world=true`, starts `sail.free.opti`, taps 3D, asserts the canvas exists, renders >= 30 non-blank frames (`readPixels` / `toDataURL` variance, not all one colour), the credit is visible, no `console.error`/`pageerror`/failed request; then starts a short race vs AI (`race` activity, `inst.setAutopilot(true)`, `inst.skipIntro()`, `debug.jump`), sails to a mark with the minimap drawing, toggles back to 2D, asserts the 2D canvas draws again, and the sim state (`me.rc.leg`, `S.raceT`) never stopped advancing across the toggles. Offline re-open is the last case.
-- `perftier` suite (extended): gating test (section 17 step 6).
+- `view3d` suite: part A node (scenery data layer, i18n key parity, gating predicate, no-three-import in install files, size budget); part B headless Chrome over `tools/serve.js`, `chromium.launch({headless:true, channel:'chrome'})`, **no SwiftShader flags**: boots `?world=true`, starts `sail.free.opti`, taps 3D, asserts the canvas exists, renders >= 30 non-blank frames (**amended, review B11:** the renderer is created with `preserveDrawingBuffer:true` only when `?v3dtest=1`/test hook is set, or the test reads pixels synchronously right after `frame()`; variance of a `readPixels` sample, not all one colour). 3D tests force `#perf=N` so the app governor does not move the level under SwiftShader (review B12), and never copy the `--enable-gpu-rasterization --ignore-gpu-blocklist` flags of `tools/perf.js` (review D5), the credit is visible, no `console.error`/`pageerror`/failed request; then starts a short race vs AI (`race` activity, `inst.setAutopilot(true)`, `inst.skipIntro()`, `debug.jump`), sails to a mark with the minimap drawing, toggles back to 2D, asserts the 2D canvas draws again, and the sim state (`me.rc.leg`, `S.raceT`) never stopped advancing across the toggles. Offline re-open is the last case.
+- `perftier` suite (extended): gating test (plan S5). **(review B12)** `test-perf-tier.js` runs from `file://` where the button is hidden, so the new cases use an http variant of `open()` over `tools/serve.js`.
 - `precache` suite (extended): section 15.
 - `smoke`, `core`, `world`, `i18n`, `liverace` etc. unchanged and must still pass. `hubimg`/`worldbake` unaffected.
 - No perf numbers from SwiftShader are trusted. The report of each builder includes a note of what was *not* measured on a real GPU.
@@ -418,63 +426,29 @@ Footprint: raw three.js minified (`three.core.min.js` + `three.module.min.js`) +
 | The `ff` skip-ahead in races (5 steps per frame) | The view only draws the last state; no interpolation across steps. |
 | Free sail in `sail.js` has a different state shape than `race.js` | The feed abstracts it; `course:null` supported. |
 | Winter/xmas/halloween seasonal 2D art | Not shown in 3D (non-goal); documented. |
+| Two governors (Perf and quality.js) fight | One owner in 3D (13.3). |
+| Deploy omits `view3d/` / ships ODbL data to main | `pages.yml` change in plan S4; licence guard test (section 15, point 0). |
+| Appearance notes from reference photos leak into the repo | `test-view3d.js` asserts no file under `view3d/` or `tools/` references `docs/reference/photos`; builders copy no pixel or tracing (review D3). |
 
 ## 18. Implementation steps
 
-Each step is one builder agent's job. A builder works in `C:\Projects\KOSGame-view3d`, never pushes/merges/tags, commits with the two trailer lines the project uses, runs `node tools/gen-precache.js` after changing shipped files, and ends with the listed suites green. Steps are strictly ordered; step N+1 may rely on N.
+Each step is one builder agent's job. Full briefs (files, APIs, acceptance, exact test commands, dependencies) are in `docs/superpowers/plans/2026-12-06-view3d-plan.md`; this section is the ordered index. **(Amended: the review split the old steps 1, 3, 4, 5 and moved quality earlier, so numbering changed.)** Builders work in `C:\Projects\KOSGame-view3d`, never push/merge/tag, commit with the two trailer lines, run `node tools/gen-precache.js` after changing shipped files, and end with the listed suites green. Smoke (~11 min) and liverace (~22 min) are required only on steps touching race/sail code or the screen flow, and at the end.
 
-### Step 1: Extract the UI-free race course and tracker
-**Goal.** `KOS.RaceCourse` exists; `race.js` uses it; 2D behaviour is identical.
-**Files.** NEW `js/core/racecourse.js`, `tools/test-racecourse.js`, `tools/fixtures/racecourse-golden.json`, `tools/fixtures/racetrack-golden.json`, `tools/capture-racecourse-golden.js` (run once on the OLD code; kept for provenance); EDIT `js/modes/race.js`, `index.html` (script tag after `rules.js`), `tools/harness.js` (`CORE`), `tools/run-tests.js` (suite `racecourse`), `docs/MODE-AUTHORING.md` (one paragraph: "course geometry lives in `KOS.RaceCourse`").
-**Do.** (1) FIRST commit alone: the capture script and fixtures from the unmodified `race.js`. (2) Create the module per section 6.1-6.2, moving code verbatim. (3) `race.js` calls it; side effects stay via the event list. (4) Keep `debug.*` hooks and instance shape.
-**Acceptance.** `build()` and tracker equal the fixtures; the module loads in node without a DOM; the no-UI grep passes; `race.js` shrinks by roughly the moved lines; no change in any i18n key, CSS class, or `debug` signature.
-**Suites.** `racecourse`, `core`, `world`, `liveserver`, `livestate`, `livefoul`, `liveclient`, `liverace`, `livereconnect`, `smoke`, `precache`, `i18n`.
-
-### Step 2: Vendor three.js, lazy loader, service worker cache, empty 3D view
-**Goal.** Tapping 3D (on `?world=true`, Optimist, free sail) lazy-loads three.js and shows sky + water + a placeholder boat; tapping 2D returns. Offline after first open.
-**Files.** NEW `view3d/vendor/**` (minified three r187 core+module, Sky, Water, LICENSE), `view3d/index.js` (skeleton: renderer, camera, Sky, shader water, resize, destroy), `view3d/ocean.js`, `view3d/CREDITS.md`, `js/ui/view3d.js` (facade, loader, button, settings keys, strings DA+EN), `css/view3d.css`; EDIT `index.html`, `js/modes/sail.js` (feed + render `if` + attach/detach + menu item), `js/ui/storage.js` (settings defaults `view3d:false`, `view3dCam`, `view3dQ`), `sw.js` and `tools/gen-precache.js` (V3 hash, `kos-view3d-*` cache and fetch rule, `view3d/` excluded), `tools/run-tests.js` (suite `view3d`), NEW `tools/test-view3d.js` (cases: loader on demand, no `view3d/` requests before the first tap, canvas non-blank, back to 2D, offline re-open, size budget, no `file://` button).
-**Acceptance.** Never-opened profile makes zero `/view3d/` requests (asserted via `page.on('request')`); first open loads and draws; offline reopen works; precache lists no `view3d/` path; sim kept advancing through toggles; no console errors; size report printed (and <= 1.6 MB).
-**Suites.** `view3d`, `precache`, `smoke`, `i18n`, `perftier`, `core`.
-
-### Step 3: Scenery from the true world data
-**Goal.** The Svanemøllebugten scenery in 3D: land, quays, moles incl. the wooden boardwalk, jetties A/C/D, marina pontoons, clubhouse, buildings, three chimneys, horizon ring, lights.
-**Files.** NEW `tools/bake-view3d.js` (+ `--check`), `view3d/data/scenery-true.json`, `view3d/scenery.js`; EDIT `view3d/index.js` (adds the scenery), `tools/run-tests.js` (suite `view3dbake`: `bake-view3d.js --check`, SKIP when no OSM cache like `worldbake`).
-**Do.** Section 7 verbatim: authoritative layer from `KOS.World`, baked layer through `js/core/geo.js` at bake time, chunking and culling, window texture, plank texture, instanced piles/trees, chimney warning light, light characters. Use the reference photos only to judge the look; commit none of them and trace nothing from them.
-**Acceptance.** Scenery data-layer consistency tests pass (7.6); the bake is deterministic (`--check`); screenshot set `docs/superpowers/specs/view3d-shots/*.jpg` from the club, the mole, the marina entrance, the Nordhavn side, and "towards Svanemølleværket", each a visibly correct headless render (builder reviews against the notes); the credit line shows; JSON <= 350 KB.
-**Suites.** `view3d`, `view3dbake`, `world`, `worldbake`, `smoke`.
-
-### Step 4: Boats, rig, marks, lines, and the race feed
-**Goal.** Optimists (player, AI) on the waves with physics-driven sails; marks, gate, start/finish lines, committee boats; `race.js` feeds the view.
-**Files.** NEW `view3d/boats/{registry,opti,generic}.js`, `view3d/rig.js`, `view3d/marks3d.js`; EDIT `view3d/index.js`, `js/modes/race.js` (feed, render `if`, attach/detach, menu item), `js/ui/view3d.js` (eligible for `race`, not live).
-**Acceptance.** In a single-player triangle vs 4 AI, with the autopilot, boats move, sails follow `boom`/`awa`, marks match `course.marks` positions exactly (asserted by reading three object positions vs feed), finishing boats park, hidden boats skipped, a boat of another class gets no button, a live race gets no button.
-**Suites.** `view3d`, `racecourse`, `liverace`, `smoke`, `core`.
-
-### Step 5: Cameras, 3D HUD additions, minimap, input
-**Goal.** Cockpit/chase/TV with look-drag, compass ribbon, trim indicator, next-mark arrow/beacon, minimap with next-mark indicator; controls verified identical.
-**Files.** NEW `view3d/cameras.js`, `view3d/minimap.js`; EDIT `view3d/index.js`, `js/ui/view3d.js` (V/C/M keys, camera chip), `css/view3d.css`, `js/modes/race.js` and `sail.js` (`hud` getters in the feed; `floatText` hook).
-**Acceptance.** All three cameras produce non-blank distinct frames; camera never below water; look-drag on a touch context does not move the rudder and a drag on `.kc` does not move the camera; tiller key and keyboard steering give the same `controls.rudder` trace in 2D and 3D for a scripted input (test); minimap shows the marks and a highlighted next mark that advances when a mark is rounded (test via `debug.setLeg`); credit visible.
-**Suites.** `view3d`, `mobile`, `smoke`, `i18n`, `racecourse`.
-
-### Step 6: Quality presets, perf gating, FPS fallback, settings, credits screen
-**Goal.** Section 13 complete.
-**Files.** NEW `view3d/quality.js`; EDIT `view3d/index.js`, `view3d/ocean.js`, `view3d/scenery.js` (preset-dependent paths), `js/ui/view3d.js` (gating predicate, remembered quality, auto-return), `js/ui/app.js` (Settings switch, credits screen entry), `tools/test-perf-tier.js`.
-**Acceptance (the new perftier cases).** `#perf=0` hides the button; `#perf=1/2/3` show it and map to `low/med/high` (`KOS.View3D.quality()`); `lowFx=true` caps at low; a legacy-map page (`?world=legacy`) hides it; a 10x CPU-throttled page steps the preset down then returns to 2D with the toast, and a second page in the same profile starts lower; rAF loop count stays 1 with 3D open (no extra loop); disposal: opening and closing 3D five times leaves the same number of WebGL contexts and rAF loops (no leaks); Settings switch off hides the button.
-**Suites.** `perftier`, `view3d`, `mobile`, `smoke`, `i18n`.
-
-### Step 7: Integration polish across free sail and race flows
-**Goal.** Every state of the two modes looks right in 3D: intro card, countdown/start gun, penalty turns, finish and results, pause, rotate, remembered choice, mid-race toggle, restart, `ff` skip.
-**Files.** `view3d/index.js`, `view3d/cameras.js`, `js/ui/view3d.js`, `css/view3d.css`, `js/modes/race.js`/`sail.js` (only the feed/hook lines).
-**Acceptance.** Scripted run: start race with the remembered 3D choice (no 2D flash: the 2D canvas is never drawn, asserted by a draw counter), toggle at start gun, at a mark, during a penalty, after finish; results screen shows normally; Restart/leave disposes (context count). `race.js` HUD DOM identical in 2D to before (snapshot compare of the existing DOM test where one exists). No regression in `liverace`.
-**Suites.** `view3d`, `racecourse`, `liverace`, `livereconnect`, `smoke`, `mobile`, `perftier`.
-
-### Step 8: End-to-end tests, docs, final review pass
-**Goal.** The acceptance suite and documentation are complete; known gaps are written down.
-**Files.** `tools/test-view3d.js` (full smoke: free sail, short race vs AI to the first mark, camera cycle, minimap, toggle back, offline reopen, console clean, credit visible), `tools/run-tests.js` (`all` includes the new suites), `SPEC.md` (a "3D view" section: the toggle, `KOS.View3D`, the feed, the cache), `docs/MODE-AUTHORING.md` ("how to make a mode 3D-capable": expose `view3dFeed`, add the render `if`, add `view3d` eligibility), `docs/ARCHITECTURE.md`, `README.md` (3D toggle and `?world=true` note), `view3d/CREDITS.md`, `docs/superpowers/specs/2026-12-06-view3d-design.md` (status line, deviations).
-**Acceptance.** `node tools/run-tests.js all` green on this branch; the report lists what was not measured on a real GPU/phone, the size numbers, and the open question list (live races in 3D, other boat classes, time-of-day, weather tint).
-**Suites.** all.
+| Id | Step | Old step |
+|---|---|---|
+| S1 | Golden fixtures of the old course and tracker (Playwright capture, committed alone) | 1a |
+| S2 | `KOS.RaceCourse.build()` extraction, `routeTime` injected, harness, suite `racecourse` | 1b |
+| S3 | Tracker, events and `rank()` extraction | 1c |
+| S4 | 3D shell: vendor three, loader, SW cache + warm manifest, deploy `cp`, sail.js button, CSS visibility, error containment | 2 |
+| S5 | Quality presets, FPS governor, perf gating, settings, credits (before the heavy scenery so cost is tunable) | 6, moved early |
+| S6 | Scenery A: data roles, bake pipeline, land, quay, coast, moles, jetties, piers, slip | 3a |
+| S7 | Scenery B and C: clubhouse, landmarks, lights, baked buildings, chimneys, skyline, reference shots plus a screenshot reviewer | 3b, 3c |
+| S8 | Boats, rig, marks, lines, race feed and race button | 4 |
+| S9 | Cameras, input, 3D HUD, minimap | 5 |
+| S10 | Integration polish, end-to-end tests, docs, final all-suites | 7, 8 |
 
 ### Review / fix loop (for the orchestrating workflow)
-After each step the orchestrator runs the listed suites itself, then a **separate reviewer agent** reads the diff against this document (acceptance criteria literally) and against the Anti-goals in section 2.4. Findings go back to a fix agent with the failing criteria quoted; repeat until clean (cap 3 rounds, then escalate to the user). Steps 1 and 2 are the highest risk (race rules, caching) and get a second, independent review.
+After each step the orchestrator runs the listed suites itself, then a **separate reviewer agent** reads the diff against this document (acceptance criteria literally) and against the Anti-goals in section 2.4. Findings go back to a fix agent with the failing criteria quoted; repeat until clean (cap 3 rounds, then escalate to the user). Steps S1-S3 and S4 are the highest risk (race rules, caching) and get a second, independent review. S7 also gets a screenshot-reviewer agent (section 20.4).
 
 ## 19. Open points for the user (not blocking)
 1. Live multiplayer races in 3D (v1 excludes them, section 2.3).
@@ -482,3 +456,40 @@ After each step the orchestrator runs the listed suites itself, then a **separat
 3. Time of day / Open-Meteo weather (issue #27) tinting sky and fog.
 4. The ODbL decision for OSM-derived data (true-scale spec section 7): until answered, this branch and the baked scenery stay off main.
 5. Whether to offer an explicit "download 3D for offline" button.
+
+
+## 20. Review amendments (builder-check, folded into the sections above)
+
+Every finding below was verified against the code (`js/modes/race.js`, `sail.js`, `js/ui/app.js`, `.github/workflows/pages.yml`, `KOS.World.global` under `KOS_WORLD=true`) before being applied.
+
+### 20.1 Corrections to claims about existing code
+A1 section cross-references renumbered. A2 jetties are A, C, M4. A3 `piers` and `breakwaters` are bare polygons. A4 landmark `h` is height. A5 chimneys. A6 `venue.land`. A7/B5 button wiring. A8 `T` is the penalty-turn button. A9 `routeTime` injected. A10 Playwright capture. A11 feed fields and `KOS.Physics.idealBoom`. A12 no separate 2D update. A13 `deviceMemory` precedence. A14 one governor. A15/A16/B3 vendor and specifiers. All applied inline (each says "amended, review Xn").
+
+### 20.2 Breakwater roles (review A3, designer's call)
+`tools/world-overrides.json` and `bake-world.js` do not tag the 24 breakwater polygons. A small committed table `view3d/data/roles.json` maps polygon index -> `{role:'island'|'harbour'|'mole'|'bathing', cx, cy}`. A node test (in `test-view3d.js` part A) asserts the table has exactly 24 entries and that each polygon's centroid is within 1 m of the stored `cx, cy`, so a map edit that reorders polygons fails loudly. Roles are decided by the S6 builder from centroid positions and the true-scale spec's anchors (the bathing mole is the curved boardwalk at the Svanemollestranden side; the island breakwater is the detached one). `bake-world.js` is NOT changed (it would risk the byte-identical `world` suite).
+
+### 20.3 Step ordering and sizes
+The review recommended a decisions-only "step 0" (cross-references, role table, wiring decisions). Those decisions are now in this document, so there is no separate step 0. Quality presets (old step 6) moved ahead of the scenery (S5) so scenery cost is tunable once presets exist. `quality.js` hooks are defined in S4.
+
+### 20.4 Acceptance criteria that were not testable (review B11, designer's call)
+- Scenery "visibly correct": five fixed camera poses (club, mole, marina entrance, Nordhavn side, towards Svanemolleværket) are rendered headless; the test asserts landmark presence (for example the three chimney tops project inside the frame from the club pose, the clubhouse centroid projects inside the frame from the mole pose) and a non-uniform pixel region; screenshots are committed and a separate reviewer agent looks at them against the appearance notes and returns pass/fail with reasons.
+- "60 fps on a mid phone" stays a goal, not a gate.
+
+### 20.5 Other decisions
+- Credit text on the Credits screen is static and always present when 3D is available (B17).
+- `view3dbake --check` SKIPs without the OSM files (B1).
+- Part-A node tests assert: no bare import specifiers under `view3d/**`; no reference to `docs/reference/photos` under `view3d/` or `tools/`; `meta.license` present (D2, D3).
+- Open-Meteo weather tint stays a non-goal: it would be a new network call (D4).
+- Informational items (D1, D6, C5, C7, C8) need no spec change; see section 21.
+
+## 21. Appendix: findings not applied
+
+| Finding | Reason |
+|---|---|
+| C5 (CSS flash on first 3D open) | Valid note but no change: `css/view3d.css` is in the precache and loads at start with the same `media=print onload` pattern as the mode CSS; the first 3D open waits for the bundle anyway. |
+| C7 (liverace/smoke/livereconnect run on file://, never see 3D) | Informational; confirms the only risk is the S1-S3 refactor, which is covered. |
+| C8 (no precache size test) | Informational; the ~20 KB growth is small and not worth a new test. The `view3d size` test (1.6 MB) already covers the lazy part. |
+| D1 (first open ever needs network) | Already handled by the load-error toast; no defect. |
+| D4 (no new network calls) | Compliant, no change. |
+| D6 (branch base is `true-scale`, not `server-v2`) | Informational; the spec already says branched from `true-scale`. KOS.Sync, leaderboards and weather are not in this tree, so nothing in this feature may rely on them. |
+| B11 "60 fps untestable" (as a request to change criteria) | Applied only as "keep as a non-gate"; no separate change. |
