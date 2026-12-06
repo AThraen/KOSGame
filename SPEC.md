@@ -250,7 +250,18 @@ Each venue: `{id, name: {da,en}, bounds: {x0, y0, x1, y1}, land: [poly], piers: 
 `kind` for buoys: `port stbd cardN cardE cardS cardW special swim isolated safe mark-orange mark-yellow`.
 Helpers: `KOS.World.isLand(v, x, y)`, `KOS.World.depthAt(v, x, y)`, `KOS.World.hit(v, x, y, r) → {type, nx, ny, depth}`,
 `KOS.World.get(id)`. Polygons are arrays of `[x, y]`.
-Anchors (true-scale step 1, additive): each venue has `anchors` and `tune` tables, and `KOS.World.anchors` holds the global ones (channel, hub.*, xmas.*, rib.*, nav.*, rowschool.*, halloween.*, sound.*). Read them with `KOS.World.anchor(scope, 'dotted.name'[, fallback])`, `KOS.World.tune(scope, name[, fallback])`, `KOS.World.hasAnchor()`; a missing one throws, a passed fallback is recorded in `KOS.World.misses`. `KOS.World.variant` / `use(variant)` / `geo` select and describe the data variant (`legacy` default, `true` behind `?world=true`).
+Anchors (true-scale step 1, additive): each venue has `anchors` and `tune` tables (today `bay`: courseArea, playArea, freeSpawn, schoolCentre / minB, maxB, chainFallbackY0, ringMin, ringSpan, lessonScale; `pier`: mooringBuoys, windBox), and `KOS.World.anchors` holds the global ones (slipFallback, sound.*, xmas.*, rib.*, nav.*, rowschool.*, hub.*). Read them with `KOS.World.anchor(scope, 'dotted.name'[, fallback])`, `KOS.World.tune(scope, name[, fallback])`, `KOS.World.hasAnchor()`; a missing one throws, a passed fallback is recorded in `KOS.World.misses`. `KOS.World.variant` / `use(variant)` / `geo` select and describe the data variant (`legacy` default, `true` behind `?world=true`).
+Anchor rules (binding from true-scale step 1): modes, `ui/hub.js` and `ui/xmas.js` hold no harbour coordinates or harbour
+distances. Each one is a named anchor or tune value in the world data: legacy values in `world.js` (`LEGACY_DATA.anchors`,
+`LEGACY_VENUE_DEFS`), the true variant in the generated `world-true.js`, where `tools/bake-world.js` copies the legacy values
+as placeholders until `tools/world-overrides.json` authors true ones (re-bake after changing legacy anchors). Read anchors
+**when an activity or screen starts, never at file load**: `use()` swaps the data in place on the same `KOS.World` object.
+Anchors are deep-frozen (copy before mutating); headings in anchors are degrees. A mode keeps a fallback only where one
+already existed, and that fallback is itself an anchor, never a copied literal. Silent fallbacks (no valid spot found) are
+exposed as flags on the instance or its debug object so the `world` sweep counts them; the flags change no behaviour.
+Boat-relative or per-call constants (margins, spans in boat lengths, colours, screen px) are not anchors. The `world` suite's
+no-literals lint (`tools/world-literals.js`) fails on a new coordinate literal not in `tools/world-literals-allow.json`
+(every entry carries a reason).
 
 ### KOS.Activities & KOS.Modes (core/activities.js)
 - `KOS.Modes.register(id, {kind: 'sea'|'dom', create(host, activity) → instance})`.
@@ -483,6 +494,10 @@ Matomo User ID = a random per-device player id (`P-` + 6 chars, localStorage `ko
   simulated input, fail on any console error / uncaught exception; screenshots at phone/tablet/desktop sizes into
   `docs/screenshots/` (gitignored `shot*.png` are scratch).
 - `node tools/gen-precache.js --check` must pass before finishing.
+- `node tools/run-tests.js world worldbake hubimg` — node only: world structure and anchors for both variants, the
+  no-literals lint and the placement sweep against `tools/world-sweep-baseline.json`; `bake-world.js --check` (the generated
+  true variant equals a fresh bake); `render-hub.js --check` (hub image hash: a literal-to-anchor slip that moves a pixel
+  changes it).
 - `node tools/test-back.js` — headless Chrome: the back button (KOS.Nav) through screens, dialogs, the place list and a run's pause card.
 - Mode builders: read `docs/MODE-AUTHORING.md` (skeleton, wiring, testing). Helpers: `node tools/playshot.js <id> [WxH]
   [ms] [keys]` (one headless screenshot), `node tools/autoplay.js <id> [boat] [assist]` (fast-forward a level to its result
