@@ -252,12 +252,13 @@
   function polyDist(x, y, pts) { let d = Infinity; for (let i = 1; i < pts.length; i++) d = Math.min(d, U.segDistance(x, y, pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y)); return d; }
   const fmtDec = (v, n) => { const s = v.toFixed(n == null ? 1 : n); return KOS.I18n.lang === 'en' ? s : s.replace('.', ','); };
 
-  // Kalkbrænderiløbet axis (from KOS.World.chanX): s = metres along the channel outwards from y = 60, off = metres to the east side
-  const AXIS = (function () {
-    const cx = KOS.World && KOS.World.chanX ? KOS.World.chanX : (y => 610 - 0.36 * y);
-    const c0 = P2(cx(60), 60), u = unit(0.36, -1), n = P2(-u.y, u.x);
+  // Kalkbrænderiløbet axis (anchor 'nav.channel' + KOS.World.chanX): s = metres along the channel outwards from y = y0, off = metres to the east side.
+  // Built when a nav activity starts (createNav), never at load: the world variant can change after this file is loaded.
+  function makeAxis() {
+    const ch = KOS.World.anchor('global', 'nav.channel');
+    const c0 = P2(KOS.World.chanX(ch.y0), ch.y0), u = unit(ch.ux, ch.uy), n = P2(-u.y, u.x);
     return { c0, u, n, hOut: U.heading(u.x, u.y), at: (s, off) => P2(c0.x + u.x * s + n.x * (off || 0), c0.y + u.y * s + n.y * (off || 0)) };
-  })();
+  }
 
   // ======================================================================== small SVGs for the cards
   function svgCan(col, top) {
@@ -308,6 +309,8 @@
     const profile = host.profile || {};
     const rand = U.rng((P.seed || 1) * 977 + 7);
     const base = KOS.World.get(P.venue) || KOS.World.get('harbor');
+    const AXIS = makeAxis();
+    const NA = (name) => KOS.World.anchor('global', 'nav.' + name);
     const windDir = U.rad(P.windDeg);
     const LIVES = P.lives || { easy: 0, normal: 3, pro: 1 };
 
@@ -464,8 +467,9 @@
     }
     function buildChannel() {
       const hw = 30;
-      spawn = { x: 440, y: 115, heading: 90 * D2R };
-      const mG = P2(521, 84), mR = P2(526, 132);
+      const cs = NA('channelSpawn'), mk = NA('marinaGate');
+      spawn = { x: cs.x, y: cs.y, heading: cs.heading * D2R };
+      const mG = P2(mk.g.x, mk.g.y), mR = P2(mk.r.x, mk.r.y);
       const gm1 = { type: 'gate', a: mG, b: mR, wrong: [], n: 1, silent: false };
       addMark(mG.x, mG.y, 'stbd', { light: 'Fl G 3s', scale: 1.3 }); addMark(mR.x, mR.y, 'port', { light: 'Fl R 3s', scale: 1.3 });
       S.steps.push(gm1);
@@ -485,8 +489,8 @@
       const hw = 28;
       spawn = Object.assign(AXIS.at(345, 0), { heading: U.wrapPi(AXIS.hOut + Math.PI) });
       let n = 1;
-      [275, 185, 95].forEach(s => pairGate(AXIS.at(s, hw), AXIS.at(s, -hw), { n: n++, labels: false }));
-      const mG = P2(521, 84), mR = P2(526, 132);
+      NA('night.gates').forEach(s => pairGate(AXIS.at(s, hw), AXIS.at(s, -hw), { n: n++, labels: false }));
+      const mk = NA('marinaGate'), mG = P2(mk.g.x, mk.g.y), mR = P2(mk.r.x, mk.r.y);
       S.steps.push({ type: 'gate', a: mG, b: mR, wrong: [], n: n, last: true });
       channelShoals(40, 390, hw);
       const sl = AXIS.at(-95, 0);
@@ -495,20 +499,22 @@
       S.quiz = makeQuiz();
     }
     function buildSwim() {
-      spawn = { x: -398, y: -505, heading: -8 * D2R };
-      const ys = [-610, -720, -830];
-      ys.forEach((y, i) => S.steps.push({ type: 'gate', a: P2(-452, y), b: P2(-180, y), wrong: [], n: i + 1, silent: true, aim: P2(-428, y) }));
-      const fa = P2(-447, -930), fb = P2(-385, -930);
+      const sw = NA('swim');
+      spawn = { x: sw.spawn.x, y: sw.spawn.y, heading: sw.spawn.heading * D2R };
+      const ys = sw.gateY;
+      ys.forEach((y, i) => S.steps.push({ type: 'gate', a: P2(sw.gateX[0], y), b: P2(sw.gateX[1], y), wrong: [], n: i + 1, silent: true, aim: P2(sw.gateAimX, y) }));
+      const fa = P2(sw.finish.a.x, sw.finish.a.y), fb = P2(sw.finish.b.x, sw.finish.b.y);
       addMark(fa.x, fa.y, 'finish'); addMark(fb.x, fb.y, 'finish');
-      S.steps.push({ type: 'finish', a: fa, b: fb, n: 4, aim: P2(-425, -930) });
-      for (let i = 0; i < 9; i++) { const y = -560 - i * 42; S.rings.push({ x: -441 + (i % 3) * 5, y, r: 1.6, ph: rand() * TAU, taken: false }); }
-      for (let i = 0; i < 26; i++) S.swimmers.push({ x: -535 + rand() * 72, y: -980 + rand() * 500, ph: rand() * TAU, cap: ['#ff7a3d', '#ffd21f', '#e8323c', '#49c6f2', '#ffffff', '#b78cff'][i % 6], vx: (rand() - 0.5) * 0.25 });
-      S.swimmers.push({ x: -500, y: -700, ph: 1, sup: true, rot: 0.3 }, { x: -480, y: -860, ph: 2, sup: true, rot: -0.5 }, { x: -470, y: -560, ph: 3, flamingo: true, rot: 0.6 });
+      S.steps.push({ type: 'finish', a: fa, b: fb, n: 4, aim: P2(sw.finish.aim.x, sw.finish.aim.y) });
+      for (let i = 0; i < 9; i++) { const y = sw.ringY0 - i * 42; S.rings.push({ x: sw.ringX + (i % 3) * 5, y, r: 1.6, ph: rand() * TAU, taken: false }); }
+      for (let i = 0; i < 26; i++) S.swimmers.push({ x: sw.swimBox.x + rand() * sw.swimBox.w, y: sw.swimBox.y + rand() * sw.swimBox.h, ph: rand() * TAU, cap: ['#ff7a3d', '#ffd21f', '#e8323c', '#49c6f2', '#ffffff', '#b78cff'][i % 6], vx: (rand() - 0.5) * 0.25 });
+      S.swimmers.push({ x: sw.sups[0].x, y: sw.sups[0].y, ph: 1, sup: true, rot: 0.3 }, { x: sw.sups[1].x, y: sw.sups[1].y, ph: 2, sup: true, rot: -0.5 }, { x: sw.flamingo.x, y: sw.flamingo.y, ph: 3, flamingo: true, rot: 0.6 });
       addRoute([spawn].concat(S.steps.map(aimOf)));
     }
     function buildCardinal() {
-      spawn = { x: 3480, y: -1440, heading: -10 * D2R };
-      const defs = [['W', 3480, -1560], ['N', 3590, -1660], ['E', 3700, -1790], ['S', 3830, -1900]];
+      const cd = NA('sound.cardinal');
+      spawn = { x: cd.spawn.x, y: cd.spawn.y, heading: cd.spawn.heading * D2R };
+      const defs = cd.marks.map(m => [m.k, m.x, m.y]);
       const route = [spawn];
       defs.forEach((d, i) => {
         const k = d[0], m = P2(d[1], d[2]), ok = DIRV[k];
@@ -519,15 +525,16 @@
         S.shoals.push({ poly: ellPoly(c.x, c.y, k === 'N' || k === 'S' ? 34 : 24, k === 'N' || k === 'S' ? 24 : 34, 0, 18), d: 0.3, rocks: 9, reef: true });
         route.push(st.aim);
       });
-      const f = P2(3920, -1990);
+      const f = P2(cd.finish.x, cd.finish.y);
       addMark(f.x, f.y, 'orange', { label: t('nav.mark.finish') });
       S.steps.push({ type: 'wp', x: f.x, y: f.y, r: 16, n: 5, finish: true });
       route.push(f);
       addRoute(route);
     }
     function buildCompass() {
-      spawn = { x: 3500, y: -1500, heading: 0 };
-      const legs = [[0, 130], [70, 120], [330, 110], [150, 120]];
+      const cp = NA('sound.compass');
+      spawn = { x: cp.spawn.x, y: cp.spawn.y, heading: cp.spawn.heading };
+      const legs = cp.legs;
       let p = P2(spawn.x, spawn.y);
       const route = [p];
       legs.forEach((l, i) => {
@@ -538,8 +545,9 @@
       addRoute(route);
     }
     function buildDepth() {
-      spawn = { x: 3450, y: -1420, heading: 10 * D2R };
-      const route = [P2(3450, -1420), P2(3470, -1565), P2(3595, -1655), P2(3560, -1785), P2(3690, -1905)];
+      const dp = NA('sound.depth');
+      spawn = { x: dp.spawn.x, y: dp.spawn.y, heading: dp.spawn.heading * D2R };
+      const route = dp.route.map(p => P2(p.x, p.y));
       S.guide = route.slice(1);
       const f = route[route.length - 1];
       addMark(f.x, f.y, 'orange', { label: t('nav.mark.finish') });
@@ -547,7 +555,7 @@
       const r2 = U.rng(P.seed * 31 + 5);
       const blobs = [];
       for (let k = 0; k < 900 && blobs.length < 30; k++) {
-        const r = 20 + r2() * 38, x = 3320 + r2() * 520, y = -2010 + r2() * 650;
+        const r = 20 + r2() * 38, x = dp.blobBox.x + r2() * dp.blobBox.w, y = dp.blobBox.y + r2() * dp.blobBox.h;
         if (polyDist(x, y, route) < r * 1.2 + 30) continue;
         if (Math.hypot(x - f.x, y - f.y) < r + 50 || Math.hypot(x - spawn.x, y - spawn.y) < r + 50) continue;
         if (blobs.some(b => Math.hypot(b.x - x, b.y - y) < (b.r + r) * 0.75)) continue;
@@ -556,7 +564,7 @@
       blobs.forEach(b => { const d = +(0.4 + r2() * 0.7).toFixed(1); S.shoals.push({ poly: blobPoly(b.x, b.y, b.r, r2), d, sand: true }); S.soundings.push({ x: b.x, y: b.y, d }); });
       // light-coloured but deep enough: teach to read the numbers
       for (let i = 0, k = 0; i < 6 && k < 400; k++) {
-        const x = 3360 + r2() * 440, y = -1960 + r2() * 560, r = 24 + r2() * 22;
+        const x = dp.sandBox.x + r2() * dp.sandBox.w, y = dp.sandBox.y + r2() * dp.sandBox.h, r = 24 + r2() * 22;
         if (polyDist(x, y, route) > 30) continue;
         const d = +(draft + 0.9 + r2() * 0.6).toFixed(1);
         S.shoals.unshift({ poly: blobPoly(x, y, r, r2), d, sand: true }); S.soundings.push({ x, y, d }); i++;
@@ -566,7 +574,8 @@
     }
     function buildFerry() {
       const lane = (base.lanes || []).find(l => l.kind === 'ferry');
-      const A = lane ? P2(lane.points[5][0], lane.points[5][1]) : P2(2000, -2150), B = lane ? P2(lane.points[6][0], lane.points[6][1]) : P2(3000, -2350);
+      const ff = lane ? null : NA('sound.ferryFallback'); // (flagged: a venue without a ferry lane)
+      const A = lane ? P2(lane.points[5][0], lane.points[5][1]) : P2(ff.a.x, ff.a.y), B = lane ? P2(lane.points[6][0], lane.points[6][1]) : P2(ff.b.x, ff.b.y);
       const C = mid(A, B), d = unit(B.x - A.x, B.y - A.y), n = P2(d.y, -d.x);
       S.lane = { C, d, n, half: (lane ? lane.width : 140) / 2 };
       const st = add(C, n, -112);
@@ -575,7 +584,7 @@
       addMark(w1.x, w1.y, 'yellow', { label: easy ? '1' : null }); addMark(w2.x, w2.y, 'yellow', { label: easy ? '2' : null });
       S.steps.push({ type: 'wp', x: w1.x, y: w1.y, r: 16, n: 1 }, { type: 'wp', x: w2.x, y: w2.y, r: 16, n: 2, finish: true });
       const names = ['NORDLYS', 'ØRESUND', 'HAVØRN', 'SKARVEN'];
-      [[-420, 1], [700, 1], [1020, -1], [-160, -1]].forEach((f, i) => S.ferries.push({ s: f[0], dir: f[1], lat: f[1] > 0 ? -34 : 34, v: 5, L: 110, B: 20, name: names[i], horned: false, warnT: 0, hitT: 0, x: 0, y: 0, h: 0 }));
+      NA('sound.ferrySlots').forEach((f, i) => S.ferries.push({ s: f[0], dir: f[1], lat: f[1] > 0 ? -34 : 34, v: 5, L: 110, B: 20, name: names[i], horned: false, warnT: 0, hitT: 0, x: 0, y: 0, h: 0 }));
       S.ferries.forEach(placeFerry);
       addRoute([spawn, w1, w2]);
     }

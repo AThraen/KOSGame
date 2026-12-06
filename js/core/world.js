@@ -507,7 +507,50 @@
     // global (not venue-bound) anchors: channel, hub.*, xmas.*, rib.*, nav.*, rowschool.*, halloween.*, sound.* (spec 4.3). Empty-but-valid until the step-1 mode commits fill it with today's values.
     anchors: {
       slipFallback: { x: -64, y: 74, heading: -40 },                      // dock: slip target when the venue has no slip (heading in degrees)
-      sound: { open: { x: 3750, y: -2000 } },                               // rowschool: open-water scenario origin (Øresund)
+      sound: { open: { x: 3750, y: -2000 } },
+      // rib: the coach-boat missions (modes/rib.js). Positions are world metres; park.h is a heading in degrees.
+      rib: {
+        park: { x: 52.6, y: -30.2, h: -15, len: 7.2, wid: 3.4 },            // the RIB pontoon box (west side of pontoon C)
+        home: { x: -84, y: -8, r: 13 },                                     // the Opti jetty home spot
+        slow: [[-118, 12], [-92, -66], [-10, -84], [90, -74], [118, -40], [60, 0], [-40, 60], [-98, 62]], // slow zone round the jetties
+        box: { x0: -300, y0: -300, x1: 300, y1: 300 },                      // wind field box
+        jettyRoot: { x: -31, y: 45 },                                       // berths(): root of the Opti jetty
+        route: [{ x: -78, y: -72 }, { x: -100, y: -135 }, { x: 22, y: -64 }, { x: 140, y: -90 }, { x: 180, y: -175 }, { x: -60, y: -40 }], // bot waypoints round the shore
+        rings: { s1: { x: 15, y: -52 }, s3: { x: -88, y: -92 }, s5: { x: -175, y: -330 }, s2: { x: -265, y: -250 }, s6: { x: -30, y: -68 } }, // learn-to-drive rings
+        spots: {
+          tow: [[-220, -300], [-262, -342], [-305, -305], [-250, -392], [-322, -372], [-200, -362]],
+          rescue: [{ x: -230, y: -290 }, { x: -140, y: -470 }, { x: -320, y: -520 }],
+          gear: [{ t: 0, x: -470, y: -215 }, { t: 18, x: -455, y: -70 }, { t: 36, x: -490, y: -295 }, { t: 54, x: -400, y: -150 }],
+          storm: [[-170, -170], [-250, -215], [-130, -250], [-290, -150], [-200, -300], [-90, -200]],
+        },
+        rescueTarget: { x: -60, y: -120, r: 10 },                           // where a righted dinghy sails off to
+        coach: { start: { x: -225, y: -470 }, line: 105 },                  // coach-boat line: start mark and its length upwind (m)
+      },
+      // nav: the navigation lessons (modes/nav.js)
+      nav: {
+        channel: { y0: 60, ux: 0.36, uy: -1 },                              // Kalkbrænderiløbet axis: origin at chanX(y0), outward unit vector (before normalising)
+        marinaGate: { g: { x: 521, y: 84 }, r: { x: 526, y: 132 } },        // the marina entrance green / red marks
+        channelSpawn: { x: 440, y: 115, heading: 90 },                      // heading in degrees
+        night: { gates: [275, 185, 95] },                                   // night mission: gate positions along the channel axis (m)
+        swim: {
+          spawn: { x: -398, y: -505, heading: -8 },
+          gateY: [-610, -720, -830], gateX: [-452, -180], gateAimX: -428,
+          finish: { a: { x: -447, y: -930 }, b: { x: -385, y: -930 }, aim: { x: -425, y: -930 } },
+          ringX: -441, ringY0: -560,
+          swimBox: { x: -535, y: -980, w: 72, h: 500 },
+          sups: [{ x: -500, y: -700 }, { x: -480, y: -860 }], flamingo: { x: -470, y: -560 },
+        },
+        sound: {
+          cardinal: { spawn: { x: 3480, y: -1440, heading: -10 }, finish: { x: 3920, y: -1990 },
+            marks: [{ k: 'W', x: 3480, y: -1560 }, { k: 'N', x: 3590, y: -1660 }, { k: 'E', x: 3700, y: -1790 }, { k: 'S', x: 3830, y: -1900 }] },
+          compass: { spawn: { x: 3500, y: -1500, heading: 0 }, legs: [[0, 130], [70, 120], [330, 110], [150, 120]] }, // legs: [course deg, length m]
+          depth: { spawn: { x: 3450, y: -1420, heading: 10 },
+            route: [{ x: 3450, y: -1420 }, { x: 3470, y: -1565 }, { x: 3595, y: -1655 }, { x: 3560, y: -1785 }, { x: 3690, y: -1905 }],
+            blobBox: { x: 3320, y: -2010, w: 520, h: 650 }, sandBox: { x: 3360, y: -1960, w: 440, h: 560 } },
+          ferryFallback: { a: { x: 2000, y: -2150 }, b: { x: 3000, y: -2350 } }, // used only when a venue has no ferry lane
+          ferrySlots: [[-420, 1], [700, 1], [1020, -1], [-160, -1]],        // [position along the lane (m), direction]
+        },
+      },                               // rowschool: open-water scenario origin (Øresund)
       rowschool: {
         harb: { x: 480, y: -1050 },                                         // harbour-channel scenario origin
         sh2: { x: 2600, y: -2270 },                                         // ferry-draught scenario origin

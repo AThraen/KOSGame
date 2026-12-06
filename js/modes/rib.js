@@ -263,11 +263,8 @@
   const NAMES = ['Sofie', 'Emil', 'Ida', 'Noah', 'Freja', 'Oscar', 'Alma', 'Karl', 'Ella', 'Malte'];
   const HULLS = ['#ffffff', '#bfe3ff', '#ffe27a', '#ff9f9f', '#a8f0c6', '#ffd0a1', '#d9c8ff'];
   const TOW = { first: 7, between: 4.5, k: 420, c: 170, mR: 900 };
-  // the RIB pontoon box (west side of pontoon C) and the Opti jetty home spot, in world meters
-  const PARK = { x: 52.6, y: -30.2, h: U.rad(-15), len: 7.2, wid: 3.4 };
-  const HOME = { x: -84, y: -8, r: 13 };
-  // the slow zone round the club jetties and the RIB pontoon (points on land are fine: only the water side is drawn)
-  const SLOW = [[-118, 12], [-92, -66], [-10, -84], [90, -74], [118, -40], [60, 0], [-40, 60], [-98, 62]];
+  // the RIB pontoon box (PARK), the Opti jetty home spot (HOME) and the slow zone (SLOW) are named anchors (global 'rib.*'),
+  // read when the activity starts (createRib), never at load.
 
   // ======================================================================== 3. the mode
   KOS.Modes.register('rib', { kind: 'sea', create(host, activity) { return createRib(host, activity); } });
@@ -278,6 +275,10 @@
     const AS = AST[assist];
     const venue = KOS.World.get(P.venue || 'bay');
     const isBay = venue.id === 'bay';
+    const RA = (name) => KOS.World.anchor('global', 'rib.' + name);
+    const PARK = (() => { const p = RA('park'); return { x: p.x, y: p.y, h: U.rad(p.h), len: p.len, wid: p.wid }; })();
+    const HOME = RA('home');
+    const SLOW = RA('slow').map(p => p.slice()); // (own copy: the anchor tables are frozen, U.pointInPoly only reads)
     const rand = U.rng((P.seed || 1) * 7919 + 17);
     const profile = host.profile || {};
     const S = {
@@ -290,7 +291,7 @@
     const spawn = P.kind === 'marks' ? { x: venue.spawn.x, y: venue.spawn.y, heading: U.rad(200) }
       : P.kind === 'coach' ? null : { x: PARK.x, y: PARK.y, heading: PARK.h };
     const wind = KOS.Wind.create({ dir: U.rad(P.windDeg), speed: P.windKn, gust: P.gust, shift: P.shift, seed: P.seed,
-      bounds: { x0: -300, y0: -300, x1: 300, y1: 300 } });
+      bounds: Object.assign({}, RA('box')) });
     const env = { wind, venue, assist, t: 0 };
     const envFleet = { wind, venue, assist: 'easy', t: 0 };
 
@@ -512,7 +513,7 @@
       }
     }
     function berths(n) { // tie-up spots along the Opti jetty (A), bows out
-      const out = [], root = { x: -31, y: 45 }, h = U.rad(-40), f = U.vec(h), l = U.vec(h - PI / 2);
+      const out = [], root = RA('jettyRoot'), h = U.rad(-40), f = U.vec(h), l = U.vec(h - PI / 2);
       for (let k = 0; out.length < n && k < 20; k++) {
         const s = 9 + Math.floor(k / 2) * 5.5, side = k % 2 ? -1 : 1;
         const x = root.x + f.x * s + l.x * side * 2.6, y = root.y + f.y * s + l.y * side * 2.6;
@@ -567,7 +568,7 @@
       }
       return true;
     }
-    const WAYPTS = isBay ? [{ x: -78, y: -72 }, { x: -100, y: -135 }, { x: 22, y: -64 }, { x: 140, y: -90 }, { x: 180, y: -175 }, { x: -60, y: -40 }] : [];
+    const WAYPTS = isBay ? RA('route') : [];
     let route = null;
     function drive(tx, ty, wantKn, o) {
       o = o || {};
@@ -608,12 +609,12 @@
     // ---------------------------------------------------------------- 1. learn to drive
     function mLearn() {
       const steps = [
-        { type: 'ring', key: 's1', x: 15, y: -52 },
-        { type: 'ring', key: 's3', x: -88, y: -92 },
+        { type: 'ring', key: 's1', x: RA('rings.s1').x, y: RA('rings.s1').y },
+        { type: 'ring', key: 's3', x: RA('rings.s3').x, y: RA('rings.s3').y },
         { type: 'plane', key: 's4', n: 3 },
-        { type: 'ring', key: 's5', x: -175, y: -330, yellow: true },
-        { type: 'ring', key: 's2', x: -265, y: -250, yellow: true },
-        { type: 'ring', key: 's6', x: -30, y: -68 },
+        { type: 'ring', key: 's5', x: RA('rings.s5').x, y: RA('rings.s5').y, yellow: true },
+        { type: 'ring', key: 's2', x: RA('rings.s2').x, y: RA('rings.s2').y, yellow: true },
+        { type: 'ring', key: 's6', x: RA('rings.s6').x, y: RA('rings.s6').y },
         { type: 'reverse', key: 's7', n: 8 },
         { type: 'park', key: 's8' },
       ];
@@ -694,7 +695,7 @@
     // ---------------------------------------------------------------- 2. tow a line of Optis home
     function mTow() {
       const n = AS.nTow;
-      const spots = [[-220, -300], [-262, -342], [-305, -305], [-250, -392], [-322, -372], [-200, -362]];
+      const spots = RA('spots.tow');
       for (let k = 0; k < n; k++) makeOpti(spots[k][0], spots[k][1], rand() * TAU, k);
       let ref = 0; { let p = spawn; const left = optis.slice(); while (left.length) { left.sort((a, b) => dist(a, p) - dist(b, p)); const o = left.shift(); ref += dist(p, o) / (chain.length ? 2.6 : 8) + 6; p = o; } ref += dist(p, HOME) / 2.6 + 20; ref *= 1.05; }
       let done = false;
@@ -745,7 +746,7 @@
     // ---------------------------------------------------------------- 3. rescue a capsized dinghy
     function mRescue() {
       const total = P.count || 2;
-      const spots = [{ x: -230, y: -290 }, { x: -140, y: -470 }, { x: -320, y: -520 }];
+      const spots = RA('spots.rescue');
       const victims = [];
       for (let k = 0; k < total; k++) {
         const o = makeOpti(spots[k].x, spots[k].y, wind.dir + PI / 2, k + 2);
@@ -808,7 +809,7 @@
             if (fx()) { fx().stars(o.x, o.y, 14); fx().confetti(o.x, o.y, 40); }
           }
           if (rightT > 1.6) {
-            o.state = 'away'; o.plan = { target: { x: -60, y: -120, r: 10 } };
+            o.state = 'away'; o.plan = { target: Object.assign({}, RA('rescueTarget')) };
             vi++;
             const n2 = cur();
             if (n2) { KOS.Physics.capsize(n2, -1); n2.state = 'capsized'; n2.luffing = true; sfx('splash'); floatText(t('rib.fx.oops'), '#ff9a8a', n2.x, n2.y, 24); }
@@ -848,7 +849,7 @@
 
     // ---------------------------------------------------------------- 4. lay race marks (Øresund)
     function mMarks() {
-      const C = venue.courseArea || { x: 3750, y: -2000 };
+      const C = venue.courseArea || KOS.World.anchor('global', 'sound.open');
       const up = U.vec(U.rad(P.windDeg)), right = U.vec(U.rad(P.windDeg) + PI / 2);
       const at = (u, r) => ({ x: C.x + up.x * u + right.x * r, y: C.y + up.y * u + right.y * r });
       const targets = [
@@ -932,7 +933,7 @@
     // ---------------------------------------------------------------- 5. coach boat: follow the Opti fleet
     function mCoach() {
       const wd = U.rad(P.windDeg), up = U.vec(wd), right = U.vec(wd + PI / 2);
-      const L = { x: -225, y: -470 }, W = { x: L.x + up.x * 105, y: L.y + up.y * 105 };
+      const L = RA('coach.start'), W = { x: L.x + up.x * RA('coach.line'), y: L.y + up.y * RA('coach.line') };
       marks.push({ x: W.x, y: W.y, kind: 'orange', round: 'port', r: 1.2, label: '1' }, { x: L.x, y: L.y, kind: 'orange', round: 'port', r: 1.2, label: '2' });
       const plan = { course: [{ x: W.x, y: W.y, round: 'port' }, { x: L.x, y: L.y, round: 'port' }, { x: W.x, y: W.y, round: 'port' }, { x: L.x, y: L.y, round: 'port' }] };
       const n = P.fleet || 5;
@@ -1043,7 +1044,7 @@
     // ---------------------------------------------------------------- 6. drifting gear
     function mGear() {
       const kinds = ['paddle', 'bailer', 'fender', 'vest', 'cap', 'bottle', 'sponge'];
-      const waves = [{ t: 0, x: -470, y: -215 }, { t: 18, x: -455, y: -70 }, { t: 36, x: -490, y: -295 }, { t: 54, x: -400, y: -150 }];
+      const waves = RA('spots.gear');
       const per = 3, total = waves.length * per;
       let saved = 0, lost = 0, w = 0, spawned = 0, done = false;
       function spawnWave(wv) {
@@ -1107,7 +1108,7 @@
     // ---------------------------------------------------------------- 7. storm call: multi-tow before the squall
     function mStorm() {
       const n = AS.nStorm;
-      const spots = [[-170, -170], [-250, -215], [-130, -250], [-290, -150], [-200, -300], [-90, -200]];
+      const spots = RA('spots.storm');
       for (let k = 0; k < n; k++) makeOpti(spots[k][0], spots[k][1], rand() * TAU, k);
       const T = AS.stormT;
       let done = false, w0 = P.windKn, warned = 0;

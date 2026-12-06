@@ -15,500 +15,52 @@
  "entries": [
   {
    "file": "js/modes/nav.js",
-   "rule": "P3",
-   "snippet": "610",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P1",
-   "snippet": "x: 440, y: 115",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P2",
-   "snippet": "[275, 185, 95]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P1",
-   "snippet": "x: -398, y: -505",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P2",
-   "snippet": "[-610, -720, -830]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P5",
-   "snippet": "x: -441",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P5",
-   "snippet": "x: -535",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P5",
-   "snippet": "y: -980",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P1",
-   "snippet": "x: -500, y: -700",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P1",
-   "snippet": "x: -480, y: -860",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P1",
-   "snippet": "x: -470, y: -560",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P1",
-   "snippet": "x: 3480, y: -1440",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P1",
-   "snippet": "x: 3500, y: -1500",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P2",
-   "snippet": "[0, 130]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P2",
-   "snippet": "[70, 120]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P2",
-   "snippet": "[330, 110]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P2",
-   "snippet": "[150, 120]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P1",
-   "snippet": "x: 3450, y: -1420",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P2",
-   "snippet": "[-420, 1]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P2",
-   "snippet": "[700, 1]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P2",
-   "snippet": "[1020, -1]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P2",
-   "snippet": "[-160, -1]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/nav.js",
    "rule": "P2",
    "snippet": "[255, 233, 160]",
    "count": 1,
-   "group": "d"
+   "reason": "RGB colour triple (sky/sea gradient), not a harbour position"
   },
   {
    "file": "js/modes/nav.js",
    "rule": "P2",
    "snippet": "[124, 196, 236]",
    "count": 1,
-   "group": "d"
+   "reason": "RGB colour triple (sky/sea gradient), not a harbour position"
   },
   {
    "file": "js/modes/nav.js",
    "rule": "P2",
    "snippet": "[158, 212, 242]",
    "count": 1,
-   "group": "d"
+   "reason": "RGB colour triple (sky/sea gradient), not a harbour position"
   },
   {
    "file": "js/modes/nav.js",
    "rule": "P2",
    "snippet": "[192, 228, 248]",
    "count": 1,
-   "group": "d"
+   "reason": "RGB colour triple (sky/sea gradient), not a harbour position"
   },
   {
    "file": "js/modes/nav.js",
    "rule": "P2",
    "snippet": "[222, 241, 252]",
    "count": 1,
-   "group": "d"
+   "reason": "RGB colour triple (sky/sea gradient), not a harbour position"
   },
   {
    "file": "js/modes/nav.js",
    "rule": "P2",
    "snippet": "[246, 251, 255]",
    "count": 1,
-   "group": "d"
+   "reason": "RGB colour triple (sky/sea gradient), not a harbour position"
   },
   {
    "file": "js/modes/nav.js",
    "rule": "P2",
    "snippet": "[36, 76, 116]",
    "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: 52.6, y: -30.2",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: -84, y: -8",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P2",
-   "snippet": "[-118, 12]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P2",
-   "snippet": "[118, -40]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P4",
-   "snippet": "x0: -300",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P4",
-   "snippet": "y0: -300",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P4",
-   "snippet": "x1: 300",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P4",
-   "snippet": "y1: 300",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: -31, y: 45",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: -78, y: -72",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: -100, y: -135",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: 22, y: -64",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: 140, y: -90",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: 180, y: -175",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: -60, y: -40",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: 15, y: -52",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: -88, y: -92",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: -175, y: -330",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: -265, y: -250",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: -30, y: -68",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P2",
-   "snippet": "[-220, -300]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P2",
-   "snippet": "[-262, -342]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P2",
-   "snippet": "[-305, -305]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P2",
-   "snippet": "[-250, -392]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P2",
-   "snippet": "[-322, -372]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P2",
-   "snippet": "[-200, -362]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: -230, y: -290",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: -140, y: -470",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: -320, y: -520",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: -60, y: -120",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: 3750, y: -2000",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: -225, y: -470",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: -470, y: -215",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: -455, y: -70",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: -490, y: -295",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P1",
-   "snippet": "x: -400, y: -150",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P2",
-   "snippet": "[-170, -170]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P2",
-   "snippet": "[-250, -215]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P2",
-   "snippet": "[-130, -250]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P2",
-   "snippet": "[-290, -150]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P2",
-   "snippet": "[-200, -300]",
-   "count": 1,
-   "group": "d"
-  },
-  {
-   "file": "js/modes/rib.js",
-   "rule": "P2",
-   "snippet": "[-90, -200]",
-   "count": 1,
-   "group": "d"
+   "reason": "RGB colour triple (sky/sea gradient), not a harbour position"
   },
   {
    "file": "js/ui/app.js",
