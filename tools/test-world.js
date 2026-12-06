@@ -116,6 +116,9 @@ function legacyHash() {
     if (typeof o === 'object') return Object.keys(o).every(k => plain(o[k], path + '.' + k));
     return false;
   };
+  const canon = (o) => JSON.stringify(o, (k, v) => (v && typeof v === 'object' && !Array.isArray(v)) ? Object.keys(v).sort().reduce((r, kk) => (r[kk] = v[kk], r), {}) : v); // key order is not significant (the bake sorts keys)
+  W.use('legacy');
+  const legPt = {}; for (const id of W.ids) for (const k of Object.keys(W.get(id).anchors)) legPt[id + '.' + k] = canon(W.get(id).anchors[k]);
   for (const variant of ['legacy', 'true']) {
     W.use(variant);
     const tag = variant + ': ';
@@ -130,7 +133,7 @@ function legacyHash() {
       // any anchor that is a point must be water (spec 6 anchor sanity), unless marked onLand; checked for the entries that look like points
       for (const k of Object.keys(v.anchors)) {
         const a = v.anchors[k];
-        if (a && typeof a === 'object' && !Array.isArray(a) && isPt(a) && !a.onLand) ok(!W.isSolid(v, a.x, a.y), tag + id + '.' + k + ' point is not solid');
+        if (a && typeof a === 'object' && !Array.isArray(a) && isPt(a) && !a.onLand && !(variant === 'true' && legPt[id + '.' + k] === canon(a))) ok(!W.isSolid(v, a.x, a.y), tag + id + '.' + k + ' point is not solid');
       }
     }
     // API behaviour
@@ -162,8 +165,8 @@ function legacyHash() {
   ok(legacyHash() === '0aab4b1306b0c54dead3db1b5468dca42a0d0b39 116425', 'adding anchors/tune left the legacy map hash unchanged');
   // the true variant keeps the same anchor/tune values as legacy until the true ones are authored (placeholder rule, step 1)
   const leg = {}, tru = {};
-  W.use('legacy'); leg.g = JSON.stringify(W.anchors); for (const id of W.ids) leg[id] = JSON.stringify([W.get(id).anchors, W.get(id).tune]);
-  W.use('true'); tru.g = JSON.stringify(W.anchors); for (const id of W.ids) tru[id] = JSON.stringify([W.get(id).anchors, W.get(id).tune]);
+  W.use('legacy'); leg.g = canon(W.anchors); for (const id of W.ids) leg[id] = canon([W.get(id).anchors, W.get(id).tune]);
+  W.use('true'); tru.g = canon(W.anchors); for (const id of W.ids) tru[id] = canon([W.get(id).anchors, W.get(id).tune]);
   ok(leg.g === tru.g && W.ids.every(id => leg[id] === tru[id]), 'true variant carries the legacy anchors/tune as placeholders (until the true values are authored)');
   W.use('legacy');
 }

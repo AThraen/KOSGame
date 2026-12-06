@@ -91,13 +91,12 @@
   // ======================================================================== helpers (pure)
   // downwind reach of the jet (m) at a true wind speed in knots (the memoised table of js/core/soslag.js, rounded to half knots)
   const downRange = tws => SL.downwindRange(Math.round(tws * 2) / 2);
-  const DEFAULT_AREA = { x: -290, y: -640, r: 260 };
 
   // The arena: a circle of radius r around O, all water (8-point margin ring, no swim zone). Probe the venue's course area at
   // 110 m, then 90, then 75 (spec section 3). Returns {x, y, r, fallback}; `fallback` is true only if nothing passed (never for the bay).
   function findArena(venue, draft, seed, want) {
     const rand = U.rng((seed || 1) * 7919 + 3);
-    const area = venue.courseArea || (venue.id === 'bay' ? DEFAULT_AREA : { x: venue.spawn.x, y: venue.spawn.y, r: 400 });
+    const area = venue.courseArea || (venue.id === 'bay' ? KOS.World.anchor('bay', 'courseArea') : { x: venue.spawn.x, y: venue.spawn.y, r: 400 });
     const ok = (x, y, m) => {
       if (KOS.World.isSolid(venue, x, y) || KOS.World.depthAt(venue, x, y) < draft + 0.6 || KOS.World.inZone(venue, x, y, 'swim')) return false;
       for (let i = 0; i < 8; i++) {

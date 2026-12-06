@@ -371,7 +371,7 @@
     const RT = (KOS.SailMode && KOS.SailMode.routeTime) || ((c, tws, w, pts) => { let s = 0; for (let i = 1; i < pts.length; i++) s += U.dist(pts[i - 1], pts[i]) / 1.5; return s; });
     const t1 = RT(cls, P.windKn, wd, coursePts(100, { x: 0, y: 0 })), t2 = RT(cls, P.windKn, wd, coursePts(200, { x: 0, y: 0 }));
     const slope = (t2 - t1) / 100, icpt = t1 - slope * 100;
-    const B = U.clamp((P.targetS * 0.8 - icpt) / Math.max(0.05, slope), Math.max(65, 20 * L), 480);
+    const B = U.clamp((P.targetS * 0.8 - icpt) / Math.max(0.05, slope), Math.max(KOS.World.tune('bay', 'minB'), 20 * L), KOS.World.tune('bay', 'maxB'));
 
     function okSpot(x, y, margin) {
       if (KOS.World.isSolid(venue, x, y)) return false;
@@ -390,15 +390,15 @@
         at(B * 0.5, -0.7 * B), at(-20, -lineLen / 2), at(-20, lineLen / 2), at(...LAY.m2(B)), at(...LAY.m3(B))];
       return probes.every(p => okSpot(p.x, p.y, 12));
     }
-    let O = null;
-    const area = venue.courseArea || (P.venue === 'bay' ? { x: -290, y: -640, r: 260 } : { x: venue.spawn.x, y: venue.spawn.y, r: 400 });
+    let O = null, originFallback = false; // originFallback: no fits() spot in 260 tries, the origin is the unchecked area centre (spec 6 sweep flag)
+    const area = venue.courseArea || (P.venue === 'bay' ? KOS.World.anchor('bay', 'courseArea') : { x: venue.spawn.x, y: venue.spawn.y, r: 400 });
     for (let k = 0; k < 260 && !O; k++) {
       const rr = k === 0 ? 0 : area.r * Math.sqrt(rand()), a = rand() * TAU;
       const c = { x: area.x + Math.cos(a) * rr, y: area.y + Math.sin(a) * rr };
       const o = { x: c.x - up.x * B * 0.4, y: c.y - up.y * B * 0.4 };
       if (fits(o)) O = o;
     }
-    if (!O) O = { x: area.x - up.x * B * 0.4, y: area.y - up.y * B * 0.4 };
+    if (!O) { originFallback = true; O = { x: area.x - up.x * B * 0.4, y: area.y - up.y * B * 0.4 }; }
     const at = (u, r) => ({ x: O.x + up.x * u + right.x * r, y: O.y + up.y * u + right.y * r });
 
     const bias = U.rad(P.bias || 0), h = lineLen / 2;
@@ -2188,7 +2188,7 @@
     function autoPlan() { return me.rc.finT != null ? parkPlan : me.plan; }
     function skipIntro() { closeIntroCard(); S.introT = Math.max(S.introT, 3.21); if (WATCH) return; scene.fixedZoom = null; scene.follow(me); applyZoom(); if (S.phase === 'pre') { S.ff = !LIVE; } }
     const debug = {
-      get seq() { return seq; }, get order() { return order; }, get ap() { return autopilot; }, marks, pin, com, line, cb, fitCourse,
+      get seq() { return seq; }, get originFallback() { return originFallback; }, get order() { return order; }, get ap() { return autopilot; }, marks, pin, com, line, cb, fitCourse,
       jump(sec) { const n = Math.round(sec / KOS.DT); for (let i = 0; i < n && !S.done; i++) simStep(KOS.DT); },
       foul(rule) { penalize(me, rule === 'R31' ? 1 : 2, rule || 'R10', { reasonKey: 'rules.reason.R10', reasonVars: { give: t('rules.you'), stand: ai[0] && ai[0].short } }); },
       penAll() { boats.forEach(b => addPen(b, 1)); },

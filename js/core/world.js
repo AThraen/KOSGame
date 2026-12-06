@@ -462,6 +462,9 @@
       bounds: { x0: -620, y0: -1060, x1: 560, y1: 220 },
       spawn: { x: -150, y: -230, heading: +(35 * D2R).toFixed(4) },
       labelMin: 11,
+      // named anchors / tune (spec 4.3): the bay's race/soslag course area is an anchor, NOT venue.courseArea (that would change the legacy hash and other readers)
+      anchors: { courseArea: { x: -290, y: -640, r: 260 } },
+      tune: { minB: 65, maxB: 480 },
       info: { da: 'Lavt, beskyttet vand (1,6–3,5 m) mellem stranden og Svaneknoppen. Hold dig ude af badezonen!', en: 'Shallow, sheltered water (1.6–3.5 m) between the beach and Svaneknoppen. Keep out of the swim zone!' },
     },
     {

@@ -266,13 +266,6 @@
    "group": "d"
   },
   {
-   "file": "js/modes/race.js",
-   "rule": "P1",
-   "snippet": "x: -290, y: -640",
-   "count": 1,
-   "group": "a"
-  },
-  {
    "file": "js/modes/rib.js",
    "rule": "P1",
    "snippet": "x: 52.6, y: -30.2",
@@ -684,13 +677,6 @@
    "snippet": "y: P.cy != null ? P.cy : -700 ",
    "count": 1,
    "group": "b"
-  },
-  {
-   "file": "js/modes/soslag.js",
-   "rule": "P1",
-   "snippet": "x: -290, y: -640",
-   "count": 1,
-   "group": "a"
   },
   {
    "file": "js/ui/app.js",
