@@ -328,6 +328,7 @@
     const course = KOS.RaceCourse.build({ P, cls, venue, rand, live: !!LIVE, nBoats, wd, world: KOS.World, routeTime });
     const { up, right, lineLen, B, O, originFallback, at, DSU, pin, com, line, nrm, sOf, mid, marks, m1, m2, m3, fpin, fcom, seq, FL, sOfF, lpF, finDirFrom, finOk,
       ptOf, legLen, remAfter, legKind, roundR, collMarks, courseFor, park, okSpot, startRow, nextMarkIds } = course;
+    const zoneR = 3 * L; // mark-room zone, in metres
 
     // ---------------------------------------------------------------- wind
     const wind = KOS.Wind.create({ dir: wd, speed: P.windKn, gust: P.gust, shift: P.shift, seed: P.seed,
