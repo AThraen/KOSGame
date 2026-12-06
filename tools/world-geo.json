@@ -1,0 +1,8 @@
+{
+  "_comment": "Georeference of the game frame (see docs/superpowers/specs/2026-12-06-true-scale-harbour-design.md section 3). FROZEN: changing the origin moves the whole world. Pinned so that the club-corner coast vertex (OSM coast way 1453116005 v41, 55.7181219 N 12.5878019 E) keeps its legacy game position (-8, 18).",
+  "origin": { "lat": 55.7182836, "lon": 12.5879292 },
+  "pin": { "id": "clubCorner", "lat": 55.7181219, "lon": 12.5878019, "game": [-8, 18] },
+  "odblAccepted": false,
+  "box": { "x0": -1700, "y0": -2400, "x1": 3200, "y1": 1950 },
+  "cell": 1
+}

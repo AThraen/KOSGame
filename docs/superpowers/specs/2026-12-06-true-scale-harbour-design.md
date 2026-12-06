@@ -1,7 +1,7 @@
 # True-scale harbour: redraw Svanemøllebugten at 1:1
 
 Date: 2026-12-06. Branch `true-scale` (worktree `C:\Projects\KOSGame-truescale`, from `main`).
-Status: design, not yet built.
+Status: design. **Groundwork built (2026-12-06, branch `true-scale`):** geo frame (`js/core/geo.js`, `tools/world-geo.json`), data/variant split in `world.js` with `KOS.World.use()` and the `?world=true` flag, bake tool (`tools/bake-world.js`, OSM adapter, Dataforsyningen probe with token hygiene), generated `js/core/world-true.js` (coast, islands, mole, island breakwater, harbour outlines, marina piers, provisional depth bands; club kit are legacy placeholders), `world`/`worldbake` suites, `tools/world-compare.js` and `tools/world-shots.js` (review images in `true-scale-shots/`). This is spec steps 2 and 3 plus the flag; step 1 (anchors) and steps 4-11 are not started. Legacy output is byte-identical (hash-guarded in the `world` suite). Not for main while `meta.source === 'osm'` (section 7).
 Inputs: `js/core/world.js`, the 3D spike georeference (`C:\Projects\KOSGame-3d\proto\3d\scenery\README.md`, `tools/build-scenery.js`), and a read-only dependency inventory of every consumer of `KOS.World`.
 
 Calls marked **[designer call]** are my decisions. They can be overruled, but the plan assumes them. Section 13 lists the few questions only the user can answer.

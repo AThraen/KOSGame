@@ -1,0 +1,15 @@
+{
+  "_comment": "Dataforsyningen / GeoDanmark layer config. NO secrets here. The token is read at runtime from ~/.config/kosgame/dataforsyningen.token (or KOS_DFI_TOKEN_FILE). Until the token is active and the layers below are verified, bake-world.js uses the OSM cache. To activate: fill in `layers` (feature class -> {host, path, typeName, filter}), check the attribution wording on dataforsyningen.dk, then set verified to true.",
+  "verified": false,
+  "probe": { "host": "api.dataforsyningen.dk", "path": "/orto_foraar_wmts_DAF", "query": "service=WMTS&request=GetCapabilities" },
+  "attribution": "Indeholder data fra Klimadatastyrelsen / GeoDanmark (check the exact wording when the token is activated)",
+  "layers": {
+    "coast": null,
+    "breakwater": null,
+    "pier": null,
+    "harbourBasin": null,
+    "beach": null,
+    "park": null,
+    "landmark": null
+  }
+}

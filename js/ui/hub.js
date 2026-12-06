@@ -822,7 +822,7 @@
     if (!KOS.World) { sectionEl.textContent = 'KOS.World missing'; return; }
     const mountT0 = performance.now();
     KOS.Diag && KOS.Diag.mark('hub mount start');
-    const dev = /hubsvg=1/.test((root.location && root.location.hash) || ''); // dev: rebuild the full vector map instead of the image
+    const dev = /hubsvg=1/.test((root.location && root.location.hash) || '') || (root.KOS.World && root.KOS.World.variant !== 'legacy'); // dev: rebuild the full vector map instead of the image
     const isLite = lite.effective();
     if (!mapCache) mapCache = buildMap(dev ? 'full' : 'live');
     setRich();

@@ -1,8 +1,8 @@
 // KØS SEJL — runs the test suites one after another and prints a summary. Never opens a window.
 //
-//   node tools/run-tests.js              core + precache (fast, Node-only)
+//   node tools/run-tests.js              core + world + precache (fast, Node-only)
 //   node tools/run-tests.js all          all suites (i18n, mobile + smoke use headless Chrome)
-//   node tools/run-tests.js <name> ...   only the named suites: core, precache, i18n, back, xmas, mobile, liveserver, livestate, livefoul, liveclient, liverace, livereconnect, smoke
+//   node tools/run-tests.js <name> ...   only the named suites: core, world, worldbake, precache, i18n, back, xmas, mobile, liveserver, livestate, livefoul, liveclient, liverace, livereconnect, smoke
 //
 // Exit code: 0 all good, 1 a suite failed, 2 unknown suite name.
 // A suite whose script file does not exist is reported as SKIP (not a failure).
@@ -14,6 +14,8 @@ const ROOT = path.resolve(__dirname, '..');
 
 const SUITES = {
   core: { script: 'tools/test-core.js', args: [] },
+  world: { script: 'tools/test-world.js', args: [] },
+  worldbake: { script: 'tools/bake-world.js', args: ['--check'] },
   precache: { script: 'tools/gen-precache.js', args: ['--check'] },
   i18n: { script: 'tools/check-i18n.js', args: [] },
   hubimg: { script: 'tools/render-hub.js', args: ['--check'] },
@@ -31,7 +33,7 @@ const SUITES = {
   smoke: { script: 'tools/smoke.js', args: ['--no-shots'] },
 };
 const NAMES = Object.keys(SUITES);
-const DEFAULT = ['core', 'precache'];
+const DEFAULT = ['core', 'world', 'precache'];
 
 const argv = process.argv.slice(2);
 let selected;

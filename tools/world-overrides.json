@@ -1,0 +1,382 @@
+{
+  "_comment": "Hand-authored inputs of tools/bake-world.js, in game metres unless a lat/lon is given. Every entry carries a `why`. Step 1 (groundwork): only coast/harbour outlines, names, a few lights/labels and provisional venues; jetties, berths, slip and club buildings are the LEGACY placeholders (same coordinates as legacy, re-seated on the pinned club corner).",
+  "seaSeeds": [
+    [
+      -100,
+      -700
+    ],
+    [
+      400,
+      -500
+    ]
+  ],
+  "carve": [],
+  "fillLand": [],
+  "breakwaterNames": {
+    "25770949": {
+      "id": "island",
+      "kind": "island",
+      "name": "Øbølgebryder",
+      "why": "the island breakwater NE of the club jetties; same id as legacy so consumers find it"
+    }
+  },
+  "depthBox": {
+    "x0": -900,
+    "y0": -2400,
+    "x1": 3200,
+    "y1": 700
+  },
+  "depthBands": [
+    {
+      "id": "bay28",
+      "dist": 150,
+      "d": 2.8,
+      "tol": 5,
+      "why": "shoaling towards the shore (provisional; step 5 of the spec re-authors depth)"
+    },
+    {
+      "id": "bay22",
+      "dist": 70,
+      "d": 2.2,
+      "tol": 4,
+      "why": "as above"
+    },
+    {
+      "id": "shore16",
+      "dist": 25,
+      "d": 1.6,
+      "tol": 3,
+      "why": "as above"
+    },
+    {
+      "id": "sound5",
+      "dist": 350,
+      "mode": "far",
+      "d": 5.2,
+      "tol": 8,
+      "why": "open Sound: deeper than the bay (legacy sound5..sound13 were 5.2-13 m)"
+    },
+    {
+      "id": "sound7",
+      "dist": 700,
+      "mode": "far",
+      "d": 7,
+      "tol": 10,
+      "why": "as above"
+    },
+    {
+      "id": "sound9",
+      "dist": 1100,
+      "mode": "far",
+      "d": 9.5,
+      "tol": 12,
+      "why": "as above"
+    }
+  ],
+  "lights": [
+    {
+      "id": "mole",
+      "lat": 55.7199326,
+      "lon": 12.5854824,
+      "light": "Fl W 3s",
+      "color": "W",
+      "name": "Badestrandens mole",
+      "lighthouse": true,
+      "why": "coast way 1453116005 vertex 60 (mole head), from the 3D spike georeference"
+    },
+    {
+      "id": "forfyr",
+      "osmNode": 1547756993,
+      "light": "Iso R 2s",
+      "color": "R",
+      "name": "Kalkbrænderihavnen Forfyr",
+      "why": "OSM seamark node"
+    },
+    {
+      "id": "marinaN",
+      "lat": 55.7174014,
+      "lon": 12.5922978,
+      "light": "Fl G 3s",
+      "color": "G",
+      "name": "Svanemøllehavnen",
+      "why": "west head of the marina entrance (coast way 1453116006 end); green to starboard when entering"
+    },
+    {
+      "id": "marinaS",
+      "lat": 55.7174104,
+      "lon": 12.5930936,
+      "light": "Fl R 3s",
+      "color": "R",
+      "name": "Svanemøllehavnen",
+      "why": "east head of the marina entrance (coast way 1453116006 start)"
+    },
+    {
+      "id": "faerge",
+      "lat": 55.722168,
+      "lon": 12.600824,
+      "light": "Fl R 4s",
+      "color": "R",
+      "name": "Færgehavn Nord",
+      "lighthouse": true,
+      "why": "Færgehavn Nord breakwater tip, breakwater way 1107867494 v6"
+    }
+  ],
+  "labels": [
+    {
+      "text": "Svanemøllebugten",
+      "x": 0,
+      "y": -420,
+      "size": 34,
+      "kind": "water",
+      "why": "provisional position"
+    },
+    {
+      "text": "Svaneknoppen",
+      "x": 130,
+      "y": 70,
+      "size": 16,
+      "kind": "land",
+      "why": "provisional"
+    },
+    {
+      "text": "KØS",
+      "x": 60,
+      "y": 82,
+      "size": 12,
+      "kind": "club",
+      "why": "club label, legacy position"
+    },
+    {
+      "text": "Badestrandens mole",
+      "lat": 55.7195636,
+      "lon": 12.5834601,
+      "size": 11,
+      "kind": "land",
+      "rot": -14,
+      "why": "at the mole root (coast way 1453116005 v51)"
+    },
+    {
+      "text": "Svanemøllehavnen",
+      "x": 230,
+      "y": 250,
+      "size": 20,
+      "kind": "water",
+      "why": "provisional"
+    },
+    {
+      "text": "Færgehavn Nord",
+      "x": 700,
+      "y": -300,
+      "size": 16,
+      "kind": "water",
+      "why": "provisional"
+    },
+    {
+      "text": "Øresund",
+      "x": 2200,
+      "y": -1800,
+      "size": 80,
+      "kind": "water",
+      "why": "provisional"
+    }
+  ],
+  "venues": [
+    {
+      "id": "bay",
+      "name": {
+        "da": "Svanemøllebugten",
+        "en": "Svanemølle Bay"
+      },
+      "bounds": {
+        "x0": -330,
+        "y0": -760,
+        "x1": 430,
+        "y1": 140
+      },
+      "spawn": {
+        "x": -60,
+        "y": -300,
+        "heading": 0.61
+      },
+      "labelMin": 11,
+      "info": {
+        "da": "Lavt, beskyttet vand mellem stranden og Svaneknoppen. Hold dig ude af badezonen!",
+        "en": "Shallow, sheltered water between the beach and Svaneknoppen. Keep out of the swim zone!"
+      }
+    },
+    {
+      "id": "pier",
+      "name": {
+        "da": "Klubbens bro",
+        "en": "The club pier"
+      },
+      "bounds": {
+        "x0": -310,
+        "y0": -230,
+        "x1": 210,
+        "y1": 130
+      },
+      "pad": 150,
+      "spawn": {
+        "x": -100,
+        "y": -40,
+        "heading": 2.44
+      },
+      "labelMax": 20,
+      "info": {
+        "da": "Bassinet ved KØS: 1,6 m dybt, lukket af stenmoler og øbølgebryderen.",
+        "en": "The KØS basin: 1.6 m deep, closed by the mole and the island breakwater."
+      }
+    },
+    {
+      "id": "harbor",
+      "name": {
+        "da": "Kalkbrænderiløbet",
+        "en": "Kalkbrænderiløbet channel"
+      },
+      "bounds": {
+        "x0": 150,
+        "y0": -700,
+        "x1": 1100,
+        "y1": 350
+      },
+      "spawn": {
+        "x": 310,
+        "y": 60,
+        "heading": 0
+      },
+      "labelMin": 12,
+      "info": {
+        "da": "Sejlrenden ind til Svanemøllehavnen. Rød om bagbord, grøn om styrbord, når du sejler IND.",
+        "en": "The channel into Svanemøllehavnen. Red to port, green to starboard when sailing IN."
+      }
+    },
+    {
+      "id": "sound",
+      "name": {
+        "da": "Øresund ved Nordhavn",
+        "en": "The Øresund off Nordhavn"
+      },
+      "bounds": {
+        "x0": 1000,
+        "y0": -2350,
+        "x1": 3000,
+        "y1": -500
+      },
+      "spawn": {
+        "x": 1900,
+        "y": -1000,
+        "heading": 0
+      },
+      "courseArea": {
+        "x": 1900,
+        "y": -1500,
+        "r": 650
+      },
+      "labelMin": 16,
+      "info": {
+        "da": "Åbent vand, 5–13 m dybt.",
+        "en": "Open water, 5–13 m deep."
+      }
+    }
+  ],
+  "poi": {
+    "club": {
+      "x": 60,
+      "y": 60
+    },
+    "pier": {
+      "x": -100,
+      "y": -40
+    },
+    "rib": {
+      "x": 20,
+      "y": -70
+    },
+    "school": {
+      "x": -150,
+      "y": -120
+    },
+    "bay": {
+      "x": -60,
+      "y": -420
+    },
+    "rules": {
+      "x": 150,
+      "y": -420
+    },
+    "nav": {
+      "x": 330,
+      "y": -300
+    },
+    "race": {
+      "x": 1900,
+      "y": -1500
+    },
+    "mole": {
+      "x": -154,
+      "y": -184
+    },
+    "marina": {
+      "x": 200,
+      "y": 260
+    },
+    "ferry": {
+      "x": 900,
+      "y": -380
+    },
+    "stubben": {
+      "x": 1900,
+      "y": -1500
+    }
+  },
+  "depthPolys": [
+    {
+      "id": "basin",
+      "d": 1.6,
+      "poly": [
+        [
+          -330,
+          -200
+        ],
+        [
+          -125,
+          -200
+        ],
+        [
+          -60,
+          -110
+        ],
+        [
+          10,
+          -50
+        ],
+        [
+          70,
+          -10
+        ],
+        [
+          70,
+          30
+        ],
+        [
+          -330,
+          150
+        ]
+      ],
+      "why": "the real club basin is 1.6 m deep (authored; provisional outline until step 5)"
+    }
+  ],
+  "coastStrips": [
+    {
+      "id": "mole",
+      "kind": "mole",
+      "name": "Badestrandens mole",
+      "way": 1453116005,
+      "from": 51,
+      "to": 60,
+      "width": 8,
+      "why": "the real mole is a thin boardwalk on piles; widened to 8 m so hit() sees a solid breakwater (spec 5.5, keeps id mole)"
+    }
+  ]
+}

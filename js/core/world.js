@@ -428,24 +428,24 @@
   }
   function inBounds(b, x, y, pad) { return x >= b.x0 - pad && x <= b.x1 + pad && y >= b.y0 - pad && y <= b.y1 + pad; }
 
-  function makeVenue(def) {
+  function makeVenue(def, D) {
     const b = def.bounds, pad = def.pad || 250;
     const keep = (poly) => intersects(b, bboxOf(poly), pad);
     const v = {
-      id: def.id, name: def.name, bounds: b, defaultDepth: DEPTH_DEFAULT,
-      land: [COAST],
-      piers: PIERS.filter(keep),
-      breakwaters: BREAKWATERS.filter(keep),
-      depth: DEPTH.filter(z => keep(z.poly)).map(z => ({ id: z.id, d: z.d, poly: z.poly })),
-      buoys: BUOYS.filter(o => inBounds(b, o.x, o.y, 40)).map(o => Object.assign({}, o)),
-      lights: LIGHTS.filter(o => inBounds(b, o.x, o.y, 40)),
-      labels: LABELS.filter(o => inBounds(b, o.x, o.y, 0) && (!def.labelMax || o.size <= def.labelMax) && (!def.labelMin || o.size >= def.labelMin || o.kind === 'club')),
-      berths: BERTHS.filter(o => inBounds(b, o.x, o.y, 0)),
-      slip: inBounds(b, SLIP.x, SLIP.y, 0) ? Object.assign({}, SLIP) : null,
+      id: def.id, name: def.name, bounds: b, defaultDepth: D.defaultDepth,
+      land: [D.coast].concat(D.islands || []),
+      piers: D.piers.filter(keep),
+      breakwaters: D.breakwaters.filter(keep),
+      depth: D.depth.filter(z => keep(z.poly)).map(z => ({ id: z.id, d: z.d, poly: z.poly })),
+      buoys: D.buoys.filter(o => inBounds(b, o.x, o.y, 40)).map(o => Object.assign({}, o)),
+      lights: D.lights.filter(o => inBounds(b, o.x, o.y, 40)),
+      labels: D.labels.filter(o => inBounds(b, o.x, o.y, 0) && (!def.labelMax || o.size <= def.labelMax) && (!def.labelMin || o.size >= def.labelMin || o.kind === 'club')),
+      berths: D.berths.filter(o => inBounds(b, o.x, o.y, 0)),
+      slip: inBounds(b, D.slip.x, D.slip.y, 0) ? Object.assign({}, D.slip) : null,
       spawn: def.spawn,
-      landmarks: LANDMARKS.filter(o => inBounds(b, o.x, o.y, 120)),
-      lanes: LANES.filter(l => keep(l.points)),
-      zones: ZONES.filter(z => (z.poly ? keep(z.poly) : inBounds(b, z.x, z.y, z.r))),
+      landmarks: D.landmarks.filter(o => inBounds(b, o.x, o.y, 120)),
+      lanes: D.lanes.filter(l => keep(l.points)),
+      zones: D.zones.filter(z => (z.poly ? keep(z.poly) : inBounds(b, z.x, z.y, z.r))),
       courseArea: def.courseArea || null,
       info: def.info || null,
     };
@@ -454,37 +454,84 @@
     return v;
   }
 
-  const venues = {
-    bay: makeVenue({
+  const LEGACY_VENUE_DEFS = [
+    {
       id: 'bay', name: { da: 'Svanemøllebugten', en: 'Svanemølle Bay' },
       bounds: { x0: -620, y0: -1060, x1: 560, y1: 220 },
       spawn: { x: -150, y: -230, heading: +(35 * D2R).toFixed(4) },
       labelMin: 11,
       info: { da: 'Lavt, beskyttet vand (1,6–3,5 m) mellem stranden og Svaneknoppen. Hold dig ude af badezonen!', en: 'Shallow, sheltered water (1.6–3.5 m) between the beach and Svaneknoppen. Keep out of the swim zone!' },
-    }),
-    pier: makeVenue({
+    },
+    {
       id: 'pier', name: { da: 'Klubbens bro', en: 'The club pier' },
       bounds: { x0: -260, y0: -200, x1: 220, y1: 140 }, pad: 150,
       spawn: { x: -70, y: -70, heading: +(140 * D2R).toFixed(4) },
       labelMax: 20,
       info: { da: 'Bassinet ved KØS: 1,6 m dybt, lukket af stenmoler og øbølgebryderen.', en: 'The KØS basin: 1.6 m deep, closed by rock breakwaters and the island breakwater.' },
-    }),
-    harbor: makeVenue({
+    },
+    {
       id: 'harbor', name: { da: 'Kalkbrænderiløbet', en: 'Kalkbrænderiløbet channel' },
       bounds: { x0: 120, y0: -1640, x1: 1500, y1: 560 },
       spawn: { x: 560, y: 110, heading: +(80 * D2R).toFixed(4) },
       labelMin: 12,
       info: { da: 'Sejlrenden ind til Svanemøllehavnen. Rød om bagbord, grøn om styrbord, når du sejler IND.', en: 'The channel into Svanemøllehavnen. Red to port, green to starboard when sailing IN.' },
-    }),
-    sound: makeVenue({
+    },
+    {
       id: 'sound', name: { da: 'Øresund ved Stubben', en: 'The Øresund off Stubben' },
       bounds: { x0: 1100, y0: -3700, x1: 4400, y1: -600 },
       spawn: { x: 3750, y: -1600, heading: 0 },
       courseArea: { x: 3750, y: -2000, r: 650 },
       labelMin: 16,
       info: { da: 'Åbent vand, 5–13 m dybt. Pas på Stubbens grunde og færgeruten.', en: 'Open water, 5–13 m deep. Watch out for the Stubben shallows and the ferry route.' },
-    }),
+    },
+  ];
+
+  // ------------------------------------------------------------------ data variants
+  // 'legacy' = the hand-traced, stylised map above (the default, unchanged).
+  // 'true'   = the 1:1 georeferenced map baked by tools/bake-world.js into js/core/world-true.js (KOS.WorldData.true).
+  // Chosen once at load: URL ?world=true|legacy, then localStorage['kos.world'], (node: env KOS_WORLD), then 'legacy'.
+  // KOS.World.use(variant) rebuilds the venues on the same KOS.World object (tools and tests).
+  const LEGACY_DATA = {
+    coast: COAST, islands: [], breakwaters: BREAKWATERS, piers: PIERS, depth: DEPTH, defaultDepth: DEPTH_DEFAULT, buoys: BUOYS, lights: LIGHTS,
+    lanes: LANES, zones: ZONES, landmarks: LANDMARKS, labels: LABELS, berths: BERTHS, slip: SLIP, jetties: JETTIES, venues: LEGACY_VENUE_DEFS,
+    poi: {
+      club: { x: 60, y: 60 }, pier: { x: 10, y: -30 }, rib: { x: 56, y: -40 }, school: { x: -300, y: -150 },
+      bay: { x: -290, y: -640 }, rules: { x: 200, y: -560 }, nav: { x: chanX(-700), y: -700 }, race: { x: 3750, y: -2000 },
+      mole: { x: -288, y: -424 }, marina: { x: 310, y: 290 }, ferry: { x: 790, y: -240 }, stubben: { x: 2350, y: -1500 },
+    },
   };
+  // the baked file stores plain arrays; give polygons their id/kind/name tags and rebuild the same shape as LEGACY_DATA
+  function fromBaked(T) {
+    const tagged = (list) => list.map(o => tag(o.poly.slice(), { id: o.id, kind: o.kind, name: o.name }));
+    const coast = tag(T.coast.map(p => p.slice()), { id: 'coast', kind: 'coast' });
+    const islands = (T.islands || []).map((r, i) => tag(r.map(p => p.slice()), { id: 'islet' + (i + 1), kind: 'islet' }));
+    const jetties = T.jetties;
+    const piers = tagged(T.piers);
+    return {
+      coast, islands, breakwaters: tagged(T.breakwaters), piers, depth: T.depth, defaultDepth: T.defaultDepth, buoys: T.buoys, lights: T.lights,
+      lanes: T.lanes, zones: T.zones, landmarks: T.landmarks.map(l => (l.polyOf ? Object.assign({}, l, { poly: (piers.find(p => p.id === l.polyOf) || {}).poly || null }) : l)),
+      labels: T.labels, berths: T.berths, slip: T.slip, jetties, venues: T.venues, poi: T.poi,
+    };
+  }
+  function buildSet(variant) {
+    const T = KOS.WorldData && KOS.WorldData.true;
+    const D = variant === 'true' && T ? fromBaked(T) : LEGACY_DATA;
+    const vs = {};
+    for (const def of D.venues) vs[def.id] = makeVenue(def, D);
+    return { D, venues: vs };
+  }
+  function pickVariant() {
+    let v = null;
+    try {
+      if (typeof process !== 'undefined' && process.env && process.env.KOS_WORLD) v = process.env.KOS_WORLD;
+      else if (root.location && root.location.search) { const m = /[?&]world=(true|legacy)(?![a-z])/.exec(root.location.search); if (m) v = m[1]; }
+      if (!v && root.localStorage) v = root.localStorage.getItem('kos.world');
+    } catch (e) { /* storage blocked: default */ }
+    return v === 'true' && KOS.WorldData && KOS.WorldData.true ? 'true' : 'legacy';
+  }
+  let variant = pickVariant();
+  let cur = buildSet(variant);
+  let venues = cur.venues;
 
   // ------------------------------------------------------------------ helpers
   function getV(v) { return typeof v === 'string' ? venues[v] : v; }
@@ -592,20 +639,28 @@
     return true;
   }
 
-  KOS.World = {
+  const W = (KOS.World = {
+    variant,
     venues,
     ids: Object.keys(venues),
-    get(id) { return venues[id] || null; },
+    get(id) { return W.venues[id] || null; },
     isLand, isSolid, depthAt, depthSmooth, hit, nearestShore, inZone, clearPath,
     // the whole shared world (for the hub map and previews)
-    global: { coast: COAST, breakwaters: BREAKWATERS, piers: PIERS, depth: DEPTH, defaultDepth: DEPTH_DEFAULT, buoys: BUOYS, lights: LIGHTS, lanes: LANES, zones: ZONES, landmarks: LANDMARKS, labels: LABELS, berths: BERTHS, slip: SLIP, jetties: JETTIES },
-    // points of interest in world meters (used by the hub map pins and by modes for camera intros)
-    poi: {
-      club: { x: 60, y: 60 }, pier: { x: 10, y: -30 }, rib: { x: 56, y: -40 }, school: { x: -300, y: -150 },
-      bay: { x: -290, y: -640 }, rules: { x: 200, y: -560 }, nav: { x: chanX(-700), y: -700 }, race: { x: 3750, y: -2000 },
-      mole: { x: -288, y: -424 }, marina: { x: 310, y: 290 }, ferry: { x: 790, y: -240 }, stubben: { x: 2350, y: -1500 },
-    },
-    chanX,
+    global: null, poi: null, geo: null,
+    chanX, // legacy channel axis (the true variant gets a channel anchor in a later step)
     util: { pointInPoly, polyNearest, bboxOf, strip, rectFrom, rectAt, ellipse },
-  };
+    // rebuild the venues for another variant on this same object (tools/tests; browsers reload instead)
+    use(next) {
+      variant = next === 'true' && KOS.WorldData && KOS.WorldData.true ? 'true' : 'legacy';
+      cur = buildSet(variant); venues = cur.venues;
+      const D = cur.D;
+      W.variant = variant; W.venues = venues; W.ids = Object.keys(venues);
+      W.global = { coast: D.coast, islands: D.islands, breakwaters: D.breakwaters, piers: D.piers, depth: D.depth, defaultDepth: D.defaultDepth, buoys: D.buoys, lights: D.lights, lanes: D.lanes, zones: D.zones, landmarks: D.landmarks, labels: D.labels, berths: D.berths, slip: D.slip, jetties: D.jetties };
+      // points of interest in world meters (used by the hub map pins and by modes for camera intros)
+      W.poi = D.poi;
+      W.geo = variant === 'true' && KOS.Geo ? KOS.Geo.make(KOS.WorldData.true.meta.geo.origin) : null;
+      return W;
+    },
+  });
+  W.use(variant);
 })(typeof window !== 'undefined' ? window : globalThis);
