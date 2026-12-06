@@ -118,12 +118,12 @@ function trueHarbourChecks(W, KOS, T) {
   const overlap = (A, B) => { for (const p of A) if (inPoly(B, p)) return true; for (const p of B) if (inPoly(A, p)) return true; for (let i = 0; i < A.length; i++) for (let j = 0; j < B.length; j++) if (segX(A[i], A[(i + 1) % A.length], B[j], B[(j + 1) % B.length])) return true; return false; };
   const pierOf = (id) => g.piers.find(p => p.id === id);
   // jetties
-  ok(g.jetties.map(j => j.id).join() === 'A,C,M4', 'true jetties are A (dinghy jetty), C (RIB jetty) and M4 (marina box row): ' + g.jetties.map(j => j.id).join());
+  ok(g.jetties.map(j => j.id).join() === 'A,C,M5', 'true jetties are A (dinghy jetty), C (RIB jetty) and M5 (marina box row): ' + g.jetties.map(j => j.id).join());
   ok(!g.jetties.some(j => j.id === 'B') && !g.piers.some(p => p.id === 'B'), 'Langbroen (B) does not exist on the true map');
   ok(g.piers.some(p => p.id === 'D') && !g.jetties.some(j => j.id === 'D') && !g.berths.some(b => b.jetty === 'D'), 'D (not the club\'s) is solid scenery: a pier, but no face and no berths');
   const insidePt = (poly) => { const bb = U.bboxOf(poly); for (let x = bb.x0; x <= bb.x1; x += 0.25) for (let y = bb.y0; y <= bb.y1; y += 0.25) if (pip(x, y, poly) && !pip(x, y, g.coast)) return [x, y]; return null; };
   { const q = insidePt(pierOf('D')); ok(q && solidAt(q[0], q[1]), 'D is solid for hit()'); }
-  for (const j of g.jetties.filter(q => q.id !== 'M4')) {
+  for (const j of g.jetties.filter(q => q.id !== 'M5')) {
     ok(j.name && j.name.da && j.name.en, 'jetty ' + j.id + ' has da/en names');
     ok(pip(j.x, j.y, g.coast), 'jetty ' + j.id + ' root is on land');
     const hr = j.hdg * Math.PI / 180, d = [Math.sin(hr), -Math.cos(hr)], tip = [j.x + d[0] * j.len, j.y + d[1] * j.len];
@@ -168,10 +168,10 @@ function trueHarbourChecks(W, KOS, T) {
     for (const id of ['M1', 'M2', 'M3', 'M4', 'M5']) { const p = pierOf(id); ok(p && p.length >= 4, 'marina pontoon system ' + id + ' exists'); const c = p.reduce((a, q) => [a[0] + q[0] / p.length, a[1] + q[1] / p.length], [0, 0]); ok(!onLand(c[0], c[1]) && c[0] > -160 && c[0] < 300 && c[1] > 100 && c[1] < 470, id + ' lies in the Svanemøllehavnen basin'); }
     ok(T2.marinaPiersInBasin >= 30, 'marina basin carries all OSM pontoons (' + T2.marinaPiersInBasin + ')');
     ok(g.piers.every(p => p.length >= 3 && p.length <= 260), 'pier polygons are sensibly simplified (<= 260 points)');
-    const m4 = g.jetties.find(j => j.id === 'M4'), bx = m4 && m4.box;
-    ok(bx && bx.guess === true && bx.side === 'L' && bx.slots.length >= 10 && bx.pitch >= 5 && bx.pitch <= 8, 'box-berth row M4 (a documented GUESS) has >= 10 slots at a 5-8 m pitch');
-    if (bx) { const hr = m4.hdg * Math.PI / 180, d = [Math.sin(hr), -Math.cos(hr)], n = [Math.cos(hr), Math.sin(hr)];
-      ok(bx.slots.every(s => { const x = m4.x + d[0] * s - n[0] * (m4.wid / 2 + 2.5), y = m4.y + d[1] * s - n[1] * (m4.wid / 2 + 2.5); return !onLand(x, y) && !g.piers.some(p => pip(x, y, p)); }), 'every box slot is open water between two fingers'); }
+    const m5 = g.jetties.find(j => j.id === 'M5'), bx = m5 && m5.box;
+    ok(bx && bx.guess === true && bx.side === 'L' && bx.slots.length >= 10 && bx.pitch >= 5 && bx.pitch <= 8, 'box-berth row M5 (a documented GUESS) has >= 10 slots at a 5-8 m pitch');
+    if (bx) { const hr = m5.hdg * Math.PI / 180, d = [Math.sin(hr), -Math.cos(hr)], n = [Math.cos(hr), Math.sin(hr)];
+      ok(bx.slots.every(s => { const x = m5.x + d[0] * s - n[0] * (m5.wid / 2 + 2.5), y = m5.y + d[1] * s - n[1] * (m5.wid / 2 + 2.5); return !onLand(x, y) && !g.piers.some(p => pip(x, y, p)); }), 'every box slot is open water between two fingers'); }
     // cross-check against the OSM cache when it is present (git-ignored): every pier way in the basin is in the baked data
     const mf = path.join(__dirname, 'data', 'osm', 'marine.json');
     if (fs.existsSync(mf)) {
@@ -310,7 +310,7 @@ function trueHarbourChecks(W, KOS, T) {
       ok(!faces.some(x => /^B-|^A-T$/.test(x)), 'true: no stage uses the dropped Langbroen (B) or the legacy T-head');
       ok(plan['dock.opti.jetty'].stages[0].at.face.startsWith('A-') && plan['dock.zest.jetty'].stages[0].at.face.startsWith('A-') && plan['dock.zest.leave'].stages[0].at.face.startsWith('A-') && plan['dock.opti.leave'].stages[0].at.face.startsWith('A-'), 'true: Opti/Zest alongside and leave use the dinghy jetty (A)');
       ok(plan['dock.hboat.jetty'].stages[0].at.face.startsWith('C-') && plan['dock.rib.pontoon'].stages[0].at.face.startsWith('C-') && plan['dock.rib.reverse'].stages[0].at.face.startsWith('C-'), 'true: H-boat alongside and the RIB berths use the RIB jetty (C)');
-      ok(plan['dock.zest.box'].stages[0].at.face === 'M4-L', 'true: the Zest box berth is the marina box row (M4-L)');
+      ok(plan['dock.zest.box'].stages[0].at.face === 'M5-L', 'true: the Zest box berth is the marina box row (M5-L)');
       ok(plan['dock.hboat.buoy'].stages[0].buoy.i === 1 && plan['dock.opti.buoy'].stages[0].buoy.i === 0, 'true: the buoy exercises use the two (re-authored) mooring buoys');
       ok(plan['dock.rib.coach'].stages[1].at.face.startsWith('A-'), 'true: the coach is delivered to the head of the dinghy jetty');
       ok(Object.values(plan).filter(p => p.text).length >= 5, 'true: activity texts that named Langbroen / Optibroen / RIB-pontonen are re-worded');

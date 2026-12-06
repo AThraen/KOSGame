@@ -345,17 +345,17 @@
               {
                 "kind": "box",
                 "at": {
-                  "face": "M4-L",
-                  "s": 58.7
+                  "face": "M5-L",
+                  "s": 61.6
                 },
                 "neighbors": [
                   {
                     "cls": "j70",
-                    "ds": -6.2
+                    "ds": -5.9
                   },
                   {
                     "cls": "hboat",
-                    "ds": 6.5
+                    "ds": 5.6
                   }
                 ]
               }
@@ -790,10 +790,10 @@
     "25556835": "M3"
   },
   "boxRow": {
-    "pier": "M4",
+    "pier": "M5",
     "side": "L",
     "guess": true,
-    "why": "GUESS (exact row unknown): box berths (Zest box exercise; H-boats sometimes, the club's J70s always) move to Svanemoellehavnen. Row = the north-facing finger row of the comb pontoon 02 (M4), the comb nearest the marina entrance (lights marinaN/marinaS). Slots are the real gaps between the OSM fingers."
+    "why": "GUESS (row refined from the user's description of 2026-12-06, still not surveyed): the club's J70s lie inside the larger harbour (Svanemoellehavnen), all the way inside, fairly close to the club house but on the other side of the water. Row = the south-facing finger row of the comb pontoon 01 (M5, OSM 25556809), the innermost comb (farthest from the marina entrance, lights marinaN/marinaS), with open water to the south-west; the previous guess M4 (pontoon 02) is the comb nearest the entrance. Slots are the real gaps between the OSM fingers. Replace when the club names the exact pontoon."
   },
   "slip": {
     "osmNode": 1864241350,
@@ -838,6 +838,7 @@
   "marinaPiersWhy": "the five main pontoon systems of Svanemoellehavnen keep the legacy ids M1-M5 (structure contract, hub grid): M1 = the long north-west spine, M2/M3 = the two arms (named M2/M3 in OSM), M4/M5 = the two comb pontoons named 02/01 in OSM. Every other marina pier keeps its P<osm id>.",
   "anchorNotes": {
     "pier.mooringBuoys": "[0] Optimist buoy: ~25 m off the tips of the jetties A and C, ~14 m from the island breakwater. [1] H-boat buoy: H-boats normally lie on a mooring buoy inshore in the bay, ~28 m from the RIB jetty tip and >= 50 m from the shore, clear of every jetty. Both are provisional: depth in the club basin is the step-2 placeholder (1.6 m everywhere); step 5 re-authors depth and must keep >= 2.0 m at [1].",
-    "pier.dockPlan": "Step 6 (dock): where each dock activity happens on the true map. Opti/Zest alongside and leave -> dinghy jetty A (A-R, A-L for the Zest so the two do not share a lane); H-boat alongside and the RIB berths -> RIB jetty C, R side (the L side is the solid branch); Zest box -> marina box row M4-L, slot s=58.7 (a GUESS row, neighbours J70 and H-boat in the next slots); H-boat buoy -> mooringBuoys[1] (inshore); coach: slip, then the head of A. Wind angles were chosen so the straight approach from the open water is clear of every pier (tools/world-dock-shots.js shows each layout). Boat length vs face: A is 17.6 m (Zest 3.5 + two Optimists fit), C is 26.7 m (H-boat 8.3 + RIB 4.8 fit; the berth is near the tip, s=19.5, where the lane towards A is widest). Depth is still the placeholder 1.6 m; step 5 must give >= 2.0 m at C-R s=19.5 (H-boat, 1.3 m draft) and at mooringBuoys[1]. Titles/descriptions that named Langbroen / Optibroen / RIB-pontonen carry a 'text' override."
+    "pier.dockPlan": "Step 6 (dock): where each dock activity happens on the true map. Opti/Zest alongside and leave -> dinghy jetty A (A-R, A-L for the Zest so the two do not share a lane); H-boat alongside and the RIB berths -> RIB jetty C, R side (the L side is the solid branch); Zest box -> marina box row M5-L (comb pontoon 01, the innermost comb, south-facing; a GUESS row from the user's description of 2026-12-06), slot s=61.6, neighbours J70 and H-boat in the next slots; H-boat buoy -> mooringBuoys[1] (inshore); coach: slip, then the head of A. Wind angles were chosen so the straight approach from the open water is clear of every pier (tools/world-dock-shots.js shows each layout). Boat length vs face: A is 17.6 m (Zest 3.5 + two Optimists fit), C is 26.7 m (H-boat 8.3 + RIB 4.8 fit; the berth is near the tip, s=19.5, where the lane towards A is widest). Depth is still the placeholder 1.6 m; step 5 must give >= 2.0 m at C-R s=19.5 (H-boat, 1.3 m draft) and at mooringBuoys[1]. Titles/descriptions that named Langbroen / Optibroen / RIB-pontonen carry a 'text' override.",
+    "club.jettyNames": "User answers of 2026-12-06: OSM pier 609539126 at (60,-19) is confirmed NOT the club's (it stays a generic solid scenery pier P609539126, no face, no berths). The names Jollebroen (A, dinghy jetty), RIB-broen (C, RIB jetty) and Badebroen (D, swim jetty, not the club's) are accepted for now. The J70s (box berths) lie inside the larger harbour, all the way inside, fairly close to the club house but on the other side: marina comb pontoon 01 (M5), south face (boxRow)."
   }
 }

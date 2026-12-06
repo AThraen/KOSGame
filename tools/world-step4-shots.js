@@ -43,7 +43,7 @@ const shots = [
   ['step4-club-before.png', { x0: -45, y0: -45, x1: 85, y1: 60 }, 1500, 'BEFORE: legacy placeholder kit on the true coast', kit, false],
   ['step4-club-after.png', { x0: -45, y0: -45, x1: 85, y1: 60 }, 1500, 'AFTER: real OSM jetties A (dinghy), C (RIB), D (not the club), berths, slip, buildings', after, true],
   ['step4-marina-before.png', { x0: -170, y0: 100, x1: 330, y1: 470 }, 1500, 'BEFORE: legacy M1-M5 on the true marina', kit, false],
-  ['step4-marina-after.png', { x0: -170, y0: 100, x1: 330, y1: 470 }, 1500, 'AFTER: OSM pontoons (M1-M5 = main systems), green = box slots of row M4 (guess)', after, true],
+  ['step4-marina-after.png', { x0: -170, y0: 100, x1: 330, y1: 470 }, 1500, 'AFTER: OSM pontoons (M1-M5 = main systems), green = box slots of row M5 (guess: innermost comb, south face)', after, true],
 ];
 (async () => {
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
