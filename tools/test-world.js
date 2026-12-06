@@ -276,8 +276,8 @@ function trueHarbourChecks(W, KOS, T) {
     W.use(variant);
     const pv = W.get('pier'), plan = W.anchor('pier', 'dockPlan'), jets = W.global.jetties, U = W.util, pip = U.pointInPoly;
     const wet = (p) => !W.isSolid(pv, p.x, p.y) && !pip(p.x, p.y, W.global.coast) && !W.global.islands.some(r => pip(p.x, p.y, r));
-    const hullWet = (c, h, len, beam) => { const f = vec(h, 1), r = { x: Math.cos(h), y: Math.sin(h) }; let n = 0;
-      for (const [a, b] of [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]]) { const p = { x: c.x + r.x * a * beam / 2 + f.x * -b * len / 2, y: c.y + r.y * a * beam / 2 + f.y * -b * len / 2 }; if (!wet(p) || W.depthAt(pv, p.x, p.y) < 0.8) n++; } return n; };
+    const hullWet = (c, h, len, beam, draft) => { const f = vec(h, 1), r = { x: Math.cos(h), y: Math.sin(h) }; let n = 0;   // the keel needs draft + 0.1 m of water at all 9 sample points
+      for (const [a, b] of [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]]) { const p = { x: c.x + r.x * a * beam / 2 + f.x * -b * len / 2, y: c.y + r.y * a * beam / 2 + f.y * -b * len / 2 }; if (!wet(p) || W.depthAt(pv, p.x, p.y) < draft + 0.1) n++; } return n; };
     ok(ids.every(id => plan[id] && plan[id].stages && plan[id].stages.length && plan[id].params), variant + ': every dock activity has a dockPlan entry with stages and wind params');
     ok(Object.keys(plan).every(id => ids.includes(id)), variant + ': dockPlan has no entries for unknown activities');
     const mb = W.anchor('pier', 'mooringBuoys');
@@ -294,9 +294,9 @@ function trueHarbourChecks(W, KOS, T) {
         let c, h;
         if (sg.kind === 'dock' || sg.kind === 'leave') { const bow = sg.at.bow == null ? 1 : sg.at.bow; h = f.hdg + (bow < 0 ? Math.PI : 0); c = facePt(f, sg.at.s, B / 2 + 0.32); ok(sg.at.s - L / 2 >= 0 && sg.at.s + L / 2 <= f.len, variant + ' ' + id + ': the boat (' + L + ' m) lies within the face (' + f.len.toFixed(1) + ' m)'); }
         else { h = Math.atan2(f.n.x, -f.n.y) + (sg.kind === 'stern' ? 0 : Math.PI); c = facePt(f, sg.at.s, sg.kind === 'stern' ? L / 2 + B * 0.4 + 0.15 : L / 2 + 0.55); }
-        ok(hullWet(c, h, L, B) === 0, variant + ' ' + id + ': target hull is in water, clear of every pier and deep enough');
+        ok(hullWet(c, h, L, B, boat.draft) === 0, variant + ' ' + id + ': target hull is in water, clear of every pier and deep enough');
         for (const nb of sg.neighbors || []) { const nc = KOS.Boats.get(nb.cls); const q = sg.kind === 'box' || sg.kind === 'stern' ? facePt(f, sg.at.s + nb.ds, nc.length / 2 + 0.55) : facePt(f, sg.at.s + nb.ds, nc.beam / 2 + 0.32);
-          ok(hullWet(q, h, nc.length, nc.beam) === 0, variant + ' ' + id + ': neighbour ' + nb.cls + ' at ds ' + nb.ds + ' floats clear of every pier');
+          ok(hullWet(q, h, nc.length, nc.beam, nc.draft) === 0, variant + ' ' + id + ': neighbour ' + nb.cls + ' at ds ' + nb.ds + ' floats clear of every pier');
           if (sg.kind === 'dock' || sg.kind === 'leave') { const s1 = sg.at.s + nb.ds; ok(s1 - nc.length / 2 >= 0 && s1 + nc.length / 2 <= f.len, variant + ' ' + id + ': neighbour ' + nb.cls + ' lies within the face'); } }
         if ((sg.neighbors || []).length && (sg.kind === 'dock' || sg.kind === 'leave')) { const spans = [[sg.at.s - L / 2, sg.at.s + L / 2]].concat(sg.neighbors.map(nb => { const nc = KOS.Boats.get(nb.cls); return [sg.at.s + nb.ds - nc.length / 2, sg.at.s + nb.ds + nc.length / 2]; })).sort((a, b) => a[0] - b[0]);
           ok(spans.every((q, i) => !i || q[0] - spans[i - 1][1] >= 0.4), variant + ' ' + id + ': boats along the face leave at least 0.4 m between hulls'); }

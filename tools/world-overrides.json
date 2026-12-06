@@ -803,7 +803,7 @@
     ],
     "rampLen": 10,
     "rampWid": 4,
-    "why": "OSM has only a node (access=private slipway) and it sits on the root of the dinghy jetty (-1,8); the ramp is centred on the shore gap between jetties A and D (photo club-slipway-northwest: ramp between the narrow jetty and the platform). Heading = outward normal of the coast; the ramp rectangle (10 x 5 m, running inland) is a documented guess, OSM has no ramp polygon."
+    "why": "OSM has only a node (access=private slipway) and it sits on the root of the dinghy jetty (-1,8); the ramp is centred on the shore gap between jetties A and D (photo club-slipway-northwest: ramp between the narrow jetty and the platform). Heading = outward normal of the coast; the ramp rectangle (10 x 4 m, running inland) is a documented guess, OSM has no ramp polygon."
   },
   "clubBuildings": [
     {
