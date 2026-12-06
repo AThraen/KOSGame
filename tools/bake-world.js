@@ -244,6 +244,17 @@ function bake(F) {
     const s = mainChain[0], e = mainChain[mainChain.length - 1], far = Math.min(B.x0, s[0], e[0]) - 20000;
     fillPoly(land, mainChain.concat([[far, e[1]], [far, s[1]]]), 1, W, H, ox, oy);
   } else warn.push('no open coast chain: mainland missing');
+  // other open chains (e.g. Lynetteholm, whose coastline leaves and re-enters the cache south of the box): close them with a
+  // straight chord when that chord stays outside the world box, and fill them only if they wind with land on the left
+  // (OSM rule; in this y-south frame that is a negative shoelace area). Anything else is reported, never silently dropped.
+  const outBox = (p) => p[0] < B.x0 || p[0] > B.x1 || p[1] < B.y0 || p[1] > B.y1;
+  for (const c of chains) {
+    if (c === mainChain || hd(c[0], c[c.length - 1]) < 0.05 || c.every(outBox)) continue;
+    const s = c[0], e = c[c.length - 1];
+    let chordOut = true; for (let t = 0; t <= 200; t++) if (!outBox([s[0] + (e[0] - s[0]) * t / 200, s[1] + (e[1] - s[1]) * t / 200])) { chordOut = false; break; }
+    if (chordOut && polyArea(c) < 0) fillPoly(land, c, 1, W, H, ox, oy);
+    else warn.push('open coast chain of ' + c.length + ' points (' + Math.round(s[0]) + ',' + Math.round(s[1]) + ' .. ' + Math.round(e[0]) + ',' + Math.round(e[1]) + ') not used: its closing chord crosses the world box or it does not wind land-left');
+  }
   for (const r of rings) fillPoly(land, r, 1, W, H, ox, oy);
   // 2. carve harbour water
   const carve = F.water.map(w => w.pts).concat((OVR.carve || []).map(c => c.poly));

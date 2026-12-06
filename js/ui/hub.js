@@ -364,7 +364,7 @@
       if (z.kind === 'course') { const q = P.p(z.x, z.y), c = `${f1(q[0])} ${f1(q[1])}`; push(`<circle cx="${f1(q[0])}" cy="${f1(q[1])}" r="${f1(z.r * P.local(z.x, z.y))}" class="hub-zone-course">${FULL ? `<animateTransform attributeName="transform" type="rotate" from="0 ${c}" to="360 ${c}" dur="60s" repeatCount="indefinite"/>` : ''}</circle>`); }
     }
     // land: foam line, shadowed fill
-    const coastD = pathOf(G.coast, true, 30);
+    const coastD = [G.coast].concat(G.islands || []).map(r => pathOf(r, true, 30)).join(''); // true variant: islets are land too (legacy has none)
     push(`<path d="${coastD}" class="hub-foam"/>`);
     push(`<path d="${coastD}" class="hub-foam2"/>`);
     push(`<path d="${coastD}" fill="url(#hubLand)" filter="url(#hubShadow)"/>`);
