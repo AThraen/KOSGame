@@ -1,190 +1,209 @@
 {
- "_comment": "Allowlist of the no-literals lint (tools/world-literals.js). Seeded with every hit of true-scale step 1. An entry without a reason is a world literal that still has to become a KOS.World anchor/tune read; an entry with a reason is a justified non-coordinate. Each mode commit removes the entries of its files; the lint fails on new hits AND on stale entries. exemptFiles are not scanned (canvas drawings, colours, audio).",
- "exemptFiles": {
-  "js/modes/knots.js": "knot drawings: local canvas frame, no harbour position",
-  "js/modes/shed.js": "boat-shed scene: local canvas/frame layout, no harbour position",
-  "js/modes/rigging.js": "rigging scene: local drawing frame",
-  "js/modes/capsize.js": "capsize recovery scene: local screen frame (duck x), no harbour position",
-  "js/ui/audio.js": "audio frequencies and envelopes",
-  "js/render/water.js": "water colour ramps (RGB)",
-  "js/render/rain.js": "rain colour",
-  "js/render/tilt.js": "tilt sensor constants",
-  "js/render/sprites.js": "sprite drawing: local pixel frames",
-  "js/core/boatfacts.js": "boat facts: length ranges in cm"
- },
- "entries": [
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P2",
-   "snippet": "[255, 233, 160]",
-   "count": 1,
-   "reason": "RGB colour triple (sky/sea gradient), not a harbour position"
+  "_comment": "Allowlist of the no-literals lint (tools/world-literals.js). Seeded with every hit of true-scale step 1. An entry without a reason is a world literal that still has to become a KOS.World anchor/tune read; an entry with a reason is a justified non-coordinate. Each mode commit removes the entries of its files; the lint fails on new hits AND on stale entries. exemptFiles are not scanned (canvas drawings, colours, audio).",
+  "exemptFiles": {
+    "js/modes/knots.js": "knot drawings: local canvas frame, no harbour position",
+    "js/modes/shed.js": "boat-shed scene: local canvas/frame layout, no harbour position",
+    "js/modes/rigging.js": "rigging scene: local drawing frame",
+    "js/modes/capsize.js": "capsize recovery scene: local screen frame (duck x), no harbour position",
+    "js/ui/audio.js": "audio frequencies and envelopes",
+    "js/render/water.js": "water colour ramps (RGB)",
+    "js/render/rain.js": "rain colour",
+    "js/render/tilt.js": "tilt sensor constants",
+    "js/render/sprites.js": "sprite drawing: local pixel frames",
+    "js/core/boatfacts.js": "boat facts: length ranges in cm"
   },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P2",
-   "snippet": "[124, 196, 236]",
-   "count": 1,
-   "reason": "RGB colour triple (sky/sea gradient), not a harbour position"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P2",
-   "snippet": "[158, 212, 242]",
-   "count": 1,
-   "reason": "RGB colour triple (sky/sea gradient), not a harbour position"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P2",
-   "snippet": "[192, 228, 248]",
-   "count": 1,
-   "reason": "RGB colour triple (sky/sea gradient), not a harbour position"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P2",
-   "snippet": "[222, 241, 252]",
-   "count": 1,
-   "reason": "RGB colour triple (sky/sea gradient), not a harbour position"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P2",
-   "snippet": "[246, 251, 255]",
-   "count": 1,
-   "reason": "RGB colour triple (sky/sea gradient), not a harbour position"
-  },
-  {
-   "file": "js/modes/nav.js",
-   "rule": "P2",
-   "snippet": "[36, 76, 116]",
-   "count": 1,
-   "reason": "RGB colour triple (sky/sea gradient), not a harbour position"
-  },
-  {
-   "file": "js/ui/app.js",
-   "rule": "P2",
-   "snippet": "[110, 26, 96]",
-   "count": 1,
-   "reason": "skyline tower silhouettes (screen px), not harbour positions"
-  },
-  {
-   "file": "js/ui/app.js",
-   "rule": "P2",
-   "snippet": "[140, 34, 58]",
-   "count": 1,
-   "reason": "skyline tower silhouettes (screen px), not harbour positions"
-  },
-  {
-   "file": "js/ui/app.js",
-   "rule": "P2",
-   "snippet": "[182, 22, 120]",
-   "count": 1,
-   "reason": "skyline tower silhouettes (screen px), not harbour positions"
-  },
-  {
-   "file": "js/ui/app.js",
-   "rule": "P2",
-   "snippet": "[208, 30, 82]",
-   "count": 1,
-   "reason": "skyline tower silhouettes (screen px), not harbour positions"
-  },
-  {
-   "file": "js/ui/app.js",
-   "rule": "P2",
-   "snippet": "[246, 40, 64]",
-   "count": 1,
-   "reason": "skyline tower silhouettes (screen px), not harbour positions"
-  },
-  {
-   "file": "js/ui/app.js",
-   "rule": "P2",
-   "snippet": "[300, 18, 104]",
-   "count": 1,
-   "reason": "skyline tower silhouettes (screen px), not harbour positions"
-  },
-  {
-   "file": "js/ui/app.js",
-   "rule": "P2",
-   "snippet": "[322, 28, 76]",
-   "count": 1,
-   "reason": "skyline tower silhouettes (screen px), not harbour positions"
-  },
-  {
-   "file": "js/ui/app.js",
-   "rule": "P2",
-   "snippet": "[360, 46, 52]",
-   "count": 1,
-   "reason": "skyline tower silhouettes (screen px), not harbour positions"
-  },
-  {
-   "file": "js/render/scene.js",
-   "rule": "P4",
-   "snippet": "x0: 0",
-   "count": 1,
-   "group": "f",
-   "reason": "normalised view rectangle (0..1), not a world box"
-  },
-  {
-   "file": "js/render/scene.js",
-   "rule": "P4",
-   "snippet": "y0: 0",
-   "count": 1,
-   "group": "f",
-   "reason": "normalised view rectangle (0..1), not a world box"
-  },
-  {
-   "file": "js/render/scene.js",
-   "rule": "P4",
-   "snippet": "x1: 1",
-   "count": 1,
-   "group": "f",
-   "reason": "normalised view rectangle (0..1), not a world box"
-  },
-  {
-   "file": "js/render/scene.js",
-   "rule": "P4",
-   "snippet": "y1: 1",
-   "count": 1,
-   "group": "f",
-   "reason": "normalised view rectangle (0..1), not a world box"
-  },
-  {
-   "file": "js/net/lobby.js",
-   "rule": "P2",
-   "snippet": "[20, 60, 180]",
-   "count": 1,
-   "group": "a",
-   "reason": "countdown seconds option list [20,60,180], not a position"
-  },
-  {
-   "file": "js/core/wind.js",
-   "rule": "P4",
-   "snippet": "x0: -600",
-   "count": 1,
-   "reason": "default wind-field box when the caller passes none (callers pass venue bounds); not a harbour position"
-  },
-  {
-   "file": "js/core/wind.js",
-   "rule": "P4",
-   "snippet": "y0: -600",
-   "count": 1,
-   "reason": "default wind-field box when the caller passes none (callers pass venue bounds); not a harbour position"
-  },
-  {
-   "file": "js/core/wind.js",
-   "rule": "P4",
-   "snippet": "x1: 600",
-   "count": 1,
-   "reason": "default wind-field box when the caller passes none (callers pass venue bounds); not a harbour position"
-  },
-  {
-   "file": "js/core/wind.js",
-   "rule": "P4",
-   "snippet": "y1: 600",
-   "count": 1,
-   "reason": "default wind-field box when the caller passes none (callers pass venue bounds); not a harbour position"
-  }
- ]
+  "entries": [
+    {
+      "file": "js/modes/nav.js",
+      "rule": "P2",
+      "snippet": "[255, 233, 160]",
+      "count": 1,
+      "reason": "RGB colour triple (sky/sea gradient), not a harbour position",
+      "group": "g"
+    },
+    {
+      "file": "js/modes/nav.js",
+      "rule": "P2",
+      "snippet": "[124, 196, 236]",
+      "count": 1,
+      "reason": "RGB colour triple (sky/sea gradient), not a harbour position",
+      "group": "g"
+    },
+    {
+      "file": "js/modes/nav.js",
+      "rule": "P2",
+      "snippet": "[158, 212, 242]",
+      "count": 1,
+      "reason": "RGB colour triple (sky/sea gradient), not a harbour position",
+      "group": "g"
+    },
+    {
+      "file": "js/modes/nav.js",
+      "rule": "P2",
+      "snippet": "[192, 228, 248]",
+      "count": 1,
+      "reason": "RGB colour triple (sky/sea gradient), not a harbour position",
+      "group": "g"
+    },
+    {
+      "file": "js/modes/nav.js",
+      "rule": "P2",
+      "snippet": "[222, 241, 252]",
+      "count": 1,
+      "reason": "RGB colour triple (sky/sea gradient), not a harbour position",
+      "group": "g"
+    },
+    {
+      "file": "js/modes/nav.js",
+      "rule": "P2",
+      "snippet": "[246, 251, 255]",
+      "count": 1,
+      "reason": "RGB colour triple (sky/sea gradient), not a harbour position",
+      "group": "g"
+    },
+    {
+      "file": "js/modes/nav.js",
+      "rule": "P2",
+      "snippet": "[36, 76, 116]",
+      "count": 1,
+      "reason": "RGB colour triple (sky/sea gradient), not a harbour position",
+      "group": "g"
+    },
+    {
+      "file": "js/ui/app.js",
+      "rule": "P2",
+      "snippet": "[110, 26, 96]",
+      "count": 1,
+      "reason": "skyline tower silhouettes (screen px), not harbour positions",
+      "group": "g"
+    },
+    {
+      "file": "js/ui/app.js",
+      "rule": "P2",
+      "snippet": "[140, 34, 58]",
+      "count": 1,
+      "reason": "skyline tower silhouettes (screen px), not harbour positions",
+      "group": "g"
+    },
+    {
+      "file": "js/ui/app.js",
+      "rule": "P2",
+      "snippet": "[182, 22, 120]",
+      "count": 1,
+      "reason": "skyline tower silhouettes (screen px), not harbour positions",
+      "group": "g"
+    },
+    {
+      "file": "js/ui/app.js",
+      "rule": "P2",
+      "snippet": "[208, 30, 82]",
+      "count": 1,
+      "reason": "skyline tower silhouettes (screen px), not harbour positions",
+      "group": "g"
+    },
+    {
+      "file": "js/ui/app.js",
+      "rule": "P2",
+      "snippet": "[246, 40, 64]",
+      "count": 1,
+      "reason": "skyline tower silhouettes (screen px), not harbour positions",
+      "group": "g"
+    },
+    {
+      "file": "js/ui/app.js",
+      "rule": "P2",
+      "snippet": "[300, 18, 104]",
+      "count": 1,
+      "reason": "skyline tower silhouettes (screen px), not harbour positions",
+      "group": "g"
+    },
+    {
+      "file": "js/ui/app.js",
+      "rule": "P2",
+      "snippet": "[322, 28, 76]",
+      "count": 1,
+      "reason": "skyline tower silhouettes (screen px), not harbour positions",
+      "group": "g"
+    },
+    {
+      "file": "js/ui/app.js",
+      "rule": "P2",
+      "snippet": "[360, 46, 52]",
+      "count": 1,
+      "reason": "skyline tower silhouettes (screen px), not harbour positions",
+      "group": "g"
+    },
+    {
+      "file": "js/render/scene.js",
+      "rule": "P4",
+      "snippet": "x0: 0",
+      "count": 1,
+      "group": "f",
+      "reason": "normalised view rectangle (0..1), not a world box"
+    },
+    {
+      "file": "js/render/scene.js",
+      "rule": "P4",
+      "snippet": "y0: 0",
+      "count": 1,
+      "group": "f",
+      "reason": "normalised view rectangle (0..1), not a world box"
+    },
+    {
+      "file": "js/render/scene.js",
+      "rule": "P4",
+      "snippet": "x1: 1",
+      "count": 1,
+      "group": "f",
+      "reason": "normalised view rectangle (0..1), not a world box"
+    },
+    {
+      "file": "js/render/scene.js",
+      "rule": "P4",
+      "snippet": "y1: 1",
+      "count": 1,
+      "group": "f",
+      "reason": "normalised view rectangle (0..1), not a world box"
+    },
+    {
+      "file": "js/net/lobby.js",
+      "rule": "P2",
+      "snippet": "[20, 60, 180]",
+      "count": 1,
+      "group": "a",
+      "reason": "countdown seconds option list [20,60,180], not a position"
+    },
+    {
+      "file": "js/core/wind.js",
+      "rule": "P4",
+      "snippet": "x0: -600",
+      "count": 1,
+      "reason": "default wind-field box when the caller passes none (callers pass venue bounds); not a harbour position",
+      "group": "g"
+    },
+    {
+      "file": "js/core/wind.js",
+      "rule": "P4",
+      "snippet": "y0: -600",
+      "count": 1,
+      "reason": "default wind-field box when the caller passes none (callers pass venue bounds); not a harbour position",
+      "group": "g"
+    },
+    {
+      "file": "js/core/wind.js",
+      "rule": "P4",
+      "snippet": "x1: 600",
+      "count": 1,
+      "reason": "default wind-field box when the caller passes none (callers pass venue bounds); not a harbour position",
+      "group": "g"
+    },
+    {
+      "file": "js/core/wind.js",
+      "rule": "P4",
+      "snippet": "y1: 600",
+      "count": 1,
+      "reason": "default wind-field box when the caller passes none (callers pass venue bounds); not a harbour position",
+      "group": "g"
+    }
+  ]
 }
