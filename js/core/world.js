@@ -563,6 +563,40 @@
         kalkC: [{ x: 4, y: 0 }, { x: -8, y: 0 }],                           // their conflict point in the lane frame
         traffic: { ex1: [{ x: 62, y: -48 }, { x: -46, y: -50 }], ex2: [{ x: -95, y: -40 }], ex3: [{ x: 60, y: 70 }, { x: -80, y: 75 }] }, // fixed traffic boats (world metres)
       },
+      // hub: the home-screen map (ui/hub.js). World metres unless noted; read lazily when the map is built.
+      hub: {
+        areaOff: { club: [125, -32], pier: [-130, -60], rib: [70, -150], school: [0, -90], bay: [0, 0], rules: [0, 0], nav: [0, 0], race: [-90, 80] }, // pin offset from its poi, MAP PX
+        focus: { x: 0, y: -350, r0: 320 },                                  // fisheye focus (m) and its inner radius
+        fitRect: { x0: -1100, y0: -3600, x1: 5000, y1: 700 },               // world rectangle the map shows
+        roads: [[[740, 600], [790, -120], [900, -290], [1240, -280]], [[-800, 900], [-700, -300], [-720, -1800]], [[1560, -1180], [1640, -760], [2350, -500], [3600, -1080]]], // Nordhavn vector roads
+        events: { halloween: { x: -25, y: -355, off: [0, 0] }, xmas: { x: 60, y: 60, off: [-105, -485] } }, // promo pins (off in map px)
+        boats: {
+          opti: { cx: -320, cy: -170, rx: 150, ry: 95, n: 14, rot: -10 },   // Optimist loop (ellipse)
+          sail1: [[-300, -900], [-120, -760], [-40, -560], [-180, -480], [-340, -560], [-380, -760]],
+          rib: [[64, -48], [120, -78], [200, -108], [230, -200], [180, -320], [330, -330], [390, -240], [300, -170], [215, -125], [140, -95], [90, -68]],
+          // harbour loop: [x, y], or { cy, dx } = a point beside the channel axis: x = chanX(cy) + dx, y = cy
+          harbour: [[470, 110], [560, 60], { cy: -400, dx: -25 }, { cy: -1100, dx: -25 }, [1300, -1900], [1600, -3000], [1250, -2600], [900, -1700], { cy: -700, dx: 25 }, { cy: -100, dx: 25 }, [500, 120]],
+          race: [[3750, -1580], [3600, -2000], [3750, -2420], [3900, -2000]],
+          sound: [[2200, -2000], [2800, -2300], [3200, -3000], [2900, -3400], [2200, -3200], [1900, -2500]],
+          ship: [[4600, -500], [4300, -2000], [4100, -4300], [4400, -4300], [4650, -2000], [4800, -500]],
+        },
+        gulls: [[[-500, -300], [200, -700], [900, -400], [400, 0]], [[0, -1100], [700, -1300], [1100, -900], [300, -800]], [[2500, -1200], [3300, -1600], [3000, -2400], [2300, -1900]], [[-300, -600], [-100, -100], [-500, 50], [-650, -500]]],
+        deco: [ // halloween decorations: [kind, x, y, width in map px]
+          ['pumpkin', 70, 48, 40], ['pumpkin', 30, 72, 30], ['pumpkin', 4, -44, 34], ['pumpkin', 50, -54, 30], ['pumpkin', -22, -6, 28],
+          ['pumpkin', 300, 268, 34], ['pumpkin', -282, -434, 34], ['pumpkin', 332, 300, 26], ['pumpkin', 905, -330, 30],
+          ['ghost', -80, -570, 56], ['ghost', 175, -330, 46],
+          ['bat', 130, -130, 70], ['bat', 185, -185, 46], ['bat', -240, -430, 50], ['bat', 560, -900, 64], ['bat', 630, -860, 42], ['bat', -470, -900, 56],
+        ],
+        xdeco: [ // christmas decorations: [kind, x, y, width in map px(, present colour)]
+          ['fir', -44, 104, 30], ['fir', 34, 124, 24], ['fir', 66, 200, 28], ['fir', 420, -25, 34], ['fir', 460, 20, 26], ['fir', 390, 35, 22],
+          ['fir', -380, 260, 30], ['fir', -230, 320, 24], ['fir', -590, -820, 30], ['fir', -600, -640, 26], ['fir', -610, -470, 32],
+          ['fir', 1000, 120, 28], ['fir', 1150, -60, 24], ['fir', 1350, -650, 30], ['fir', 1322, -820, 26],
+          ['snowman', 313, 93, 30], ['snowman', -470, 160, 26],
+          ['present', -14, 103, 15, 'red'], ['present', 24, 100, 13, 'gold'], ['present', 12, 108, 14, 'green'],
+        ],
+        xtree: [4, 93, 90],                                                 // the big tree: world point + width in map px
+        xlights: [{ from: [-30, 44], hdg: -40, len: 40 }, { from: [8, 10], hdg: -25, len: 60 }], // fairy lights along the two jetties
+      },
     },
     poi: {
       club: { x: 60, y: 60 }, pier: { x: 10, y: -30 }, rib: { x: 56, y: -40 }, school: { x: -300, y: -150 },

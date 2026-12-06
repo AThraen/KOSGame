@@ -114,16 +114,18 @@
   };
   const icon = (name, cls) => `<svg class="hub-ico ${cls || ''}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ICONS.bay}</svg>`;
 
-  // anchor = world point (m) the pin points at; off = pin offset in map px from the anchor (for crowded spots)
+  // hub map placement lives in the world data (KOS.World anchors 'hub.*'), read when the map is built, never at file load
+  const HA = (name) => KOS.World.anchor('global', 'hub.' + name);
+  // anchor = world point (m) the pin points at; off = pin offset in map px from the anchor (for crowded spots, hub.areaOff)
   const AREAS = [
-    { id: 'club', icon: 'club', color: '#ff8a3d', minStars: 0, anchor: 'club', off: [125, -32] },
-    { id: 'pier', icon: 'pier', color: '#4aa8ff', minStars: 2, anchor: 'pier', off: [-130, -60] },
-    { id: 'rib', icon: 'rib', color: '#ff5a36', minStars: 20, anchor: 'rib', off: [70, -150] },
-    { id: 'school', icon: 'school', color: '#2fd0c3', minStars: 0, anchor: 'school', off: [0, -90] },
-    { id: 'bay', icon: 'bay', color: '#3ee08f', minStars: 0, anchor: 'bay', off: [0, 0] },
-    { id: 'rules', icon: 'rules', color: '#a77bff', minStars: 2, anchor: 'rules', off: [0, 0] },
-    { id: 'nav', icon: 'nav', color: '#18c06a', minStars: 6, anchor: 'nav', off: [0, 0] },
-    { id: 'race', icon: 'race', color: '#ffc845', minStars: 4, anchor: 'race', off: [-90, 80] },
+    { id: 'club', icon: 'club', color: '#ff8a3d', minStars: 0, anchor: 'club', get off() { return HA('areaOff.club'); } },
+    { id: 'pier', icon: 'pier', color: '#4aa8ff', minStars: 2, anchor: 'pier', get off() { return HA('areaOff.pier'); } },
+    { id: 'rib', icon: 'rib', color: '#ff5a36', minStars: 20, anchor: 'rib', get off() { return HA('areaOff.rib'); } },
+    { id: 'school', icon: 'school', color: '#2fd0c3', minStars: 0, anchor: 'school', get off() { return HA('areaOff.school'); } },
+    { id: 'bay', icon: 'bay', color: '#3ee08f', minStars: 0, anchor: 'bay', get off() { return HA('areaOff.bay'); } },
+    { id: 'rules', icon: 'rules', color: '#a77bff', minStars: 2, anchor: 'rules', get off() { return HA('areaOff.rules'); } },
+    { id: 'nav', icon: 'nav', color: '#18c06a', minStars: 6, anchor: 'nav', get off() { return HA('areaOff.nav'); } },
+    { id: 'race', icon: 'race', color: '#ffc845', minStars: 4, anchor: 'race', get off() { return HA('areaOff.race'); } },
   ];
 
   function totalStars() { try { return KOS.Storage ? KOS.Storage.totalStars() : 0; } catch (e) { return 0; } }
@@ -160,8 +162,8 @@
   const MAP_W = 1800;
   let PROJ = null;
   function makeProj() {
-    const F = { x: 0, y: -350 }, r0 = 320;
-    const rect = { x0: -1100, y0: -3600, x1: 5000, y1: 700 };
+    const F = HA('focus'), r0 = F.r0;
+    const rect = HA('fitRect');
     const fx = (x, y) => {
       const dx = x - F.x, dy = y - F.y, r = Math.hypot(dx, dy);
       const k = r < 1e-6 ? 1 / r0 : Math.log(1 + r / r0) / r;
@@ -401,9 +403,10 @@
       push('<g class="hub-city">' + blocks.join('') + '</g>');
     }
     // Nordhavn: a few extra green strips & roads for texture
-    push(`<path d="${pathOf([[740, 600], [790, -120], [900, -290], [1240, -280]], false, 40)}" class="hub-road"/>`);
-    push(`<path d="${pathOf([[-800, 900], [-700, -300], [-720, -1800]], false, 40)}" class="hub-road"/>`);
-    push(`<path d="${pathOf([[1560, -1180], [1640, -760], [2350, -500], [3600, -1080]], false, 50)}" class="hub-road"/>`);
+    const roads = HA('roads');
+    push(`<path d="${pathOf(roads[0], false, 40)}" class="hub-road"/>`);
+    push(`<path d="${pathOf(roads[1], false, 40)}" class="hub-road"/>`);
+    push(`<path d="${pathOf(roads[2], false, 50)}" class="hub-road"/>`);
     // buildings + trees (sorted north→south for overlap)
     const lm = G.landmarks.slice().sort((a, b) => a.y - b.y);
     for (const l of lm) {
@@ -493,13 +496,15 @@
           `<animateMotion dur="${dur}s" begin="${begin.toFixed(2)}s" repeatCount="indefinite" rotate="auto" path="${d}"/></g>`);
       }
     };
-    boat('hubOpti', loop(-320, -170, 150, 95, 14, -10), 46, { n: 5, size: 22, sails: ['#ff8a3d', '#fff', '#ffd84a', '#ff5a6a', '#49c6f2'], kind: 'opti' });
-    boat('hubSail', [[-300, -900], [-120, -760], [-40, -560], [-180, -480], [-340, -560], [-380, -760]], 70, { n: 2, size: 28, sails: ['#fff', '#ffcf6a'] });
+    const BO = HA('boats');
+    const bp = pts => pts.map(p => Array.isArray(p) ? p : [chanX(p.cy) + p.dx, p.cy]);
+    boat('hubOpti', loop(BO.opti.cx, BO.opti.cy, BO.opti.rx, BO.opti.ry, BO.opti.n, BO.opti.rot), 46, { n: 5, size: 22, sails: ['#ff8a3d', '#fff', '#ffd84a', '#ff5a6a', '#49c6f2'], kind: 'opti' });
+    boat('hubSail', BO.sail1, 70, { n: 2, size: 28, sails: ['#fff', '#ffcf6a'] });
     // out of the basin through the gap east of the island breakwater, round the bay and back the same way
-    boat('hubRib', [[64, -48], [120, -78], [200, -108], [230, -200], [180, -320], [330, -330], [390, -240], [300, -170], [215, -125], [140, -95], [90, -68]], 34, { size: 26, kind: 'rib' });
-    boat('hubSail', [[470, 110], [560, 60], [chanX(-400) - 25, -400], [chanX(-1100) - 25, -1100], [1300, -1900], [1600, -3000], [1250, -2600], [900, -1700], [chanX(-700) + 25, -700], [chanX(-100) + 25, -100], [500, 120]], 120, { n: 2, size: 28, sails: ['#fff', '#ff8a3d'] });
-    boat('hubSail', [[3750, -1580], [3600, -2000], [3750, -2420], [3900, -2000]], 60, { n: 6, size: 24, sails: ['#fff', '#ff8a3d', '#49c6f2', '#ffd84a', '#ff5a6a', '#3ee08f'], kind: 'race' });
-    boat('hubSail', [[2200, -2000], [2800, -2300], [3200, -3000], [2900, -3400], [2200, -3200], [1900, -2500]], 110, { size: 30, sails: ['#fff'] });
+    boat('hubRib', BO.rib, 34, { size: 26, kind: 'rib' });
+    boat('hubSail', bp(BO.harbour), 120, { n: 2, size: 28, sails: ['#fff', '#ff8a3d'] });
+    boat('hubSail', BO.race, 60, { n: 6, size: 24, sails: ['#fff', '#ff8a3d', '#49c6f2', '#ffd84a', '#ff5a6a', '#3ee08f'], kind: 'race' });
+    boat('hubSail', BO.sound, 110, { size: 30, sails: ['#fff'] });
     {
       const lane = G.lanes.find(l => l.kind === 'ferry');
       if (lane) {
@@ -507,11 +512,11 @@
         push(`<g class="hub-mover" data-kind="ferry"><use href="#hubFerry" x="-36" y="-12" width="72" height="24">${BOB}</use><animateMotion dur="160s" begin="-30s" repeatCount="indefinite" rotate="auto" path="${smoothPath(pts, true)}"/></g>`);
       }
     }
-    push(`<g class="hub-mover" data-kind="ship"><use href="#hubShip" x="-36" y="-9" width="72" height="18">${BOB}</use><animateMotion dur="200s" begin="-60s" repeatCount="indefinite" rotate="auto" path="${smoothPath([[4600, -500], [4300, -2000], [4100, -4300], [4400, -4300], [4650, -2000], [4800, -500]], true)}"/></g>`);
+    push(`<g class="hub-mover" data-kind="ship"><use href="#hubShip" x="-36" y="-9" width="72" height="18">${BOB}</use><animateMotion dur="200s" begin="-60s" repeatCount="indefinite" rotate="auto" path="${smoothPath(BO.ship, true)}"/></g>`);
     push('</g>');
     // gulls
     push('<g class="hub-gulls">');
-    [[[-500, -300], [200, -700], [900, -400], [400, 0]], [[0, -1100], [700, -1300], [1100, -900], [300, -800]], [[2500, -1200], [3300, -1600], [3000, -2400], [2300, -1900]], [[-300, -600], [-100, -100], [-500, 50], [-650, -500]]].forEach((pts, i) => {
+    HA('gulls').forEach((pts, i) => {
       push(`<g class="hub-gull" data-kind="gull"><use href="#hubGull" x="-13" y="-8" width="26" height="16"/><animateMotion dur="${34 + i * 9}s" begin="${-i * 7}s" repeatCount="indefinite" rotate="auto" path="${smoothPath(pts, true)}"/></g>`);
       push(`<g class="hub-gull hub-gull-b" data-kind="gull"><use href="#hubGullB" x="-10" y="-6" width="20" height="12"/><animateMotion dur="${34 + i * 9}s" begin="${-i * 7 - 1.4}s" repeatCount="indefinite" rotate="auto" path="${smoothPath(pts, true)}"/></g>`);
     });
@@ -544,7 +549,7 @@
     push('</svg>');
     return out.join('');
   }
-  const chanX = (y) => (KOS.World && KOS.World.chanX ? KOS.World.chanX(y) : 610 - 0.36 * y);
+  const chanX = (y) => KOS.World.chanX(y);
 
   // ------------------------------------------------------------------ lite mode (map stands still, base image only)
   // lowFx setting: null = automatic, true/false = the player's choice (settings screen). Automatic = reduced motion, a
@@ -617,7 +622,7 @@
   const XC = () => KOS.XmasCal;
   // at = world point (m); off = map px offset from it
   const EVENTS = [
-    { id: 'halloween', color: '#ff8a1a', at: { x: -25, y: -355 }, off: [0, 0],
+    { id: 'halloween', color: '#ff8a1a', get at() { return HA('events.halloween'); }, get off() { return HA('events.halloween.off'); },
       on: () => !!(actGet(HW_ID) && KOS.Spooky),
       badge: () => KOS.Spooky.svg.pumpkin,
       name: () => t('halloween.pinName'), sub: () => t('halloween.pinSub'), aria: () => t('halloween.promo'),
@@ -627,7 +632,7 @@
         KOS.Storage.set(HW_TOAST, true);
         KOS.UI.toast(t('halloween.toast'), { kind: 'info', icon: 'pumpkin', ms: 5000 });
       } },
-    { id: 'xmas', color: '#e0392e', at: { x: 60, y: 60 }, off: [-105, -485], // out in the open bay between Bugten, Vigeregelskolen and Sejlerskolen's 'Start her': clear of every label down to 320 px (tools/test-xmas.js; css/xmas.css caps its label there)
+    { id: 'xmas', color: '#e0392e', get at() { return HA('events.xmas'); }, get off() { return HA('events.xmas.off'); }, // out in the open bay between Bugten, Vigeregelskolen and Sejlerskolen's 'Start her': clear of every label down to 320 px (tools/test-xmas.js; css/xmas.css caps its label there)
       on: () => !!(XC() && XC().live() && KOS.XmasArt),
       badge: () => KOS.XmasArt.svg.gift,
       name: () => t('xcal.pin'), sub: () => XC().status(), aria: () => t('xcal.pin') + ' – ' + XC().status(),
@@ -735,15 +740,9 @@
     return inner ? `<div class="hub-xmas">${inner}</div>` : '';
   }
   // world points (m) + size in map px
-  const DECO = [
-    ['pumpkin', 70, 48, 40], ['pumpkin', 30, 72, 30], ['pumpkin', 4, -44, 34], ['pumpkin', 50, -54, 30], ['pumpkin', -22, -6, 28],
-    ['pumpkin', 300, 268, 34], ['pumpkin', -282, -434, 34], ['pumpkin', 332, 300, 26], ['pumpkin', 905, -330, 30],
-    ['ghost', -80, -570, 56], ['ghost', 175, -330, 46],
-    ['bat', 130, -130, 70], ['bat', 185, -185, 46], ['bat', -240, -430, 50], ['bat', 560, -900, 64], ['bat', 630, -860, 42], ['bat', -470, -900, 56],
-  ];
   function decoHtml() {
     if (!KOS.Spooky || !(KOS.Season && KOS.Season.active('halloween-deco'))) return '';
-    return '<div class="hub-deco" aria-hidden="true">' + DECO.map(d => {
+    return '<div class="hub-deco" aria-hidden="true">' + HA('deco').map(d => {
       const q = PROJ.p(d[1], d[2]);
       return `<span class="hd hd-${d[0]}" style="left:${(q[0] / PROJ.W * 100).toFixed(3)}%;top:${(q[1] / PROJ.H * 100).toFixed(3)}%;width:${d[3]}px">${KOS.Spooky.svg[d[0]]}</span>`;
     }).join('') + '</div>';
@@ -753,17 +752,9 @@
   // presents on land, fairy lights strung along both jetties, and the big tree near the jetty root showing the live
   // bauble state (re-rendered by refresh(), never animated: the map layer is panned). [kind, x, y, width in map px]
   // Every item sits clear of the pins' badges and labels at 320x568 .. 1280x800 (pins draw on top of this layer anyway).
-  const XDECO = [ // presents also name their colour
-    ['fir', -44, 104, 30], ['fir', 34, 124, 24], ['fir', 66, 200, 28], ['fir', 420, -25, 34], ['fir', 460, 20, 26], ['fir', 390, 35, 22],
-    ['fir', -380, 260, 30], ['fir', -230, 320, 24], ['fir', -590, -820, 30], ['fir', -600, -640, 26], ['fir', -610, -470, 32],
-    ['fir', 1000, 120, 28], ['fir', 1150, -60, 24], ['fir', 1350, -650, 30], ['fir', 1322, -820, 26],
-    ['snowman', 313, 93, 30], ['snowman', -470, 160, 26],
-    ['present', -14, 103, 15, 'red'], ['present', 24, 100, 13, 'gold'], ['present', 12, 108, 14, 'green'],
-  ];
-  const XTREE = [4, 93, 90]; // the big tree, on land just south of the jetties' root, in the only gap between the Broen, RIB and Klubhuset labels and the bottom bar from 320x568 to 1280x800: world point + width in map px
+  // hub.xtree = [x, y, width]: the big tree, on land just south of the jetties' root, in the only gap between the Broen, RIB and Klubhuset labels and the bottom bar from 320x568 to 1280x800: world point + width in map px
   // (--w: css/xmas.css draws it a bit smaller on the smallest screens, where it would reach the RIB label / the bottom bar)
   // fairy lights along the Opti jetty and the Long jetty (KOS.World PIERS 'A' and 'B': root, heading, length)
-  const XLIGHTS = [{ from: [-30, 44], hdg: -40, len: 40 }, { from: [8, 10], hdg: -25, len: 60 }];
   const xmasDeco = () => !!(KOS.XmasArt && KOS.Season && KOS.Season.active('xmas-deco'));
   const pct = q => `left:${(q[0] / PROJ.W * 100).toFixed(3)}%;top:${(q[1] / PROJ.H * 100).toFixed(3)}%`;
   const xBaubles = () => (KOS.XmasCal && KOS.XmasCal.baubles ? KOS.XmasCal.baubles() : []);
@@ -790,10 +781,10 @@
   function xdecoHtml() {
     if (!xmasDeco()) return '';
     const A = KOS.XmasArt;
-    return '<div class="hub-deco hub-xdeco" aria-hidden="true">' + XDECO.map(d =>
+    return '<div class="hub-deco hub-xdeco" aria-hidden="true">' + HA('xdeco').map(d =>
       `<span class="hd hx-${d[0]}" style="${pct(PROJ.p(d[1], d[2]))};width:${d[3]}px">${d[0] === 'present' ? A.present(d[4]) : A[d[0]]()}</span>`).join('') +
-      XLIGHTS.map(xLightsSvg).join('') +
-      `<span class="hd hx-bigtree" style="${pct(PROJ.p(XTREE[0], XTREE[1]))};--w:${XTREE[2]}px">${xTreeHtml()}</span></div>`;
+      HA('xlights').map(xLightsSvg).join('') +
+      `<span class="hd hx-bigtree" style="${pct(PROJ.p(HA('xtree')[0], HA('xtree')[1]))};--w:${HA('xtree')[2]}px">${xTreeHtml()}</span></div>`;
   }
   // the 12 hub elves (spot.at in js/ui/xmas.js): counter-scaled like the pins, so the tap target stays >= 44 px at
   // every zoom. A layer under the pins (never on a label or badge), each elf a small peek over a snowdrift (css/xmas.css).
