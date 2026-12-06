@@ -162,6 +162,7 @@ const scene = new KOS.SailScene(host.canvas, {tilt: host.tilt, tiltAuto: host.ti
 - **More boats:** `KOS.AI.createHelm(boat, {skill, seed}).think(env, plan, boats) → controls` each step, then
   `KOS.Physics.step` and one `KOS.Physics.collide(allBoats, venue, marks)`. Plans: `{target}`, `{course: [...]}` or
   `{start: {line, t0}}` (see SPEC). `KOS.Rules.monitor()` flags fouls.
+- **Race course geometry** lives in `KOS.RaceCourse.build({P, cls, venue, rand, live, nBoats, wd, world, routeTime})` (`js/core/racecourse.js`, no UI, audio or DOM): marks, start/finish lines, sequence, leg lengths, AI course points. `routeTime` is required (pass `KOS.SailMode.routeTime`) and `rand` is consumed only by the origin search, so the caller keeps drawing from the same stream afterwards. `node tools/run-tests.js racecourse` checks it against `tools/fixtures/racecourse-golden.json`.
 - **Physics events** go to everyone, so **filter on your boat**: `boat:tack`, `boat:gybe`, `boat:irons`, `boat:heelWarn`,
   `boat:plane`, `boat:ground`, `boat:capsize`, `boat:righted`, `boat:collide`. Always `KOS.Events.off` them in `destroy`.
   The scene already adds splashes and shake for ground, collide and capsize.

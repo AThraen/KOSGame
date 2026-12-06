@@ -2,7 +2,7 @@
 //
 //   node tools/run-tests.js              core + world + precache (fast, Node-only)
 //   node tools/run-tests.js all          all suites (i18n, mobile + smoke use headless Chrome)
-//   node tools/run-tests.js <name> ...   only the named suites: core, world, worldbake, precache, i18n, back, xmas, mobile, liveserver, livestate, livefoul, liveclient, liverace, livereconnect, smoke
+//   node tools/run-tests.js <name> ...   only the named suites: core, racecourse, world, worldbake, precache, i18n, back, xmas, mobile, liveserver, livestate, livefoul, liveclient, liverace, livereconnect, smoke
 //
 // Exit code: 0 all good, 1 a suite failed, 2 unknown suite name.
 // A suite whose script file does not exist is reported as SKIP (not a failure).
@@ -24,6 +24,7 @@ const SUITES = {
   back: { script: 'tools/test-back.js', args: [] },
   perftier: { script: 'tools/test-perf-tier.js', args: [] },
   mobile: { script: 'tools/test-mobile.js', args: [] },
+  racecourse: { script: 'tools/test-racecourse.js', args: [] },
   liveserver: { script: 'tools/test-live-server.js', args: [] },
   livestate: { script: 'tools/test-live-state.js', args: [] },
   livefoul: { script: 'tools/test-live-foul.js', args: [] },
