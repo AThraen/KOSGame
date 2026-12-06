@@ -376,10 +376,11 @@
     const cls = KOS.Boats.get(clsId);
     const profile = host.profile || {};
     const WD = U.rad(P.windDeg);
-    const C = { x: P.cx != null ? P.cx : -80, y: P.cy != null ? P.cy : -700 };   // the school area, open water north of the mole
+    const SC = KOS.World.anchor('bay', 'schoolCentre');   // the school area, open water north of the mole (read when the lesson starts)
+    const C = { x: P.cx != null ? P.cx : SC.x, y: P.cy != null ? P.cy : SC.y };
     const beamKn = cls.polar(Math.PI / 2, P.windKn);
     const beamMs = U.ms(beamKn);
-    const kD = U.clamp(beamKn / 4.5, 1, 2.2);           // lesson distances grow with the boat's speed
+    const kD = U.clamp(beamKn / 4.5, 1, 2.2) * KOS.World.tune('bay', 'lessonScale');           // lesson distances grow with the boat's speed
     const UP = U.vec(WD), RT = U.vec(WD + Math.PI / 2);
     const at = (u, r) => ({ x: C.x + (UP.x * u + RT.x * r) * kD, y: C.y + (UP.y * u + RT.y * r) * kD });
     const H = twaDeg => U.wrapPi(WD - R(twaDeg));        // heading for a signed true wind angle (+ = starboard tack)
@@ -424,12 +425,14 @@
       return true;
     }
     // a point `d` m from the boat along heading h, moved to safe water (tries the mirror side, then shorter)
+    // fallback flag S.aheadUnchecked counts when ahead() returned a point it could not verify as safe water (ahead() is below)
     function ahead(h, d, mirrorTwa) {
       const tries = [[h, 1], [mirrorTwa != null ? H(mirrorTwa) : h + Math.PI / 3, 1], [h, 0.7], [h, 0.5]];
       for (const [hh, k] of tries) {
         const v = U.vec(hh), p = { x: boat.x + v.x * d * k, y: boat.y + v.y * d * k };
         if (okSpot(p.x, p.y, 12)) return p;
       }
+      S.aheadUnchecked = (S.aheadUnchecked || 0) + 1;
       const v = U.vec(h); return { x: boat.x + v.x * d * 0.5, y: boat.y + v.y * d * 0.5 };
     }
     const dist = p => Math.hypot(p.x - boat.x, p.y - boat.y);

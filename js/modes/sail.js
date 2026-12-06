@@ -201,7 +201,6 @@
   KOS.Activities.add(acts.map(a => Object.assign({ mode: 'sail', area: 'bay' }, a)));
 
   // ======================================================================== helpers (pure)
-  const BAY_AREA = { x0: -560, y0: -960, x1: 420, y1: 60 };   // where items and courses may go
 
   // speed (m/s) a boat makes good along a leg whose direction is `a` rad off the wind (0 = dead upwind)
   function legSpeed(cls, tws, a) {
@@ -250,11 +249,16 @@
       goals: [], topKn: 0, planeT: 0, turn: 0, lastHeading: 0, hudT: 0, ambT: 0, luffT: 0, gustOn: false,
       tips: {}, tipT: -99, dryT: 0,
     };
+    // placement area and tuning are read from the bay's named anchors when the activity starts (never at file load)
+    const BAY_AREA = KOS.World.anchor('bay', 'playArea');
+    const T_FB_Y0 = KOS.World.tune('bay', 'chainFallbackY0'), T_RING_MIN = KOS.World.tune('bay', 'ringMin'), T_RING_SPAN = KOS.World.tune('bay', 'ringSpan');
+    S.chainFallbacks = 0; S.ringsDropped = 0;   // fallback flags: chain items placed anywhere in the bay, bonus rings that found no spot
 
     // ---- world: wind. The gust area is kept small (600 m) and follows the boat (wind.recenter in update), so dark
     // gust patches keep rolling in across the water wherever the player sails.
     // free sail and the collecting games start just off the KØS jetties (club in view); the time trial uses the venue spawn
-    const spawn = Object.assign({}, P.kind === 'timetrial' || P.venue ? venue.spawn : { x: -46, y: -64, heading: U.rad(300) });
+    const freeSpawnAt = () => { const f = KOS.World.anchor('bay', 'freeSpawn'); return { x: f.x, y: f.y, heading: U.rad(f.heading) }; };
+    const spawn = Object.assign({}, P.kind === 'timetrial' || P.venue ? venue.spawn : freeSpawnAt());
     const wind = KOS.Wind.create({
       dir: U.rad(P.windDeg), speed: P.windKn, gust: P.gust, shift: P.shift, seed: P.seed,
       bounds: { x0: spawn.x - 300, y0: spawn.y - 300, x1: spawn.x + 300, y1: spawn.y + 300 },
@@ -368,8 +372,8 @@
           if (okSpot(x, y, margin) && farFromItems(x, y, sep)) { S.items.push(item(kindOf(i), x, y)); px = x; py = y; dir = a; placed = true; }
         }
         if (!placed) for (let k = 0; k < 600 && !placed; k++) { // fallback: anywhere in the bay
-          const x = U.lerp(BAY_AREA.x0, BAY_AREA.x1, rand()), y = U.lerp(-700, BAY_AREA.y1, rand());
-          if (okSpot(x, y, margin) && farFromItems(x, y, sep)) { S.items.push(item(kindOf(i), x, y)); placed = true; }
+          const x = U.lerp(BAY_AREA.x0, BAY_AREA.x1, rand()), y = U.lerp(T_FB_Y0, BAY_AREA.y1, rand());
+          if (okSpot(x, y, margin) && farFromItems(x, y, sep)) { S.items.push(item(kindOf(i), x, y)); placed = true; S.chainFallbacks++; }
         }
       }
       S.ref = routeTime(cls, P.windKn, U.rad(P.windDeg), nnRoute());
@@ -428,10 +432,12 @@
       S.goals.forEach(g => { g.done = false; g.v = 0; });
       // a few bonus rings for score
       for (let i = 0; i < 6; i++) {
+        let ringPlaced = false;
         for (let k = 0; k < 300; k++) {
-          const a = rand() * TAU, d = 70 + rand() * 220, x = spawn.x + Math.sin(a) * d, y = spawn.y - Math.cos(a) * d;
-          if (okSpot(x, y, 20) && farFromItems(x, y, 60)) { S.items.push(item('ring', x, y)); break; }
+          const a = rand() * TAU, d = T_RING_MIN + rand() * T_RING_SPAN, x = spawn.x + Math.sin(a) * d, y = spawn.y - Math.cos(a) * d;
+          if (okSpot(x, y, 20) && farFromItems(x, y, 60)) { S.items.push(item('ring', x, y)); ringPlaced = true; break; }
         }
+        if (!ringPlaced) S.ringsDropped++;
       }
     }
 

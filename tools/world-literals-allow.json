@@ -630,55 +630,6 @@
    "group": "c"
   },
   {
-   "file": "js/modes/sail.js",
-   "rule": "P4",
-   "snippet": "x0: -560",
-   "count": 1,
-   "group": "b"
-  },
-  {
-   "file": "js/modes/sail.js",
-   "rule": "P4",
-   "snippet": "y0: -960",
-   "count": 1,
-   "group": "b"
-  },
-  {
-   "file": "js/modes/sail.js",
-   "rule": "P4",
-   "snippet": "x1: 420",
-   "count": 1,
-   "group": "b"
-  },
-  {
-   "file": "js/modes/sail.js",
-   "rule": "P4",
-   "snippet": "y1: 60",
-   "count": 1,
-   "group": "b"
-  },
-  {
-   "file": "js/modes/sail.js",
-   "rule": "P1",
-   "snippet": "x: -46, y: -64",
-   "count": 1,
-   "group": "b"
-  },
-  {
-   "file": "js/modes/school.js",
-   "rule": "P5",
-   "snippet": "x: P.cx != null ? P.cx : -80",
-   "count": 1,
-   "group": "b"
-  },
-  {
-   "file": "js/modes/school.js",
-   "rule": "P5",
-   "snippet": "y: P.cy != null ? P.cy : -700 ",
-   "count": 1,
-   "group": "b"
-  },
-  {
    "file": "js/ui/app.js",
    "rule": "P2",
    "snippet": "[110, 26, 96]",

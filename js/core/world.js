@@ -463,8 +463,11 @@
       spawn: { x: -150, y: -230, heading: +(35 * D2R).toFixed(4) },
       labelMin: 11,
       // named anchors / tune (spec 4.3): the bay's race/soslag course area is an anchor, NOT venue.courseArea (that would change the legacy hash and other readers)
-      anchors: { courseArea: { x: -290, y: -640, r: 260 } },
-      tune: { minB: 65, maxB: 480 },
+      anchors: { courseArea: { x: -290, y: -640, r: 260 },
+        playArea: { x0: -560, y0: -960, x1: 420, y1: 60 },          // sail: where items and courses may go
+        freeSpawn: { x: -46, y: -64, heading: 300 },                  // sail free start off the KOS jetties (heading in degrees)
+        schoolCentre: { x: -80, y: -700 } },                          // sailing school area, open water north of the mole
+      tune: { minB: 65, maxB: 480, chainFallbackY0: -700, ringMin: 70, ringSpan: 220, lessonScale: 1 },
       info: { da: 'Lavt, beskyttet vand (1,6–3,5 m) mellem stranden og Svaneknoppen. Hold dig ude af badezonen!', en: 'Shallow, sheltered water (1.6–3.5 m) between the beach and Svaneknoppen. Keep out of the swim zone!' },
     },
     {
