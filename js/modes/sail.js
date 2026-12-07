@@ -884,12 +884,31 @@
 
     function render(alpha) { if (!KOS.View3D || !KOS.View3D.frame(alpha)) scene.render(alpha); }
 
-    // the read-only feed the 3D view draws from (view-3d spec 5.3): live references, no copies; free sailing has no course and no marks
-    // (called several times per frame: one cached object, its arrays built once; only t changes)
+    // the read-only feed the 3D view draws from (view-3d spec 5.3, modes spec 9.1): live references, no copies; free sailing has no course and no marks
+    // (called several times per frame: one cached object, its arrays built once; only t changes). Layers per kind (the arrays are the mode's own):
+    //   rings / cleanup  pickups on S.items, and S.pops as a second pickups layer that plays the collect pop (opts.popping: the element's own t is the pop)
+    //   timetrial        marks on S.marks (m1, m2, pin, committee boat), lines on S.lines (start / finish line, the easy-assist path)
+    const layers3d = P.kind === 'rings' || P.kind === 'cleanup'
+      ? [{ key: 'items', type: 'pickups', list: S.items }, { key: 'pops', type: 'pickups', list: S.pops, opts: { popping: true } }]
+      : P.kind === 'timetrial' ? [{ key: 'marks', type: 'marks', list: S.marks }, { key: 'lines', type: 'lines', list: S.lines }] : [];
+    // the next target for the ribbon tick and the edge arrow (the 3D twin of drawTargetArrow); one scratch object, nothing allocated per call
+    const next3d = { x: 0, y: 0, kind: 'mark', label: null, color: null };
+    function nextMark3d() {
+      if (S.phase === 'done') return null;
+      if (P.kind === 'timetrial') {
+        const c = S.course[S.leg]; if (!c) return null;
+        if (c.type === 'line') { next3d.x = (S.line.a.x + S.line.b.x) / 2; next3d.y = (S.line.a.y + S.line.b.y) / 2; next3d.kind = c.finish ? 'finish' : 'start'; next3d.label = null; next3d.color = '#ffffff'; }
+        else { next3d.x = c.m.x; next3d.y = c.m.y; next3d.kind = 'mark'; next3d.label = c.m.label; next3d.color = '#ff9a3d'; }
+        return next3d;
+      }
+      const tg = currentTarget(); if (!tg) return null;
+      next3d.x = tg.x; next3d.y = tg.y; next3d.kind = 'pickup'; next3d.label = null; next3d.color = tg.color;
+      return next3d;
+    }
     const feed3d = {
-      venue, wind, boats: [boat], me: boat, course: null, marks: [], layers: [], state: S, assist, clsId, family: 'sail', classes: [clsId],
+      venue, wind, boats: [boat], me: boat, course: null, marks: [], layers: layers3d, state: S, assist, clsId, family: 'sail', classes: [clsId],
       get t() { return env.t; },
-      hud: { nextMark() { return null; }, place() { return 0; }, raceT() { return S.time; }, noGo() { return false; }, laylines() { return null; } },
+      hud: { nextMark: nextMark3d, place() { return 0; }, raceT() { return S.time; }, noGo() { return assist === 'easy' && !isRib && (Math.abs(boat.twa) < cls.noGo + 0.12 || boat.inIrons); }, laylines() { return null; } }, // noGo: the condition of scene.showNoGo (update(), easy assist)
     };
     function view3dFeed() { return feed3d; }
 
