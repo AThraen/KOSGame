@@ -9,6 +9,7 @@
 //     world      KOS.World (or a stand-in with get/isSolid/depthAt/inZone/anchor/tune); routeTime(cls, tws, windDir, pts) is REQUIRED
 //                (race.js passes KOS.SailMode.routeTime): this module has no fallback, so a node caller cannot silently get another B.
 //     targetBeat optional: use this beat length (m) instead of fitting one to P.targetS
+//   KOS.RaceCourse.tracker(course, hooks) -> { track(b, px, py, ctx) -> events, reset(rc), mkRc(), setLeg(b, n), rank(boats, ctx) -> order }  (see tracker below)
 //   course: up, right, at(u, r), nBoats, lineLen, B, O, originFallback, DSU, L, pin, com, line, nrm, sOf, mid, marks, m1, m2, m3, gateM, fpin, fcom,
 //           seq, FL, sOfF, lpF, finDirFrom, finOk, ptOf, legLen, remAfter, legKind(i), roundR, collMarks, courseFor(f), park, okSpot, fits, startRow(i),
 //           nextMarkIds(b), info() (what debug.courseInfo() returns)
@@ -193,5 +194,95 @@
       seq, FL, sOfF, lpF, finDirFrom, finOk, ptOf, legLen, remAfter, legKind, roundR, collMarks, courseFor, park, okSpot, fits, startRow, nextMarkIds, info };
   }
 
-  KOS.RaceCourse = { build };
+  // Per-boat leg tracker (view-3d spec 6.2): the arithmetic of race.js track()/rank() with every side effect taken out. track() returns the
+  // events in the order the old inline code reached them; race.js runs its effects from them AFTER the call, so this code must never read
+  // state those effects change (S.fin, rc.place, rc.finT, LIVE, playerFinished): it reads only the boat, its rc and the course.
+  //   ctx = { phase, raceT, hasAutopilot(b), helmLeg(b) (the helm's own leg count, null without a helm), helmFinished(b) (the helm judged
+  //           the finish), isMe(b), meOnlyHullTest(b) (judge the whole hull for the OCS return), watch, live }
+  //   events: {type:'started', b, t} {type:'leg', b, leg} {type:'ocsBack', b} {type:'markRounded', b, m} {type:'wrongSide', b, m}
+  //           {type:'finishLine', b, ok, byLine} {type:'wrongFinish', b}
+  const EMPTY = [];
+  function tracker(course, hooks) {
+    const { seq, sOf, sOfF, finOk, FL, pin, com, roundR, ptOf, remAfter, mid, L } = course;
+    const turn = (hooks && hooks.TAU) || TAU;
+    const mkRc = () => ({ leg: 0, wind: 0, minD: 1e9, prevB: null, ocs: false, started: false, finT: null, place: 0, rem: 0, pen: null, wrongTip: false, startT: null });
+    const reset = rc => { rc.gp = null; rc.wind = 0; rc.minD = 1e9; rc.prevB = null; rc.wrongTip = false; };
+    const setLeg = (b, n) => { b.rc.leg = n; if (b.plan) b.plan.leg = n; reset(b.rc); };
+    function track(b, px, py, ctx) {
+      const rc = b.rc;
+      if (rc.finT != null) return EMPTY;
+      const s0 = sOf(px, py), s1 = sOf(b.x, b.y);
+      const crossed = U.segCross(px, py, b.x, b.y, pin.x, pin.y, com.x, com.y);
+      const it = seq[rc.leg];
+      if (ctx.phase === 'pre') return EMPTY;
+      const ev = [];
+      const hlLeg = ctx.helmLeg(b);
+      if (hlLeg != null && !rc.ocs && hlLeg > rc.leg && hlLeg < seq.length && (rc.leg >= 1 || s1 > 0)) { // trust the AI helm's own rounding
+        if (rc.leg === 0) { rc.started = true; rc.startT = ctx.raceT; }
+        setLeg(b, hlLeg); ev.push({ type: 'leg', b, leg: hlLeg }); return ev;
+      }
+      if (it.type === 'start') {
+        if (rc.ocs) {
+          // our own boat is back only when the whole hull is on the pre-start side (the gun judged its bow; RRS 22.1 / 30.1);
+          // the AI helms (and the autopilot) steer by the centre, so their tracker judges the centre as before
+          let back = s1 < -0.3;
+          if (ctx.meOnlyHullTest(b)) { const f = U.vec(b.heading, L / 2); back = Math.max(sOf(b.x + f.x, b.y + f.y), sOf(b.x - f.x, b.y - f.y)) < 0; }
+          if (back) { rc.ocs = false; ev.push({ type: 'ocsBack', b }); }
+          return ev;
+        }
+        if (crossed && s0 <= 0 && s1 > 0) {
+          rc.started = true; rc.startT = ctx.raceT; setLeg(b, 1);
+          ev.push({ type: 'started', b, t: ctx.raceT }, { type: 'leg', b, leg: 1 });
+        }
+        return ev;
+      }
+      if (it.type === 'finish') {
+        const f0 = sOfF(px, py), f1 = sOfF(b.x, b.y), crossedF = U.segCross(px, py, b.x, b.y, FL.a.x, FL.a.y, FL.b.x, FL.b.y);
+        const ok = finOk(it.dir, f0, f1);
+        let fin = crossedF && ok;
+        if (crossedF && !ok && ctx.isMe(b) && !ctx.hasAutopilot(b) && !ctx.watch) ev.push({ type: 'wrongFinish', b });
+        if (!fin && ctx.helmFinished(b)) fin = true; // the AI helm judged it
+        if (fin) ev.push({ type: 'finishLine', b, ok: crossedF && ok, byLine: crossedF && ok });
+        return ev;
+      }
+      // a mark: winding number of the bearing mark→boat (string rule). Port rounding = anticlockwise = negative.
+      const m = it.m, d = U.dist(b, m);
+      if (m.gate) { // a gate: either mark counts, each rounded its own way (s = to starboard, b = to port) from inside the gate
+        const gp = rc.gp || (rc.gp = m.gate.map(() => ({ prev: null, wind: 0, minD: 1e9 })));
+        let done = false;
+        m.gate.forEach((gk, k) => { const g = gp[k], bb2 = U.heading(b.x - gk.x, b.y - gk.y); if (g.prev != null) g.wind += U.wrapPi(bb2 - g.prev); g.prev = bb2; const dd = U.dist(b, gk); if (dd < g.minD) g.minD = dd; if (g.minD < roundR && g.wind * (gk.round === 'port' ? -1 : 1) > 2.2) done = true; });
+        if (done) { setLeg(b, rc.leg + 1); ev.push({ type: 'leg', b, leg: rc.leg }, { type: 'markRounded', b, m }); }
+        return ev;
+      }
+      const bb = U.heading(b.x - m.x, b.y - m.y);
+      if (rc.prevB != null) rc.wind += U.wrapPi(bb - rc.prevB);
+      rc.prevB = bb;
+      if (d < rc.minD) rc.minD = d;
+      if (rc.minD < roundR && rc.wind < -2.2) {
+        setLeg(b, rc.leg + 1);
+        ev.push({ type: 'leg', b, leg: rc.leg }, { type: 'markRounded', b, m });
+      } else if (ctx.isMe(b) && rc.minD < roundR && rc.wind > 2.2 && !rc.wrongTip) { rc.wrongTip = true; ev.push({ type: 'wrongSide', b, m }); }
+      return ev;
+    }
+    // ranks `boats` (SAME array identity every call: rc.rem is written on each boat, rc.place reordered in place; a live room's rc.place
+    // overrides finished boats) and returns the order, nearest to the finish first
+    function rank(boats, ctx) {
+      const live = !!(ctx && ctx.live);
+      for (const b of boats) {
+        const rc = b.rc;
+        if (rc.finT != null) { rc.rem = live ? -1e6 + rc.finT : -1e6 + rc.place; continue; }
+        const it = seq[rc.leg];
+        let d;
+        if (it.type === 'start') d = U.dist(b, mid) + (rc.ocs ? 50 : 0);
+        else d = U.dist(b, ptOf(it));
+        rc.rem = d + remAfter[rc.leg] + (rc.pen ? (rc.pen.need - Math.abs(rc.pen.acc)) / turn * 3 * L : 0);
+      }
+      const order = boats.slice().sort((a, b) => a.rc.rem - b.rc.rem);
+      order.forEach((b, i) => { if (live || b.rc.finT == null) b.rc.place = i + 1; });
+      return order;
+    }
+    return { track, reset, mkRc, setLeg, rank };
+  }
+
+  KOS.RaceCourse = { build, tracker };
 })(typeof window !== 'undefined' ? window : globalThis);

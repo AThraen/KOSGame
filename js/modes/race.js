@@ -380,7 +380,8 @@
       }
     }
     // per-boat race tracker
-    const mkRc = () => ({ leg: 0, wind: 0, minD: 1e9, prevB: null, ocs: false, started: false, finT: null, place: 0, rem: 0, pen: null, wrongTip: false, startT: null });
+    const tracker = KOS.RaceCourse.tracker(course, { TAU });
+    const mkRc = tracker.mkRc;
     boats.forEach(b => { b.rc = mkRc(); });
     if (WATCH) me.rc = mkRc();
     // AI course = our sequence (index for index), the start line first; plan.leg keeps each helm in step with our tracker
@@ -551,61 +552,32 @@
     }
 
     // ==================================================================== race progress per boat
-    function setLeg(b, n) { b.rc.leg = n; if (b.plan) b.plan.leg = n; resetLeg(b.rc); }
-    function resetLeg(rc) { rc.gp = null; rc.wind = 0; rc.minD = 1e9; rc.prevB = null; rc.wrongTip = false; }
+    const setLeg = tracker.setLeg, resetLeg = tracker.reset;
+    // what the tracker must not know (spec 6.2): getters, so the one object always sees the live S / autopilot
+    const trackCtx = {
+      get phase() { return S.phase; }, get raceT() { return S.raceT; }, watch: WATCH, live: !!LIVE,
+      hasAutopilot: b => b === me && !!autopilot,
+      helmLeg: b => { const hl = b.helm || (b === me ? autopilot : null); return hl ? hl.leg : null; },
+      helmFinished: b => !!((b.helm && b.helm.finished) || (b === me && autopilot && autopilot.finished)),
+      isMe: b => b === me,
+      meOnlyHullTest: b => b === me && !autopilot,
+    };
     function track(b, px, py) {
-      const rc = b.rc;
-      if (rc.finT != null) return;
-      const s0 = sOf(px, py), s1 = sOf(b.x, b.y);
-      const crossed = U.segCross(px, py, b.x, b.y, pin.x, pin.y, com.x, com.y);
-      const it = seq[rc.leg];
-      if (S.phase === 'pre') return;
-      const hl = b.helm || (b === me ? autopilot : null);
-      if (hl && !rc.ocs && hl.leg > rc.leg && hl.leg < seq.length && (rc.leg >= 1 || s1 > 0)) { if (rc.leg === 0) { rc.started = true; rc.startT = S.raceT; } setLeg(b, hl.leg); return; } // trust the AI helm's own rounding
-      if (it.type === 'start') {
-        if (rc.ocs) {
-          // our own boat is back only when the whole hull is on the pre-start side (the gun judged its bow; RRS 22.1 / 30.1);
-          // the AI helms (and the autopilot) steer by the centre, so their tracker judges the centre as before
-          let back = s1 < -0.3;
-          if (b === me && !autopilot) { const f = U.vec(b.heading, L / 2); back = Math.max(sOf(b.x + f.x, b.y + f.y), sOf(b.x - f.x, b.y - f.y)) < 0; }
-          if (back) {
-            rc.ocs = false;
-            if (b === me) { say(t('race.sig.ocsOk'), 4000); sfx('pop'); }
-          }
-          return;
-        }
-        if (crossed && s0 <= 0 && s1 > 0) {
-          rc.started = true; rc.startT = S.raceT; setLeg(b, 1);
-          if (b === me) { startBonus(S.raceT); sfx('hornShort', { vol: 0.4 }); }
-        }
-        return;
+      const events = tracker.track(b, px, py, trackCtx);
+      for (let i = 0; i < events.length; i++) handle(events[i]);
+    }
+    // the effects that used to sit inline in track(), in the order the tracker reached them
+    function handle(e) {
+      const b = e.b;
+      switch (e.type) {
+        case 'started': if (b === me) { startBonus(e.t); sfx('hornShort', { vol: 0.4 }); } break;
+        case 'ocsBack': if (b === me) { say(t('race.sig.ocsOk'), 4000); sfx('pop'); } break;
+        case 'wrongFinish': if (env.t - (S.wrongFinT || -99) > 6) { S.wrongFinT = env.t; tip('finishWrong', true); } break;
+        case 'finishLine': b.rc.byLine = e.byLine; finished(b); break;
+        case 'markRounded': if (b === me) markRounded(e.m); break;
+        case 'wrongSide': tip('wrongSide', true); sfx('whistle', { vol: 0.5 }); break;
+        default: break; // 'leg': the 3D view listens; nothing to do here
       }
-      if (it.type === 'finish') {
-        const f0 = sOfF(px, py), f1 = sOfF(b.x, b.y), crossedF = U.segCross(px, py, b.x, b.y, FL.a.x, FL.a.y, FL.b.x, FL.b.y);
-        const ok = finOk(it.dir, f0, f1);
-        let fin = crossedF && ok;
-        if (crossedF && !ok && b === me && !autopilot && !WATCH) { if (env.t - (S.wrongFinT || -99) > 6) { S.wrongFinT = env.t; tip('finishWrong', true); } }
-        if (!fin && ((b.helm && b.helm.finished) || (b === me && autopilot && autopilot.finished))) fin = true; // the AI helm judged it
-        if (fin) { rc.byLine = crossedF && ok; finished(b); }
-        return;
-      }
-      // a mark: winding number of the bearing mark→boat (string rule). Port rounding = anticlockwise = negative.
-      const m = it.m, d = U.dist(b, m);
-      if (m.gate) { // a gate: either mark counts, each rounded its own way (s = to starboard, b = to port) from inside the gate
-        const gp = rc.gp || (rc.gp = m.gate.map(() => ({ prev: null, wind: 0, minD: 1e9 })));
-        let done = false;
-        m.gate.forEach((gk, k) => { const g = gp[k], bb2 = U.heading(b.x - gk.x, b.y - gk.y); if (g.prev != null) g.wind += U.wrapPi(bb2 - g.prev); g.prev = bb2; const dd = U.dist(b, gk); if (dd < g.minD) g.minD = dd; if (g.minD < roundR && g.wind * (gk.round === 'port' ? -1 : 1) > 2.2) done = true; });
-        if (done) { setLeg(b, rc.leg + 1); if (b === me) markRounded(m); }
-        return;
-      }
-      const bb = U.heading(b.x - m.x, b.y - m.y);
-      if (rc.prevB != null) rc.wind += U.wrapPi(bb - rc.prevB);
-      rc.prevB = bb;
-      if (d < rc.minD) rc.minD = d;
-      if (rc.minD < roundR && rc.wind < -2.2) {
-        setLeg(b, rc.leg + 1);
-        if (b === me) markRounded(m);
-      } else if (b === me && rc.minD < roundR && rc.wind > 2.2 && !rc.wrongTip) { rc.wrongTip = true; tip('wrongSide', true); sfx('whistle', { vol: 0.5 }); }
     }
     function markRounded(m) {
       sfx('bell'); sfx('coin', { pitch: 1.15 });
@@ -827,20 +799,7 @@
     }
 
     // ==================================================================== ranking
-    function rank() {
-      for (const b of boats) {
-        const rc = b.rc;
-        if (rc.finT != null) { rc.rem = LIVE ? -1e6 + rc.finT : -1e6 + rc.place; continue; }
-        const it = seq[rc.leg];
-        let d;
-        if (it.type === 'start') d = U.dist(b, mid) + (rc.ocs ? 50 : 0);
-        else d = U.dist(b, ptOf(it));
-        rc.rem = d + remAfter[rc.leg] + (rc.pen ? (rc.pen.need - Math.abs(rc.pen.acc)) / TAU * 3 * L : 0);
-      }
-      const order = boats.slice().sort((a, b) => a.rc.rem - b.rc.rem);
-      order.forEach((b, i) => { if (LIVE || b.rc.finT == null) b.rc.place = i + 1; });
-      return order;
-    }
+    const rank = () => tracker.rank(boats, trackCtx);
     let order = boats.slice();
 
     // ==================================================================== instance
