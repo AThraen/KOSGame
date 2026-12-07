@@ -240,7 +240,11 @@ mode still works without `KOS.View3D` (and in a live race, where 3D is off):
 4. **Lifecycle.** `KOS.View3D.attach(inst, host)` at the end of `create()` (only when `v3d`), `KOS.View3D.detach()` as the first line of `destroy()`, `KOS.View3D.resize()` in `onResize()`.
    Float texts: also call `KOS.View3D.text(str, color, x, y)` while `KOS.View3D.active`.
 5. **Nothing else.** The 3D view never writes to the mode's state; input, HUD DOM, coach and results stay the mode's own. A different boat class needs a model: a lazy file `view3d/boats/<id>.js` (exports `dims`, `build`, built on `boats/kit.js`; see `tera.js`),
-   `declare('<id>', '<id>.js')` in `registry.js`, a row in `boats/classes.json`, and the id in the static `MODELS` list of `js/ui/view3d.js` (M2a: tera, ilca; M2b: zest, feva; M3: 29er in `skiff29.js`, hboat, j70, so all eight sailing classes; the RIB has a `classes.json` row but no model until M4). `generic.js` stands in while a class loads. Test with `tools/test-view3d.js` (http only; 3D does not run from `file://`).
+   `declare('<id>', '<id>.js')` in `registry.js`, a row in `boats/classes.json`, and the id in the static `MODELS` list of `js/ui/view3d.js` (M2a: tera, ilca; M2b: zest, feva; M3: 29er in `skiff29.js`, hboat, j70, so all eight sailing classes; M4: the RIB in `rib.js`, shown in sail free-sail only until the dock and rib modes open it, and a RIB starts in the chase camera). `generic.js` stands in while a class loads. Test with `tools/test-view3d.js` (http only; 3D does not run from `file://`).
+
+**Layers (M4).** Items that are not boats go in `feed.layers`, each `{key, type, list, opts?}` where `list` is the mode's own live array (never copied; the view keeps one drawn object per element, by identity, and drops it when the element leaves the list).
+M4 draws three types (more arrive with M5-M10): `vessels` `{x, y, heading, speed, L, B, kind: 'motor'|'fish'|'ferry'|'ship', color?}` (models scaled to `L` x `B`, bow wave and stern wake by `speed`, running lights from `feed.night()`),
+`people` `{x, y, kind: 'swimmer'|'coach'|'mob'|'sup'|'flamingo'|'dockhand', heading, cap?, ph, state?, z?}` and `fixed` `{x, y, z?, kind: 'pole'|'bollard'|'cleat'|'mooringBuoy'|'fender', heading?}`. Keep `key` stable and cache the `layers` array like `boats`.
 
 ## 9. Rules of thumb
 

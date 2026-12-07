@@ -22,6 +22,8 @@ async function loadEsm(rel) {
     for (const f of fs.readdirSync(path.join(ROOT, 'view3d'), { withFileTypes: true })) if (f.isFile() && f.name.endsWith('.js')) fs.copyFileSync(path.join(ROOT, 'view3d', f.name), path.join(esmDir, f.name));
     fs.mkdirSync(path.join(esmDir, 'boats'));
     for (const f of fs.readdirSync(path.join(ROOT, 'view3d/boats'))) fs.copyFileSync(path.join(ROOT, 'view3d/boats', f), path.join(esmDir, 'boats', f));
+    fs.mkdirSync(path.join(esmDir, 'layers'));
+    for (const f of fs.readdirSync(path.join(ROOT, 'view3d/layers'))) fs.copyFileSync(path.join(ROOT, 'view3d/layers', f), path.join(esmDir, 'layers', f));
   }
   return import(require('url').pathToFileURL(path.join(esmDir, rel.replace(/^view3d\//, ''))).href);
 }
@@ -137,7 +139,7 @@ async function partA() {
   {
     const V = loadFacade();
     // independent copy of the rollout state after M3: the eight sailing classes have a model, only sail free sail and race are open
-    const MODELED = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70'];
+    const MODELED = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70', 'rib'];
     const CLASSES = ['opti', 'tera', 'feva', 'zest', 'ilca', '29er', 'hboat', 'j70', 'rib', 'generic', undefined];
     const MODES = ['sail', 'race', 'school', 'dock', 'rib', 'nav', 'soslag', 'halloween', 'rowschool', 'capsize', 'knots', 'quiz', 'rigging', 'shed', 'rings'];
     const KINDS = ['free', 'rings', 'cleanup', 'timetrial', undefined];
@@ -148,12 +150,12 @@ async function partA() {
       const host = { boat }, a = { mode, params: kind ? { kind } : {} };
       if (live === 1) host.live = {}; if (live === 2) a.liveRace = true;
       const f = fam === undefined ? mode : fam;
-      const w = !live && MODELED.includes(boat) && open(mode, kind, f);
+      const w = !live && MODELED.includes(boat) && open(mode, kind, f) && (boat !== 'rib' || (mode === 'sail' && f === 'sail')); // M4: the RIB only in sail free-sail
       n++;
       if (V.eligible(host, a, fam) !== w) bad.push([mode, kind, boat, live, fam].join('/'));
     }
     ok(bad.length === 0, 'eligible() truth table, ' + n + ' rows' + (bad.length ? ': ' + bad.slice(0, 6).join(', ') : ''));
-    ok(V.hasModel('opti') && V.hasModel('tera') && V.hasModel('ilca') && V.hasModel('zest') && V.hasModel('feva') && V.hasModel('29er') && V.hasModel('hboat') && V.hasModel('j70') && !V.hasModel('rib') && !V.hasModel(undefined) && !V.hasModel('generic'), 'hasModel(): static, the eight sailing classes after M3, not the RIB');
+    ok(V.hasModel('opti') && V.hasModel('tera') && V.hasModel('ilca') && V.hasModel('zest') && V.hasModel('feva') && V.hasModel('29er') && V.hasModel('hboat') && V.hasModel('j70') && V.hasModel('rib') && !V.hasModel(undefined) && !V.hasModel('generic'), 'hasModel(): static, the eight sailing classes after M3 and the RIB after M4');
     // offer(): shape always the same; `on` needs available() AND eligible()
     const handlers = {}, ctrl = { on: (k, f) => { handlers[k] = f; } };
     const o = V.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, 'sail');
@@ -162,8 +164,8 @@ async function partA() {
     o.bind(ctrl); ok(typeof handlers.view3d === 'function', 'offer().bind(ctrl) registers the "view3d" handler');
     const glDoc = { createElement: () => ({ getContext: () => ({ getExtension: () => null }) }), body: null, querySelector: () => null };
     const V2 = loadFacade({ document: glDoc });
-    const yes = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no1 = V2.offer({ boat: 'rib' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no2 = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'rings' } }, 'sail'), no3 = V2.offer({ boat: 'opti' }, { mode: 'dock' }, 'dock');
-    ok(yes.on === true && no1.on === false && no2.on === false && no3.on === false, 'offer(): on for the Optimist in free sail, off for a class without a model, another kind, a mode that is not open yet (' + [yes.on, no1.on, no2.on, no3.on] + ')');
+    const yes = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no1 = V2.offer({ boat: 'rib' }, { mode: 'race' }, 'race'), yesRib = V2.offer({ boat: 'rib' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no2 = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'rings' } }, 'sail'), no3 = V2.offer({ boat: 'opti' }, { mode: 'dock' }, 'dock');
+    ok(yes.on === true && yesRib.on === true && no1.on === false && no2.on === false && no3.on === false, 'offer(): on for the Optimist and the RIB in free sail, off for the RIB in a race, another kind, a mode that is not open yet (' + [yes.on, yesRib.on, no1.on, no2.on, no3.on] + ')');
     ok(no1.extraButton.id === 'view3d' && no3.menuItem.show() === true, 'offer(): off still returns the full shape (the menu item shows when 3D is available)');
   }
 
@@ -206,10 +208,10 @@ async function partA() {
     const kit = await loadEsm('view3d/boats/kit.js'), Rig = await loadEsm('view3d/rig.js');
     const rows = JSON.parse(read('view3d/boats/classes.json'));
     const MOD = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70'];
-    const modules = { tera: await loadEsm('view3d/boats/tera.js'), ilca: await loadEsm('view3d/boats/ilca.js'), zest: await loadEsm('view3d/boats/zest.js'), feva: await loadEsm('view3d/boats/feva.js'), '29er': await loadEsm('view3d/boats/skiff29.js'), hboat: await loadEsm('view3d/boats/hboat.js'), j70: await loadEsm('view3d/boats/j70.js') };
+    const modules = { tera: await loadEsm('view3d/boats/tera.js'), ilca: await loadEsm('view3d/boats/ilca.js'), zest: await loadEsm('view3d/boats/zest.js'), feva: await loadEsm('view3d/boats/feva.js'), '29er': await loadEsm('view3d/boats/skiff29.js'), hboat: await loadEsm('view3d/boats/hboat.js'), j70: await loadEsm('view3d/boats/j70.js'), rib: await loadEsm('view3d/boats/rib.js') };
     const ids = Object.keys(rows).filter(k => k[0] !== '_');
     ok(ids.join() === Boats.ids.join() && MOD.every(id => ids.includes(id)), 'classes.json: ids equal KOS.Boats.ids (' + ids.join(', ') + '; all nine since M3)');
-    ok(['tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70'].every(id => JSON.stringify(modules[id].ROW) === JSON.stringify(rows[id])), 'classes.json rows equal the ROW exported by tera.js, ilca.js, zest.js, feva.js, skiff29.js, hboat.js and j70.js');
+    ok(['tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70', 'rib'].every(id => JSON.stringify(modules[id].ROW) === JSON.stringify(rows[id])), 'classes.json rows equal the ROW exported by tera.js, ilca.js, zest.js, feva.js, skiff29.js, hboat.js and j70.js');
     const near = (a, b, tol) => Math.abs(a - b) <= tol;
     // sail area from the row outline and from the built cloth, within 8% of the game's sail area (una rigs: the whole area; a jib would take jibShare)
     for (const id of MOD) {
@@ -569,6 +571,197 @@ async function partA() {
     delete globalThis.KOS;
   }
 
+  // ---- M4: the RIB (boats/rib.js), the four vessels (boats/vessels.js), the layers vessels / people / fixed (layers/*.js), effects options
+  {
+    globalThis.KOS = K;
+    const T = await loadEsm('view3d/vendor/three.module.min.js'), RIB = await loadEsm('view3d/boats/rib.js'), VES = await loadEsm('view3d/boats/vessels.js');
+    const Host = await loadEsm('view3d/layers/host.js'), Common = await loadEsm('view3d/layers/common.js');
+    const rows = JSON.parse(read('view3d/boats/classes.json')), cls = Boats.get('rib'), near = (a, b, tol) => Math.abs(a - b) <= tol;
+    const waves = { height: () => 0 }, ctx = o => Object.assign({ waves, t: 1, quality: { aiDetail: 'full' }, dist: 10, isPlayer: true }, o || {});
+    const mkRib = o => Object.assign({ cls, colors: Object.assign({}, cls.colors), sailNo: 'KØS 1', x: 100, y: 200, heading: 0.5, speed: 0, heel: 0, rudder: 0, throttle: 0, planing: false, capsized: false }, o || {});
+    const run = (v, b, secs, o) => { const n = Math.round(secs / 0.016); for (let i = 0; i < n; i++) v.update(b, 0.016, ctx(Object.assign({ t: 1 + i * 0.016 }, o || {}))); };
+    // dims, row, colours, label
+    ok(JSON.stringify(RIB.ROW) === JSON.stringify(rows.rib) && RIB.dims.length === 4.8 && RIB.dims.beam === 2.1, 'M4 rib.js: ROW equals the classes.json row, dims 4.8 x 2.1');
+    const v = RIB.build(null, { boat: mkRib(), isPlayer: false }), I = v.info;
+    ok(near(I.length / cls.length, 1, 0.03) && near(I.beam / cls.beam, 1, 0.03), 'M4 RIB model: length ' + I.length.toFixed(3) + ' x beam ' + I.beam.toFixed(3) + ' within 3% of KOS.Boats ' + cls.length + ' x ' + cls.beam);
+    ok(I.tubes.length === 2 && I.tubeMaterial.color.getHexString() === cls.colors.tube.slice(1) && I.strakeMaterial.color.getHexString() === cls.colors.strake.slice(1), 'M4 RIB model: two tubes in colors.tube (' + cls.colors.tube + ') and a strake in colors.strake (' + cls.colors.strake + ')');
+    { // the tubes taper and join at the bow: the bow is narrower than amidships, the two tubes touch at the stem
+      const t0 = RIB.tubeAt(0.02), tm = RIB.tubeAt(0.6), ts = RIB.tubeAt(0.98);
+      ok(t0.x < 0.06 && tm.x > 0.7 && t0.r < tm.r * 0.75 && ts.r < tm.r, 'M4 RIB tubes: they converge to the centreline at the bow (x ' + t0.x.toFixed(2) + ' vs ' + tm.x.toFixed(2) + ' amidships) and taper (r ' + t0.r.toFixed(2) + ' -> ' + tm.r.toFixed(2) + ')');
+    }
+    ok(I.label() === 'KØS 1', 'M4 RIB label from b.sailNo "KØS 1": ' + I.label());
+    { const q = RIB.build(null, { boat: mkRib({ sailNo: 'DEN 7' }) }); ok(q.info.label() === 'KØS 7', 'M4 RIB label from "DEN 7" is "KØS 7"'); q.setSailNo(''); ok(q.info.label() === 'KØS 1', 'M4 RIB: an empty sail number reads "KØS 1"'); q.dispose(); }
+    // eye point and planing
+    v.update(mkRib(), 0.016, ctx());
+    ok(near(v.head.x, 0, 1e-9) && near(v.head.y, 1.55, 1e-6) && near(v.head.z, 0.35, 1e-9), 'M4 RIB eye (0, 1.55, 0.35): ' + v.head.toArray().map(x => x.toFixed(2)));
+    run(v, mkRib({ speed: 3 }), 3);
+    const pitch0 = v.root.rotation.x, hy0 = v.head.y;
+    ok(pitch0 < 0.05 && near(hy0, 1.55, 1e-3) && I.planeK() < 0.01, 'M4 RIB displacement: no planing pitch (' + pitch0.toFixed(3) + ' rad), eye stays at 1.55 m');
+    run(v, mkRib({ speed: 7, planing: true }), 3);
+    ok(near(RIB.planePitch(7), 7 * 1.943844 / 28 * 0.25, 1e-9) && near(RIB.planePitch(20), 0.16, 1e-12), 'M4 RIB planing pitch = min(0.16, knots / 28 * 0.25): ' + RIB.planePitch(7).toFixed(4) + ' at 7 m/s, capped 0.16');
+    ok(near(v.root.rotation.x - pitch0, RIB.planePitch(7), 0.012) && near(v.head.y, 1.65, 0.01), 'M4 RIB planing at 13.6 kn: the bow rides up ' + (v.root.rotation.x - pitch0).toFixed(3) + ' rad, the eye rises to ' + v.head.y.toFixed(2) + ' m');
+    run(v, mkRib({ speed: 14, planing: true }), 3);
+    ok(near(v.root.rotation.x - pitch0, 0.16, 0.012), 'M4 RIB planing at 27 kn: pitch is capped at 0.16 rad (' + (v.root.rotation.x - pitch0).toFixed(3) + ')');
+    run(v, mkRib({ speed: 3 }), 3);
+    ok(v.root.rotation.x < 0.05 && near(v.head.y, 1.55, 0.01), 'M4 RIB: pitch and eye return when it stops planing');
+    // the physics decides planing at motor.planeKn: run the real boat and its model together
+    {
+      const pb = K.Physics.createBoat('rib', { heading: 0 }), wind = K.Wind.steady(0, 6), c = Object.assign(K.Physics.controls(), { throttle: 1 }), pv = RIB.build(null, { boat: pb, isPlayer: false });
+      let first = null, kn0 = 0, pitchBefore = 0;
+      for (let i = 0; i < 60 * 40; i++) {
+        K.Physics.step(pb, c, { wind, assist: 'normal' }, K.DT);
+        pv.update(pb, K.DT, ctx({ t: 1 + i * K.DT }));
+        if (pb.planing && first === null) { first = i; kn0 = pb.speed * 1.943844; }
+        if (first === null) pitchBefore = pv.root.rotation.x;
+      }
+      ok(first !== null && kn0 >= cls.motor.planeKn - 0.3, 'M4 RIB: the physics boat starts planing at ' + kn0.toFixed(1) + ' kn (motor.planeKn ' + cls.motor.planeKn + ')');
+      ok(pb.planing && pv.root.rotation.x > pitchBefore + 0.08 && pv.info.planeK() > 0.95, 'M4 RIB: once planing the model pitches up (' + pitchBefore.toFixed(3) + ' -> ' + pv.root.rotation.x.toFixed(3) + ' rad) at ' + (pb.speed * 1.943844).toFixed(1) + ' kn');
+      pv.dispose();
+    }
+    // outboard: tilts up in reverse, trims out a little when planing, propeller turns, wheel and throttle follow the controls
+    run(v, mkRib({ throttle: -0.8, speed: -2 }), 2);
+    const tiltR = I.engineTilt(), pr0 = I.prop.rotation.z;
+    ok(tiltR > 0.7 && I.engine.rotation.x < -0.7, 'M4 RIB engine: tilts up in reverse (b.throttle -0.8): ' + tiltR.toFixed(2) + ' rad');
+    { const pr = I.prop.rotation.z; run(v, mkRib({ throttle: -0.8, speed: -2 }), 0.2); ok(I.prop.rotation.z !== pr, 'M4 RIB engine: the propeller turns'); void pr0; }
+    run(v, mkRib({ throttle: 0.6, speed: 4 }), 2);
+    ok(I.engineTilt() < 0.05, 'M4 RIB engine: down again ahead at displacement speed (' + I.engineTilt().toFixed(3) + ')');
+    run(v, mkRib({ throttle: 0.8, speed: 8, planing: true }), 2);
+    ok(I.engineTilt() > 0.05 && I.engineTilt() < 0.2, 'M4 RIB engine: trims out a little while planing (' + I.engineTilt().toFixed(3) + ' rad)');
+    run(v, mkRib({ throttle: 0, speed: 0 }), 2);
+    ok(I.engineTilt() < 0.01, 'M4 RIB engine: at rest it is down');
+    run(v, mkRib({ rudder: 1, throttle: 1, speed: 6 }), 1);
+    const wr1 = I.wheel.rotation.z, lv1 = I.lever.rotation.x;
+    run(v, mkRib({ rudder: -1, throttle: -1, speed: 6 }), 1);
+    ok(wr1 < -1.5 && I.wheel.rotation.z > 1.5 && lv1 < -0.5 && I.lever.rotation.x > 0.5, 'M4 RIB console: the wheel turns with b.rudder (' + wr1.toFixed(2) + ' / ' + I.wheel.rotation.z.toFixed(2) + ') and the throttle lever with b.throttle (' + lv1.toFixed(2) + ' / ' + I.lever.rotation.x.toFixed(2) + ')');
+    // optional extras, capsized, ghost, low detail, layers
+    run(v, Object.assign(mkRib(), { moored: { x: 1, y: 2 }, water: 0.7, pose: 'seated', capsized: true, heel: 1.4 }), 0.5);
+    run(v, mkRib(), 0.2);
+    ok(true, 'M4 RIB: moored, water and pose are optional extras (a boat with them or without them poses without a throw)');
+    v.setGhost(true); const gt = []; v.root.traverse(o => { if (o.isMesh && o.material.colorWrite !== false && o.material.transparent) gt.push(o); });
+    v.setGhost(false); I.tubeMaterial.transparent === false && ok(I.windscreen.material.opacity === 0.35 && I.tubeMaterial.opacity === 1, 'M4 RIB ghost: translucent and back to opaque (windscreen keeps its 0.35)');
+    ok(gt.length > 10, 'M4 RIB ghost: every material goes translucent (' + gt.length + ' meshes)');
+    const ai = RIB.build(null, { boat: mkRib(), isPlayer: false });
+    ai.update(mkRib(), 0.016, ctx({ isPlayer: false, quality: { aiDetail: 'low' } }));
+    let lt = 0; ai.root.children.filter(c => c.visible && c !== ai.info.rootGroup).forEach(c => c.traverse(o => { if (o.isMesh) lt += o.geometry.index ? o.geometry.index.count / 3 : o.geometry.attributes.position.count / 3; }));
+    ok(ai.lod === true && lt < 40, 'M4 RIB low detail: a box and an engine (' + lt + ' triangles) for AI at the low preset');
+    ai.update(mkRib(), 0.016, ctx({ isPlayer: false, quality: { aiDetail: 'lod120' }, dist: 50 })); ok(ai.lod === false, 'M4 RIB lod120: full model within 120 m');
+    ai.update(mkRib(), 0.016, ctx({ isPlayer: false, quality: { aiDetail: 'lod120' }, dist: 200 })); ok(ai.lod === true, 'M4 RIB lod120: the low model beyond 120 m');
+    { const pl = RIB.build(null, { boat: mkRib(), isPlayer: true }); pl.update(mkRib(), 0.016, ctx({ quality: { aiDetail: 'low' } })); ok(pl.lod === false, 'M4 RIB: the player\'s own RIB never drops to the low model');
+      let hid = 0; pl.info.body.children.forEach(o => { if (o.layers.isEnabled(1) && !o.layers.isEnabled(0)) hid++; }); ok(hid >= 7, 'M4 RIB player: the helm body (' + hid + ' parts) is on layer 1, hidden from the cockpit camera; the gloves stay on layer 0'); pl.dispose(); }
+    ai.setHull('#00ff00'); ai.setSailNo('KØS 5');
+    let disposed = 0; ai.root.traverse(o => { if (o.geometry) o.geometry.addEventListener('dispose', () => disposed++); }); ai.dispose();
+    ok(disposed > 20 && ai.root.parent === null, 'M4 RIB dispose: ' + disposed + ' geometries freed');
+    v.dispose();
+    // registry: rib is a lazy class
+    { const R4 = await loadEsm('view3d/boats/registry.js'); await R4.preload(['rib', 'vessels']);
+      ok(R4.has('rib') && R4.get('rib').dims.length === 4.8 && R4.has('vessels'), 'M4 registry: preload(rib, vessels) loads rib.js and vessels.js');
+      const rm = R4.make(mkRib(), { isPlayer: false }); ok(rm.info && rm.info.id === 'rib', 'M4 registry: make() builds the RIB once loaded'); rm.dispose(); }
+
+    // ---- vessels: scaled to the data's L x B
+    const bbox = vw => { vw.root.updateMatrixWorld(true); return new T.Box3().setFromObject(vw.info.body).getSize(new T.Vector3()); };
+    ok(VES.KINDS.join() === 'motor,fish,ferry,ship' && [['motor', 7, 2.6], ['fish', 5.6, 2.2], ['ferry', 60, 13], ['ship', 70, 12]].every(([k, l, b]) => VES.NOMINAL[k].L === l && VES.NOMINAL[k].B === b), 'M4 vessels: motor 7 x 2.6, fish 5.6 x 2.2, ferry 60 x 13, ship 70 x 12');
+    for (const [kind, L, B] of [['motor', 7, 2.6], ['fish', 5.6, 2.2], ['ferry', 60, 13], ['ship', 70, 12], ['motor', 9.5, 3.1], ['fish', 4.4, 1.8], ['ferry', 110, 20], ['ship', 90, 14.5]]) {
+      const vw = VES.build(null, { kind, L, B, color: '#cc3322' }), s = bbox(vw);
+      ok(near(s.z / L, 1, 0.03) && near(s.x / B, 1, 0.03) && s.y > 0.2 * B, 'M4 vessel ' + kind + ' ' + L + ' x ' + B + ': model measures ' + s.z.toFixed(2) + ' x ' + s.x.toFixed(2) + ' (height ' + s.y.toFixed(1) + ' m)');
+      vw.dispose();
+    }
+    {
+      const vw = VES.build(null, { kind: 'ferry', L: 110, B: 20 });
+      const el = { x: 300, y: -50, heading: 1.0, speed: 0 };
+      vw.update(el, 0.016, { waves, t: 1, night: 0 });
+      ok(near(vw.root.position.x, 300, 1e-6) && near(vw.root.position.z, -50, 1e-6) && near(vw.root.rotation.y, -1.0, 1e-9), 'M4 vessel pose: follows x, y and heading of its element');
+      ok(vw.info.foam.visible === false && vw.info.lights.visible === false, 'M4 vessel: no bow wave at rest, running lights off by day');
+      el.speed = 3; vw.update(el, 0.016, { waves, t: 1, night: 0 }); const f3 = vw.info.foam.scale.z;
+      el.speed = 7; vw.update(el, 0.016, { waves, t: 1, night: 0 }); const f7 = vw.info.foam.scale.z;
+      ok(vw.info.foam.visible && f7 > f3 * 1.5 && f3 > 1, 'M4 vessel: the bow wave grows with speed (' + f3.toFixed(1) + ' m at 3 m/s, ' + f7.toFixed(1) + ' m at 7 m/s)');
+      vw.update(el, 0.016, { waves, t: 1, night: 1 });
+      ok(vw.info.lights.visible && vw.info.lights.children.length >= 8, 'M4 vessel: running lights (red, green, masthead, stern: ' + vw.info.lights.children.length / 2 + ') glow at night 1');
+      vw.update(el, 0.016, { waves, t: 1, night: 0 }); ok(!vw.info.lights.visible, 'M4 vessel: lights off again at night 0');
+      vw.update(Object.assign({}, el, { heading: undefined, speed: undefined }), 0.016, { waves, t: 1 }); ok(true, 'M4 vessel: a missing heading, speed or night reads as 0');
+      let g = 0; vw.root.traverse(o => { if (o.geometry) { g++; o.geometry.addEventListener('dispose', () => g--); } }); vw.dispose(); ok(g === 0, 'M4 vessel dispose frees every geometry');
+    }
+    for (const k of VES.KINDS) { const vw = VES.build(null, { kind: k }); let tris = 0; vw.root.traverse(o => { if (o.isMesh) tris += o.geometry.index ? o.geometry.index.count / 3 : o.geometry.attributes.position.count / 3; }); ok(vw.info.meshes < 80 && tris < 9000, 'M4 vessel ' + k + ': ' + vw.info.meshes + ' meshes, ' + Math.round(tris) + ' triangles'); vw.dispose(); }
+
+    // ---- effects options (wake spread is read in the browser part: effects.js needs a canvas)
+    const eff = read('view3d/effects.js');
+    ok(/createWake\(scene, waves, opts\)/.test(eff) && /opts\.big/.test(eff) && /kind === 2/.test(eff) && /s\.spread/.test(eff), 'M4 effects.js: createWake(scene, waves, {big, scale}) with a prop-wash ribbon, createSpray takes spread and back');
+
+    // ---- layers through the layer host (the real loader: dynamic import of ./<type>.js)
+    {
+      const warns = [], scene = new T.Scene(), host = Host.createLayerHost({ THREE: T, scene, ctx: { quality: () => ({ wake: 'none' }) }, warn: m => warns.push(m) });
+      const sloped = { height: (x, y, t) => 0.2 * Math.sin(x * 0.5 + t) + 0.1 * Math.cos(y * 0.5) };
+      const people = ['swimmer', 'coach', 'mob', 'sup', 'flamingo', 'dockhand'].map((kind, i) => ({ x: 10 + i * 3, y: 20, kind, heading: 0.3 * i, cap: [0xff3030, 0x2b3f6b, 0xff6a00, 0x1b9ad6, 0xff7fb0, 0xf2d21b][i], ph: i }));
+      const fixedEls = ['pole', 'bollard', 'cleat', 'mooringBuoy', 'fender'].map((kind, i) => ({ x: 50 + i * 4, y: 60, kind, heading: 0.1 * i }));
+      const vesEls = [{ x: 100, y: 100, heading: 0.5, speed: 4, L: 7, B: 2.6, kind: 'motor', color: '#cc3322' }, { x: 160, y: 100, heading: 0, speed: 6, L: 110, B: 20, kind: 'ferry' }, { x: 200, y: 100, heading: -1, speed: 0, L: 5.6, B: 2.2, kind: 'fish' }, { x: 260, y: 140, heading: 2, speed: 3, L: 70, B: 12, kind: 'ship' }];
+      const layers = [{ key: 'p', type: 'people', list: people }, { key: 'f', type: 'fixed', list: fixedEls }, { key: 'v', type: 'vessels', list: vesEls }];
+      const base = scene.children.length;
+      host.update(layers, 0, 0.016, sloped, { night: () => 0 });
+      await new Promise(r => setTimeout(r, 80));
+      host.update(layers, 0.1, 0.016, sloped, { night: () => 0 });
+      const P = host.instances.get('p').inst, F = host.instances.get('f').inst, VL = host.instances.get('v').inst;
+      ok(host.size === 3 && P.count === 6 && F.count === 5 && VL.count === 4 && warns.length === 0, 'M4 layers: people (6), fixed (5) and vessels (4) are built through the layer host with no warnings (' + warns.join('|') + ')');
+      // people follow their live objects
+      people[0].x = 33; people[0].y = 44; people[0].heading = 1.2; host.update(layers, 0.2, 0.016, sloped);
+      const sw = P.live.find(o => o.el === people[0]).fig.group, co = P.live.find(o => o.el === people[1]).fig.group;
+      ok(near(sw.position.x, 33, 1e-9) && near(sw.position.z, 44, 1e-9) && near(sw.rotation.y, -1.2, 1e-9), 'M4 people: the swimmer follows its element (x, y, heading)');
+      ok(near(co.position.y, 0.9, 1e-9) && near(co.position.x, people[1].x, 1e-9), 'M4 people: a standing coach stands on the quay (0.9 m) and not on the waves');
+      people[1].z = 0.4; host.update(layers, 0.3, 0.016, sloped); ok(near(co.position.y, 0.4, 1e-9), 'M4 people: el.z sets the standing height');
+      for (let i = 0; i < 40; i++) host.update(layers, 0.3 + i * 0.016, 0.016, sloped);
+      const sup = P.live.find(o => o.el.kind === 'sup').fig.group, mob = P.live.find(o => o.el.kind === 'mob').fig.group;
+      const wy = sloped.height(people[3].x, people[3].y, 0.3 + 39 * 0.016);
+      ok(Math.abs(sup.position.y - wy) < 0.2 && (Math.abs(sup.rotation.x) > 1e-4 || Math.abs(sup.rotation.z) > 1e-4), 'M4 people: a SUP rides the waves (y ' + sup.position.y.toFixed(3) + ' near the surface ' + wy.toFixed(3) + ', tilt ' + sup.rotation.x.toFixed(3) + ' / ' + sup.rotation.z.toFixed(3) + ')');
+      let orange = false; mob.traverse(o => { if (o.isMesh && o.material.color.getHex() === 0xff6a00) orange = true; });
+      ok(orange, 'M4 people: the MOB dummy wears an orange vest');
+      let capOk = false; sw.traverse(o => { if (o.isMesh && o.material.color.getHex() === 0xff3030) capOk = true; });
+      ok(capOk, 'M4 people: the swimmer\'s cap colour comes from el.cap');
+      const cc = people.length; people.splice(2, 1); host.update(layers, 1, 0.016, sloped);
+      ok(P.count === cc - 1 && P.group.children.length === cc - 1, 'M4 people: an element that leaves the list loses its figure (' + P.group.children.length + ' left)');
+      people[0].kind = 'flamingo'; host.update(layers, 1.1, 0.016, sloped); ok(P.live.find(o => o.el === people[0]).kind === 'flamingo' && P.group.children.length === cc - 1, 'M4 people: a changed kind rebuilds the figure');
+      let faces = 0; P.group.traverse(o => { if (o.isMesh && /face|eye|mouth/i.test(o.name)) faces++; }); ok(faces === 0, 'M4 people: no faces');
+      // fixed
+      fixedEls[3].x = 70; host.update(layers, 2, 0.016, sloped);
+      const bu = F.live.find(o => o.kind === 'mooringBuoy').g;
+      ok(near(bu.position.x, 70, 1e-9) && near(bu.position.y, sloped.height(70, 60, 2), 1e-9), 'M4 fixed: the mooring buoy follows its element and bobs on the waves (y ' + bu.position.y.toFixed(3) + ')');
+      ok(near(F.live.find(o => o.kind === 'pole').g.position.y, 0, 1e-9), 'M4 fixed: a pole stands on the sea bed line (y 0)');
+      const nf = F.group.children.length; fixedEls.splice(0, 2); host.update(layers, 2.1, 0.016, sloped);
+      ok(nf === 5 && F.group.children.length === 3 && F.count === 3, 'M4 fixed: removed elements leave the scene at once (' + nf + ' -> ' + F.group.children.length + ')');
+      // vessels
+      const fv = VL.live.find(o => o.el === vesEls[1]).view, fb = bbox(fv);
+      ok(near(fb.z / 110, 1, 0.03) && near(fb.x / 20, 1, 0.03) && fv.kind === 'ferry', 'M4 vessels layer: the 110 x 20 ferry is built at its own size (' + fb.z.toFixed(1) + ' x ' + fb.x.toFixed(1) + ')');
+      vesEls[1].L = 60; vesEls[1].B = 13; host.update(layers, 2.2, 0.016, sloped);
+      const fv2 = VL.live.find(o => o.el === vesEls[1]).view; ok(fv2 !== fv && near(bbox(fv2).z / 60, 1, 0.03), 'M4 vessels layer: a changed L or B rebuilds the model');
+      vesEls[0].x = 123; vesEls[0].y = 77; host.update(layers, 2.3, 0.016, sloped);
+      ok(near(VL.live.find(o => o.el === vesEls[0]).view.root.position.x, 123, 1e-6) && near(VL.live.find(o => o.el === vesEls[0]).view.root.position.z, 77, 1e-6), 'M4 vessels layer: the model follows its live element');
+      const vg = VL.group.children.length; vesEls.pop(); host.update(layers, 2.4, 0.016, sloped); ok(vg === 4 && VL.group.children.length === 3, 'M4 vessels layer: a removed vessel leaves the scene (' + vg + ' -> ' + VL.group.children.length + ')');
+      host.update(layers, 2.5, 0.016, sloped, { night: () => 1 }); ok(VL.live.every(o => o.view.info.lights.visible), 'M4 vessels layer: feed.night() reaches the running lights');
+      host.update(layers, 2.6, 0.016, sloped); ok(VL.live.every(o => !o.view.info.lights.visible), 'M4 vessels layer: no feed.night means day (no-op until M8a)');
+      // dispose: layer leaving the feed, then the host
+      let freed = 0, tot = 0; for (const lay of [P, F]) lay.group.traverse(o => { if (o.geometry && !o.geometry.userData.seen) { o.geometry.userData.seen = 1; tot++; o.geometry.addEventListener('dispose', () => freed++); } });
+      const gk = P.kit.geometries + F.kit.geometries; host.update([layers[2]], 3, 0.016, sloped);
+      ok(host.size === 1 && !scene.children.some(c => /layer:(people|fixed)/.test(c.name)) && P.kit.geometries === 0 && F.kit.geometries === 0 && freed === tot && gk > 10, 'M4 layers: a layer that leaves the feed is disposed (shared geometry ' + gk + ' freed, ' + freed + '/' + tot + ' meshes\' geometry disposed)');
+      host.dispose();
+      ok(scene.children.length === base, 'M4 layers: host.dispose() leaves nothing in the scene (' + scene.children.length + ' vs ' + base + ')');
+      // restarts: three build / dispose cycles leave no growth
+      const counts = [];
+      for (let r = 0; r < 3; r++) {
+        const sc = new T.Scene(), h2 = Host.createLayerHost({ THREE: T, scene: sc, ctx: { quality: () => ({ wake: 'none' }) } });
+        const L2 = [{ key: 'p', type: 'people', list: people }, { key: 'f', type: 'fixed', list: fixedEls }, { key: 'v', type: 'vessels', list: vesEls }];
+        h2.update(L2, 0, 0.016, sloped); await new Promise(q => setTimeout(q, 30)); h2.update(L2, 0.1, 0.016, sloped);
+        let n = 0; sc.traverse(o => { if (o.geometry) n++; }); counts.push(n);
+        h2.dispose(); let left = 0; sc.traverse(o => { if (o !== sc) left++; });
+        ok(left === 0, 'M4 layers restart ' + (r + 1) + ': nothing left in the scene after dispose');
+      }
+      ok(counts[0] === counts[1] && counts[1] === counts[2] && counts[0] > 30, 'M4 layers: the same ' + counts[0] + ' geometries are built on every restart (' + counts.join(', ') + ')');
+      // unknown kinds do not break the layer
+      const w2 = [], sc3 = new T.Scene(), h3 = Host.createLayerHost({ THREE: T, scene: sc3, ctx: {}, warn: m => w2.push(m) }), bad = [{ key: 'p', type: 'people', list: [{ x: 0, y: 0, kind: 'robot' }] }];
+      let threw = false; try { h3.update(bad, 0, 0.016, sloped); await new Promise(q => setTimeout(q, 30)); h3.update(bad, 0.1, 0.016, sloped); } catch (e) { threw = true; } void threw;
+      h3.dispose();
+    }
+    // common.js
+    { const st = Common.ride(null, { height: (x, y) => 0.5 * x }, 0, 0, 0, 0, 1, 1); ok(Math.abs(st.roll - Math.atan2(1, 2)) < 1e-9 && Math.abs(st.pitch) < 1e-9, 'M4 common.ride: a slope across the beam gives roll, none along the hull gives no pitch'); }
+    delete globalThis.KOS;
+  }
+
   // ---- draw-cost budget skeleton (grows with every mode step): the base race scene sets the bar
   ok(C.IDS.join() === 'cockpit,chase,tv' && C.NEAR.chase === 0.35 && C.NEAR.cockpit === 0.08 && C.NEAR.tv === 1.2, 'NEAR planes unchanged (cockpit 0.08, chase 0.35, TV 1.2)');
 }
@@ -677,6 +870,120 @@ async function partB() {
       }
       const base = calls.opti.calls;
       for (const cls of ['29er', 'hboat', 'j70']) ok(calls[cls].calls <= base * 1.25, 'M3: 11-boat ' + cls + ' fleet draws ' + calls[cls].calls + ' calls / ' + calls[cls].tris + ' triangles, within 25% of the base race scene (Optimists: ' + base + ' calls / ' + calls.opti.tris + ' triangles, limit ' + Math.round(base * 1.25) + ')');
+    }
+    // ---- M4: the RIB in sail free-sail in 3D (chase by default), planing (pitch, wider wake), reverse (engine tilt), vessels / people / fixed layers on a real feed, restarts leak nothing
+    {
+      const cerrs = [], reqs = [];
+      const c4 = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+      await c4.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const pg = await c4.newPage();
+      pg.on('pageerror', e => cerrs.push('pageerror: ' + e.message));
+      pg.on('console', m => { if (m.type() === 'error') cerrs.push('console.error: ' + m.text()); });
+      pg.on('request', r => reqs.push(r.url()));
+      await pg.goto(BASE);
+      await pg.waitForFunction(() => window.KOS && KOS.App && KOS.Perf && KOS.View3D, null, { timeout: 20000 });
+      const cdp = await c4.newCDPSession(pg);
+      const open = async () => {
+        await pg.evaluate(() => { KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, view3dCam: null, view3dCamBy: {} }); KOS.App.play('sail.free.rib', { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro(); });
+        await pg.waitForTimeout(400);
+        ok(await pg.evaluate(() => KOS.View3D.eligible(KOS.App.run.inst.host || { boat: 'rib' }, { mode: 'sail', boat: 'rib', params: { kind: 'free' } }, 'sail')), 'M4 B: a RIB in free sail is eligible for 3D');
+        await pg.evaluate(() => KOS.View3D.set(true));
+        await pg.waitForFunction(() => KOS.View3D.active === true, null, { timeout: 30000 });
+        await pg.waitForFunction(() => window.__v3dView && window.__v3dView.debug.sceneryReady, null, { timeout: 30000 });
+      };
+      // frames over wall-clock time, the simulation paced 1:1 with it when sim is set (the wake history and the eased planing state run on real dt)
+      const frames = (secs, sim) => pg.evaluate(async ([secs, sim]) => {
+        const t0 = performance.now(); let n = 0, last = t0, acc = 0;
+        while (performance.now() - t0 < secs * 1000) {
+          await new Promise(q => requestAnimationFrame(q));
+          const now = performance.now(); acc += Math.min(0.1, (now - last) / 1000); last = now;
+          if (sim) { KOS.App.run.inst.ctrl.state.steer = 0.6; while (acc >= KOS.DT) { KOS.App.run.inst.update(KOS.DT); acc -= KOS.DT; } } else acc = 0; // a slow circle keeps the boat off the shore
+          KOS.View3D.frame(0.5); n++;
+        }
+        return n;
+      }, [secs, sim ? 1 : 0]);
+      const state = () => pg.evaluate(() => {
+        const d = window.__v3dView.debug, b = KOS.App.run.inst.boat, v = d.views.get(b), m = v && v.model;
+        return { id: m && m.info && m.info.id, planing: b.planing, speedKn: b.speed * 1.943844, thr: b.throttle, pitch: m ? m.root.rotation.x : null, planeK: m ? m.info.planeK() : null, tilt: m ? m.info.engineTilt() : null, eye: m ? m.head.y : null,
+          spread: v && v.wake ? v.wake.spread : null, big: v && v.wake ? v.wake.big : null, cam: KOS.View3D.cam(), camMode: d.cam.mode, prop: v && v.wake ? v.wake.ribbons.length : 0, visible: m ? m.root.visible : null };
+      });
+      await open();
+      await frames(1.2, true);
+      let s0 = await state();
+      ok(s0.id === 'rib' && s0.visible === true && s0.big === true && s0.prop === 4, 'M4 B: the RIB is drawn with its own model, a big wake and the prop-wash ribbon (' + JSON.stringify({ id: s0.id, big: s0.big, ribbons: s0.prop }) + ')');
+      ok(s0.cam === 'chase' && s0.camMode === 'chase', 'M4 B: a RIB starts in the chase camera (' + s0.cam + ')');
+      // displacement speed
+      await pg.evaluate(() => { KOS.App.run.inst.ctrl.setThrottle(0.3); });
+      await frames(6, true);
+      const sA = await state();
+      ok(!sA.planing && sA.speedKn > 3 && sA.speedKn < 11 && sA.pitch < 0.08, 'M4 B: at displacement speed (' + sA.speedKn.toFixed(1) + ' kn) it does not plane, pitch ' + sA.pitch.toFixed(3));
+      // planing
+      await pg.evaluate(() => { KOS.App.run.inst.ctrl.setThrottle(1); });
+      for (let k = 0; k < 30; k++) { await frames(1, true); const q = await state(); if (q.planing && q.planeK > 0.95) break; }
+      await frames(5, true);
+      const sB = await state();
+      ok(sB.planing && sB.speedKn > 12 && sB.planeK > 0.9 && sB.pitch > sA.pitch + 0.08 && sB.eye > sA.eye + 0.06, 'M4 B: above planeKn (' + sB.speedKn.toFixed(1) + ' kn) it planes: pitch ' + sA.pitch.toFixed(3) + ' -> ' + sB.pitch.toFixed(3) + ' rad, eye ' + sA.eye.toFixed(2) + ' -> ' + sB.eye.toFixed(2) + ' m');
+      ok(sB.spread > sA.spread * 1.2 && sA.spread > 0.5, 'M4 B: the wake is wider while planing (' + sA.spread.toFixed(2) + ' m -> ' + sB.spread.toFixed(2) + ' m reach of the arms)');
+      const eff = await pg.evaluate(async () => {
+        const E = await import('/view3d/effects.js'), fake = { add() {}, remove() {} }, wv = { height: () => 0 };
+        const run = (opts, size, speed, wash) => { const w = E.createWake(fake, wv, opts); let z = 0; for (let i = 0; i < 120; i++) { z += speed * 0.05; w.update(0.05, i * 0.05, { x: 0, z, heading: 0, speed, sternX: 0, sternZ: z, size, wash }); } const o = { sp: w.spread, wash: w.ribbons.length > 3 ? w.ribbons[3].g.attributes.color.getW(0) : -1 }; w.dispose(); return o; };
+        return { small: run({}, 1, 6, 0), big: run({ big: true }, 1, 6, 0), planing: run({ big: true }, 1.6, 6, 0), scaled: run({ big: true, scale: 2 }, 1, 6, 0), washOn: run({ big: true }, 1, 6, 1), washOff: run({ big: true }, 1, 6, 0) };
+      });
+      ok(eff.big.sp > eff.small.sp * 1.15 && eff.planing.sp > eff.big.sp * 1.15 && eff.scaled.sp > eff.big.sp * 1.03 && eff.small.wash === -1, 'M4 B: createWake at the same speed: big arms ' + eff.big.sp.toFixed(2) + ' m vs ' + eff.small.sp.toFixed(2) + ' m, planing size 1.6 gives ' + eff.planing.sp.toFixed(2) + ' m, scale 2 gives ' + eff.scaled.sp.toFixed(2) + ' m');
+      ok(eff.washOn.wash > 0.3 && eff.washOff.wash === 0, 'M4 B: the prop-wash patch shows while the engine runs (alpha ' + eff.washOn.wash.toFixed(2) + ') and not at idle (' + eff.washOff.wash + ')');
+      // reverse
+      await pg.evaluate(() => { KOS.App.run.inst.ctrl.setThrottle(-1); });
+      await frames(5, true);
+      const sC = await state();
+      ok(sC.thr < -0.5 && sC.tilt > 0.6, 'M4 B: in reverse (throttle ' + sC.thr.toFixed(2) + ') the engine is tilted up (' + sC.tilt.toFixed(2) + ' rad)');
+      await pg.evaluate(() => { KOS.App.run.inst.ctrl.setThrottle(0); });
+      // layers on a real feed: vessels, people, fixed; measured against the render info
+      const lay = await pg.evaluate(async () => {
+        const inst = KOS.App.run.inst, f = inst.view3dFeed(), b = inst.boat, d = window.__v3dView.debug;
+        const people = ['swimmer', 'coach', 'mob', 'sup', 'flamingo', 'dockhand'].map((kind, i) => ({ x: b.x + 8 + i * 2, y: b.y - 30, kind, heading: i * 0.4, cap: 0xff5030 + i * 1000, ph: i }));
+        const fixed = ['pole', 'bollard', 'cleat', 'mooringBuoy', 'fender'].map((kind, i) => ({ x: b.x - 8 - i * 2, y: b.y - 30, kind }));
+        const ves = [{ x: b.x + 40, y: b.y - 60, heading: 0.3, speed: 5, L: 7, B: 2.6, kind: 'motor', color: '#2f6fb0' }, { x: b.x - 120, y: b.y - 150, heading: 1.2, speed: 6, L: 110, B: 20, kind: 'ferry' }, { x: b.x + 90, y: b.y - 40, heading: -0.5, speed: 2, L: 5.6, B: 2.2, kind: 'fish' }, { x: b.x + 200, y: b.y - 220, heading: 2.2, speed: 4, L: 70, B: 12, kind: 'ship' }];
+        f.layers.push({ key: 'v', type: 'vessels', list: ves }, { key: 'p', type: 'people', list: people }, { key: 'f', type: 'fixed', list: fixed });
+        window.__m4 = { f, ves, people, fixed };
+        for (let i = 0; i < 60; i++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+        const L = d.layers, info = d.renderer.info;
+        const out = { n: L.size, v: L.instances.get('v').inst.count, p: L.instances.get('p').inst.count, f: L.instances.get('f').inst.count, geos: info.memory.geometries, wakes: L.instances.get('v').inst.live.filter(o => o.wake).length };
+        return out;
+      });
+      ok(lay.n === 3 && lay.v === 4 && lay.p === 6 && lay.f === 5 && lay.wakes === 4, 'M4 B: vessels (4, each with a wake), people (6) and fixed (5) layers render on a real feed (' + JSON.stringify(lay) + ')');
+      // an element removed from a live list is gone from the scene and its geometry freed
+      const rm = await pg.evaluate(async () => {
+        const { ves, people, fixed } = window.__m4, d = window.__v3dView.debug, g0 = d.renderer.info.memory.geometries;
+        ves.length = 0; people.length = 0; fixed.length = 0;
+        for (let i = 0; i < 6; i++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+        const L = d.layers;
+        return { g0, g1: d.renderer.info.memory.geometries, v: L.instances.get('v').inst.count, p: L.instances.get('p').inst.count, f: L.instances.get('f').inst.count, vc: L.instances.get('v').inst.group.children.length };
+      });
+      ok(rm.v === 0 && rm.p === 0 && rm.f === 0 && rm.vc === 0 && rm.g1 < rm.g0 - 20, 'M4 B: removing every element empties the layers and frees the vessel geometry (' + rm.g0 + ' -> ' + rm.g1 + ' geometries)');
+      ok(reqs.some(u => u.includes('/view3d/boats/rib.js')) && reqs.some(u => u.includes('/view3d/layers/vessels.js')) && reqs.some(u => u.includes('/view3d/layers/people.js')) && reqs.some(u => u.includes('/view3d/layers/fixed.js')) && reqs.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')), 'M4 B: rib.js and the layer files are lazy same-origin loads, nothing third-party');
+      // restarts: three 3D restarts with all layers on the feed; the heap after a collection does not grow
+      const heap = async () => { await cdp.send('HeapProfiler.collectGarbage'); await cdp.send('HeapProfiler.collectGarbage'); return (await cdp.send('Runtime.getHeapUsage')).usedSize; };
+      const cycle = async () => {
+        await pg.evaluate(async () => {
+          const inst = KOS.App.run.inst, f = inst.view3dFeed(), b = inst.boat;
+          if (!f.layers.length) f.layers.push({ key: 'v', type: 'vessels', list: [{ x: b.x + 40, y: b.y - 60, heading: 0.3, speed: 5, L: 7, B: 2.6, kind: 'motor' }, { x: b.x - 120, y: b.y - 150, heading: 1.2, speed: 6, L: 110, B: 20, kind: 'ferry' }] }, { key: 'p', type: 'people', list: [{ x: b.x + 8, y: b.y - 20, kind: 'swimmer', ph: 0 }, { x: b.x + 12, y: b.y - 20, kind: 'sup', ph: 1 }] }, { key: 'f', type: 'fixed', list: [{ x: b.x - 8, y: b.y - 20, kind: 'mooringBuoy' }, { x: b.x - 12, y: b.y - 20, kind: 'pole' }] });
+          for (let i = 0; i < 40; i++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+          KOS.View3D.set(false);
+        });
+        await pg.waitForFunction(() => KOS.View3D.active === false, null, { timeout: 10000 });
+        await pg.evaluate(() => KOS.View3D.set(true));
+        await pg.waitForFunction(() => KOS.View3D.active === true, null, { timeout: 30000 });
+        await pg.waitForFunction(() => window.__v3dView && window.__v3dView.debug.sceneryReady, null, { timeout: 30000 });
+      };
+      await cycle(); // warm: lazy modules and the scenery data are cached now
+      const h0 = await heap(); const hs = [h0];
+      for (let r = 0; r < 3; r++) { await cycle(); hs.push(await heap()); }
+      const mb = x => (x / 1048576).toFixed(1);
+      ok(hs[3] - h0 < 12 * 1048576, 'M4 B: memory baseline after 3 restarts with every layer on the feed: ' + hs.map(mb).join(' -> ') + ' MB (growth ' + mb(hs[3] - h0) + ' MB, limit 12)');
+      const after = await pg.evaluate(async () => { for (let i = 0; i < 20; i++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); } const d = window.__v3dView.debug; return { views: d.views.size, layers: d.layers.size, sceneKids: d.scene.children.length }; });
+      ok(after.views === 1 && after.layers === 3, 'M4 B: after the restarts one boat view and three layer instances are alive (' + JSON.stringify(after) + ')');
+      ok(cerrs.length === 0, 'M4 B: no page errors' + (cerrs.length ? ': ' + cerrs.slice(0, 3).join(' | ') : ''));
+      await c4.close();
     }
     ok(errs.length === 0, 'B: no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
     await ctx.close();

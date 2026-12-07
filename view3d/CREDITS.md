@@ -41,6 +41,10 @@ The raw OSM extracts used by `tools/bake-view3d.js` are not committed (`tools/da
 
 `club.js` draws the KØS club area (clubhouse, gear sheds, houses, dinghy park, sauna, flags, rock revetment, jetty and pier furniture) from the OSM-derived footprints in `data/scenery-true.json` and the KOS.World map. All textures are drawn at runtime on a canvas by code (boards, glass, asphalt, gravel, concrete, facades, flags); no image file was added and no photograph, screenshot or Google imagery was used, copied, textured from or traced.
 
+## RIB, vessels, people and fixed items (M4; `boats/rib.js`, `boats/vessels.js`, `layers/vessels.js`, `people.js`, `fixed.js`)
+
+All procedural and built in code: the RIB (two tapered tubes, strake, floor, console, outboard, 4.8 x 2.1 m from `KOS.Boats`), the motor / fishing / ferry / coaster vessels (nominal 7 x 2.6, 5.6 x 2.2, 60 x 13 and 70 x 12 m, scaled to the mode's own length and beam; the proportions are the builder's own rounded numbers), the people figures and the mooring poles, bollards, cleats, buoys and fenders. The "KØS n" lettering is a canvas texture drawn at runtime. No photograph, imagery or third-party model was used.
+
 ## Boat models (M2a: tera, ilca; M2b: zest, feva; M3: 29er, H-boat, J/70; `boats/kit.js`, `boats/classes.json`)
 
 Procedural, built in code from `KOS.Boats` (length, beam, sail area, colours) and the sail number. No photographs, no imagery and no third-party models were used.
