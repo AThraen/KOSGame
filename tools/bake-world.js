@@ -10,6 +10,9 @@
 //   node tools/bake-world.js --probe        only test the Dataforsyningen token (HTTP status), then exit
 //   node tools/bake-world.js --fetch        refresh the OSM cache over the world box (network, polite Overpass), then bake
 //   node tools/bake-world.js --fetch-club   (re)fetch tools/data/osm/club.json: buildings + slipways around the club and marina (one polite Overpass call)
+//   node tools/bake-world.js --fetch-pre-tunnel   (re)fetch tools/data/osm/coast-pre-tunnel.json: the OSM coastline as of 2023-06-01 (Overpass attic, one polite call)
+//   node tools/bake-world.js --derive-restore     print the carve polygons that restore the water the Nordhavn-tunnel construction sites turned into land
+//                                           (old-coast water inside overrides.tunnelSites); paste them into overrides.carve (spec 5.8)
 //   node tools/bake-world.js --check        re-bake in memory and compare with the committed file (exit 1 on a diff;
 //                                           prints a notice and exits 0 when no source cache is present)
 //
@@ -140,6 +143,26 @@ function fetchClub() {
   });
 }
 
+// spec 5.8: the OSM coastline of 2023-06-01, i.e. BEFORE contributors redrew it around the Nordhavn-tunnel construction sites
+// (landuse=construction ways in overrides.tunnelSites: the cofferdam is temporary, the harbour is permanent). One polite Overpass attic call.
+const PRE_TUNNEL = { file: 'coast-pre-tunnel.json', date: '2023-06-01' };
+function fetchPreTunnel() {
+  const a = geo.toLatLon(-300, 600), b = geo.toLatLon(500, -150);
+  const bb = [a.lat, a.lon, b.lat, b.lon].map(v => v.toFixed(4)).join(',');
+  const q = '[out:json][timeout:90][date:"' + PRE_TUNNEL.date + 'T00:00:00Z"];(way["natural"="coastline"](' + bb + '););out geom;';
+  return new Promise((resolve, reject) => {
+    const req = https.request({ host: 'overpass-api.de', path: '/api/interpreter', method: 'POST', timeout: 100000, headers: { 'User-Agent': 'kos-bake-world/1 (hobby sailing game, one request)', 'Content-Type': 'application/x-www-form-urlencoded' } }, (res) => {
+      const chunks = []; res.on('data', c => chunks.push(c));
+      res.on('end', () => {
+        const txt = Buffer.concat(chunks).toString('utf8');
+        if (res.statusCode !== 200) return reject(new Error('overpass HTTP ' + res.statusCode + ' (busy? retry later with a longer wait)'));
+        JSON.parse(txt); fs.mkdirSync(OSM_DIR, { recursive: true }); fs.writeFileSync(path.join(OSM_DIR, PRE_TUNNEL.file), txt); resolve(txt.length);
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('timeout'))); req.on('error', reject); req.end('data=' + encodeURIComponent(q));
+  });
+}
+
 // ----------------------------------------------------------------------------- geometry helpers
 function polyArea(r) { let a = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; }
 function dpSeg(pts, i0, i1, keep, tolAt) {
@@ -261,6 +284,44 @@ function chainWays(ways) {
     chains.push(c);
   }
   return chains;
+}
+
+// water that the tunnel construction sites hide: inside each site (dilated by 2 m) the water that the 2023 coastline encloses.
+// The old coastline is only a partial chain in the cache, so it is used as a WALL: its cells are rasterised at 0.5 m steps (8-connected,
+// so a 4-connected flood cannot cross it) and the water is flooded from the site's seed points (known open water inside the site)
+// without leaving the dilated site. Returns carve polygons (rings, metres) for overrides.carve. Offline once coast-pre-tunnel.json is cached.
+function deriveRestore() {
+  const f = path.join(OSM_DIR, PRE_TUNNEL.file);
+  if (!fs.existsSync(f)) throw new Error('missing ' + f + ' (run --fetch-pre-tunnel)');
+  const old = JSON.parse(fs.readFileSync(f, 'utf8'));
+  const W = NX, H = NY, ox = B.x0, oy = B.y0, wall = new Uint8Array(W * H);
+  const cell = (p) => [Math.floor((p[0] - ox) / CELL), Math.floor((p[1] - oy) / CELL)];
+  for (const e of old.elements) {
+    if (e.type !== 'way' || !e.geometry) continue;
+    const pts = P(e.geometry);
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a = pts[i], b = pts[i + 1], n = Math.max(1, Math.ceil(hd(a, b) / (CELL * 0.5)));
+      for (let t = 0; t <= n; t++) { const c = cell([a[0] + (b[0] - a[0]) * t / n, a[1] + (b[1] - a[1]) * t / n]); if (c[0] >= 0 && c[1] >= 0 && c[0] < W && c[1] < H) wall[c[1] * W + c[0]] = 1; }
+    }
+  }
+  const D = 2, grown = new Uint8Array(W * H), seeds = [];
+  for (const st of OVR.tunnelSites || []) {
+    const site = new Uint8Array(W * H); fillPoly(site, st.poly, 1, W, H, ox, oy);
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) if (site[j * W + i]) for (let dj = -D; dj <= D; dj++) for (let di = -D; di <= D; di++) { const a = i + di, b = j + dj; if (a >= 0 && b >= 0 && a < W && b < H) grown[b * W + a] = 1; }
+    for (const sd of st.seeds || []) seeds.push(cell(sd));
+  }
+  const mask = new Uint8Array(W * H), stack = [];
+  for (const s of seeds) { const k = s[1] * W + s[0]; if (grown[k] && !wall[k] && !mask[k]) { mask[k] = 1; stack.push(k); } }
+  while (stack.length) {
+    const k = stack.pop(), i = k % W, j = (k - i) / W;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= W || b >= H) continue;
+      const q = b * W + a; if (grown[q] && !wall[q] && !mask[q]) { mask[q] = 1; stack.push(q); }
+    }
+  }
+  const out = [];
+  for (const r of traceLoops(mask, W, H, ox, oy)) { if (Math.abs(polyArea(r)) < 100) continue; out.push(simplifyRing(r, () => 1.2).map(p => [r1(p[0]), r1(p[1])])); }
+  return out;
 }
 
 function bake(F) {
@@ -577,6 +638,8 @@ async function main() {
     console.log(r.ok ? 'dataforsyningen: token OK (HTTP ' + r.status + ')' : 'dataforsyningen: token missing or not active (' + (r.status ? 'HTTP ' + r.status : r.why) + ')');
     return r.ok ? 0 : 1;
   }
+  if (flag('fetch-pre-tunnel')) { const n = await fetchPreTunnel(); console.log(PRE_TUNNEL.file + ' refreshed (' + n + ' bytes)'); }
+  if (flag('derive-restore')) { console.log(JSON.stringify(deriveRestore())); return 0; }
   if (flag('fetch-club')) { const n = await fetchClub(); console.log('club.json refreshed (' + n + ' bytes)'); }
   if (flag('fetch')) { console.log('--fetch: not run in this build (the OSM cache was copied from the 3D spike). See spec 3 "OSM cache coverage"; use the same polite Overpass pattern as the spike\'s tools/build-scenery.js over the world box + 300 m.'); }
   let src = opt('source');
