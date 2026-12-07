@@ -88,15 +88,15 @@ async function partA() {
     const V = ctx.KOS.View3D, CLASSES = ['opti', 'tera', 'feva', 'zest', 'ilca', '29er', 'hboat', 'j70', 'rib', undefined];
     const MODES = ['sail', 'race', 'school', 'dock', 'rib', 'nav', 'soslag', 'halloween', 'rowschool', 'capsize', 'knots', 'quiz', 'rigging', 'shed', 'rings'];
     const KINDS = ['free', 'rings', 'cleanup', 'timetrial', undefined];
-    const MODELED = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70', 'rib']; // classes with a 3D model after M4 (the eight sailing classes and the RIB; the RIB only in sail free-sail until M6/M7)
+    const MODELED = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70', 'rib']; // classes with a 3D model after M4 (the eight sailing classes and the RIB; the RIB only in sail free-sail and dock until M7)
     let bad = [], n = 0;
     for (const mode of MODES) for (const kind of KINDS) for (const boat of CLASSES) for (const live of [0, 1, 2]) for (const fam of [mode, 'sail', 'race', 'school', undefined]) {
       const host = { boat }, a = { mode, params: kind ? { kind } : {} };
       if (live === 1) host.live = {}; if (live === 2) a.liveRace = true;
-      const ribOk = boat !== 'rib' || (mode === 'sail' && fam === 'sail'); // M4: the RIB model is eligible in sail free-sail only
-      const want = !live && MODELED.includes(boat) && fam === mode && ribOk && ((mode === 'sail' && !!kind) || mode === 'race' || mode === 'school'); // M5: every sail kind and school
+      const ribOk = boat !== 'rib' || (mode === 'sail' && fam === 'sail') || (mode === 'dock' && fam === 'dock'); // M4: the RIB model is eligible in sail free-sail; M6: and in dock
+      const want = !live && MODELED.includes(boat) && fam === mode && ribOk && ((mode === 'sail' && !!kind) || mode === 'race' || mode === 'school' || mode === 'dock'); // M5: every sail kind and school; M6: dock
       // family undefined falls back to the mode
-      const want2 = fam === undefined ? (!live && MODELED.includes(boat) && (boat !== 'rib' || mode === 'sail') && ((mode === 'sail' && !!kind) || mode === 'race' || mode === 'school')) : want;
+      const want2 = fam === undefined ? (!live && MODELED.includes(boat) && (boat !== 'rib' || mode === 'sail' || mode === 'dock') && ((mode === 'sail' && !!kind) || mode === 'race' || mode === 'school' || mode === 'dock')) : want;
       n++;
       if (V.eligible(host, a, fam) !== want2) bad.push([mode, kind, boat, live, fam].join('/'));
     }
@@ -636,8 +636,8 @@ async function partB() {
     ok(await page.evaluate(() => KOS.App.run.inst.view3dFeed().family === 'race' && KOS.App.run.inst.view3dFeed().classes.join() === 'opti'), 'M1b: the race feed carries family and classes');
     const f1 = await page.evaluate(() => { const i = KOS.App.run.inst, a = i.view3dFeed(), b = i.view3dFeed(); return a.boats === b.boats && a.layers === b.layers && a.hud === b.hud; });
     ok(f1, 'M1b: view3dFeed() does not allocate per call (same boats, layers and hud)');
-    await play('dock.opti.jetty'); await page.waitForTimeout(500);
-    ok(await page.evaluate(() => !KOS.View3D.active && !document.getElementById('view3d-canvas') && !document.querySelector('.kc [data-btn="view3d"]') && !document.body.hasAttribute('data-v3d')), 'M1b: 2D elsewhere: dock has no 3D (until M6), no button, no canvas');
+    await play('nav.buoys'); await page.waitForTimeout(500);
+    ok(await page.evaluate(() => !KOS.View3D.active && !document.getElementById('view3d-canvas') && !document.querySelector('.kc [data-btn="view3d"]') && !document.body.hasAttribute('data-v3d')), 'M1b: 2D elsewhere: nav has no 3D (until M9), no button, no canvas');
     // per family writes: tap 2D in a race: race false, sail untouched, the legacy boolean follows only sail and race
     await play('race.opti.2'); await waitActive(page, true, 30000);
     await tap(page); await waitActive(page, false, 5000);
