@@ -1,5 +1,5 @@
 {
- "v3": "96f1aa188f3f",
+ "v3": "227797eb02c0",
  "files": [
   "CREDITS.md",
   "boats/generic.js",
@@ -22,6 +22,7 @@
   "vendor/addons/Sky.js",
   "vendor/addons/Water.js",
   "vendor/three.core.min.js",
-  "vendor/three.module.min.js"
+  "vendor/three.module.min.js",
+  "vendor/waternormals.jpg"
  ]
 }
