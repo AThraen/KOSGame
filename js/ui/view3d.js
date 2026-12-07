@@ -34,7 +34,7 @@
       credit: { osm: '© OpenStreetMap-bidragydere' },
       settings: { quality: '3D-kvalitet', qualitySub: 'Auto prøver din enhed af første gang du åbner 3D og vælger selv. Høj giver det flotteste vand.', label: '3D-visning tilgængelig', sub: 'Slå fra for at skjule 3D-knappen helt. Slå til igen, hvis 3D blev slået fra, fordi det var for tungt.' },
       credits: { title: '3D-visning', body: 'Tegnet med three.js (MIT). Kort og bygninger: © OpenStreetMap-bidragydere (ODbL).' },
-      compass: { n: 'N', e: 'Ø', s: 'S', w: 'V', aria: 'Kompas' },
+      compass: { n: 'N', e: 'Ø', s: 'S', w: 'V', aria: 'Kompas', sector: 'sejl i det grønne felt', turn: 'drej mod det gule mærke' },
       trim: { aria: 'Skødetrim' },
     },
   });
@@ -50,7 +50,7 @@
       credit: { osm: '© OpenStreetMap contributors' },
       settings: { quality: '3D quality', qualitySub: 'Auto tests your device the first time you open 3D and chooses for itself. High gives the best-looking water.', label: '3D view available', sub: 'Turn off to hide the 3D button completely. Turn on again if 3D was switched off because it was too heavy.' },
       credits: { title: '3D view', body: 'Drawn with three.js (MIT). Map and buildings: © OpenStreetMap contributors (ODbL).' },
-      compass: { n: 'N', e: 'E', s: 'S', w: 'W', aria: 'Compass' },
+      compass: { n: 'N', e: 'E', s: 'S', w: 'W', aria: 'Compass', sector: 'sail in the green sector', turn: 'turn towards the gold marker' },
       trim: { aria: 'Sail trim' },
     },
   });
@@ -151,7 +151,7 @@
   // The whole eligibility table (view3d modes spec 10), pure: per family AND kind. A family is false until the step that draws its items; live is false
   // until M12. hasModel is static (a build-time list, never the lazy registry whose has() means "loaded"): every class step adds its id here with its model file (M2a: tera, ilca; M2b: zest, feva; M3: 29er, hboat, j70; M4: rib).
   const MODELS = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70', 'rib'];
-  const FAMILY = { sail: { modes: ['sail'], kinds: ['free'] }, race: { modes: ['race'] } };
+  const FAMILY = { sail: { modes: ['sail'], kinds: ['free', 'rings', 'cleanup', 'timetrial'] }, race: { modes: ['race'] }, school: { modes: ['school'] } };
   V.hasModel = id => MODELS.indexOf(id) >= 0;
   V.eligible = function (host, activity, family) {
     const a = activity || (host && host.activity) || {};

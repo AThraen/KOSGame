@@ -930,13 +930,18 @@
     applyZoom();
     scene.fixedZoom = scene.baseZoom() * 0.55;   // a wider view while the lesson card is up; eases in at the start
 
+    // ---- 3D view: the offer (button, portrait-menu item, binding) comes from KOS.View3D.offer(); on only where the family table says so
+    const o3d = KOS.View3D ? KOS.View3D.offer(host, activity, 'school') : null;
+    const v3d = !!(o3d && o3d.on);
+
     // ---- input
     const showHike = !!L.hike || (!cls.keel && !easy);
     const ctrl = KOS.Input.attach(host.layer, {
       layout: 'sail', spinnaker: cls.hasSpinnaker !== 'none', spinnakerKind: cls.hasSpinnaker === 'asym' ? 'gennaker' : 'spi',
       hike: showHike, autoTrim: controls.autoTrim, pauseButton: false,
-      extraButtons: L.call ? [{ id: 'call', icon: 'whistle', labelKey: 'school.btn.call' }] : [],
+      extraButtons: (L.call ? [{ id: 'call', icon: 'whistle', labelKey: 'school.btn.call' }] : []).concat(v3d ? [o3d.extraButton] : []),
     });
+    if (v3d) { o3d.bind(ctrl); host.menuItems = (host.menuItems || []).concat(o3d.menuItem); }
     ctrl.on('call', () => doCall());
     ctrl.on('action', () => { if (S.phase === 'card') beginLesson(); else if (L.call) doCall(); });
     if (L.manualTrim) { ctrl.setAutoTrim(false); ctrl.setSheet(1); }
@@ -1042,7 +1047,7 @@
 
     // ==================================================================== small helpers
     function sfx(name, o) { try { KOS.Audio && KOS.Audio.play(name, o); } catch (e) { /* audio optional */ } }
-    function floatText(str, color, x, y) { if (scene.effects) scene.effects.text(x != null ? x : boat.x, y != null ? y : boat.y - 2, str, { color: color || '#fff', size: 22 }); }
+    function floatText(str, color, x, y) { if (scene.effects) scene.effects.text(x != null ? x : boat.x, y != null ? y : boat.y - 2, str, { color: color || '#fff', size: 22 }); if (KOS.View3D && KOS.View3D.active) KOS.View3D.text(str, color, x, y); }
     function tip(key, force) {
       if (S.tips[key] && !force) return;
       if (S.time - S.tipT < 5 && !force) return;
@@ -1428,9 +1433,61 @@
       try { KOS.Audio.ambient({ wind: boat.tws || P.windKn, waves: U.clamp(0.25 + (boat.tws || P.windKn) / 22 + Math.abs(boat.speed) / 12, 0, 1), harbor: 0.15 }); } catch (e) { /* optional */ }
     }
 
-    function render(alpha) { scene.render(alpha); }
+    function render(alpha) { if (!KOS.View3D || !KOS.View3D.frame(alpha)) scene.render(alpha); }
+
+    // the read-only feed the 3D view draws from (view-3d modes spec 9.3): live references where the mode has an array, scratch objects (no per-call garbage) where it computes.
+    //   marks  S.marks (mark() / dropMark() add and remove at runtime; the pop-in scale is the mark's own)
+    //   lines  scene.lines (the triangle's start / finish line, the easy-assist path) plus the figure-of-eight guide as a dotted polyline (eightPath)
+    //   zones  the step's target(): a dashed ring, or the green filled stop disc (target().stop), exactly when the 2D overlay draws it
+    //   people the man-overboard dummy (S.dummy) as a 'mob' figure until it has been picked up
+    // The heading sector and the turn arrow go to the compass ribbon (hud.extra(), from zoneInfo / turnInfo): a fan round the boat is unreadable from a cockpit.
+    const linesList = [], zonesList = [], peopleList = [];
+    const eightEl = { kind: 'path', pts: null };
+    const zoneEl = { type: 'ring', x: 0, y: 0, r: 1, color: '#ffb547', dash: true, fill: false, pulse: true, active: true };
+    const mobEl = { get x() { return S.dummy ? S.dummy.x : 0; }, get y() { return S.dummy ? S.dummy.y : 0; }, kind: 'mob', heading: 0, cap: 0xff7a3d, get ph() { return S.dummy ? S.dummy.ph : 0; } };
+    const stepTarget = () => { const st = S.step; return st && st.target && S.phase === 'go' && S.wait <= 0 ? st.target() : null; };
+    const layers3d = [
+      { key: 'marks', type: 'marks', get list() { return S.marks; } },
+      { key: 'lines', type: 'lines', get list() { linesList.length = 0; const ls = scene.lines || []; for (let i = 0; i < ls.length; i++) linesList.push(ls[i]); if (L.guide === 'eight' && S.phase !== 'done') { if (!eightEl.pts) eightEl.pts = eightPath(); linesList.push(eightEl); } return linesList; } },
+      { key: 'zones', type: 'zones', get list() {
+        zonesList.length = 0;
+        const tg = stepTarget();
+        if (tg && tg.r > 0) {
+          zoneEl.x = tg.x; zoneEl.y = tg.y; zoneEl.r = tg.r;
+          if (tg.stop) { zoneEl.type = 'disc'; zoneEl.color = '#3ee08f'; zoneEl.dash = false; zoneEl.fill = 0.28; }
+          else { zoneEl.type = 'ring'; zoneEl.color = tg.ring === 'round' ? '#ffe066' : '#ffb547'; zoneEl.dash = true; zoneEl.fill = false; }
+          zonesList.push(zoneEl);
+        }
+        return zonesList;
+      } },
+      { key: 'people', type: 'people', get list() { peopleList.length = 0; if (S.dummy && S.dummy.picked < 0.5) peopleList.push(mobEl); return peopleList; } },
+    ];
+    // the next target for the ribbon tick and the edge arrow (the 3D twin of drawScreen): one scratch object
+    const next3d = { x: 0, y: 0, kind: 'target', label: null, color: null };
+    function nextMark3d() {
+      const tg = stepTarget(); if (!tg) return null;
+      next3d.x = tg.x; next3d.y = tg.y; next3d.label = tg.label || null; next3d.color = tg.color || null;
+      return next3d;
+    }
+    const extra3d = { sector: null, turn: null };
+    function extra3d_() {   // the ghosts of drawWorld: not in pro, not during transitions, the same conditions
+      const st = S.step;
+      extra3d.sector = null; extra3d.turn = null;
+      if (S.phase !== 'go' || !st || S.wait > 0 || pro) return extra3d;
+      const z = st.zone ? st.zone() : null, tr = st.turn ? st.turn() : null;
+      if (z) extra3d.sector = zoneInfo(z);
+      if (tr) { const ti = turnInfo(tr); if (Math.abs(ti.sweep) >= 0.08) extra3d.turn = { to: tr.to, dir: tr.dir, a0: ti.a0, sweep: ti.sweep }; }
+      return extra3d;
+    }
+    const feed3d = {
+      venue, wind, boats: [boat], me: boat, course: null, marks: [], layers: layers3d, state: S, assist, clsId, family: 'school', classes: [clsId],
+      get t() { return env.t; },
+      hud: { nextMark: nextMark3d, place() { return 0; }, raceT() { return S.time; }, noGo() { return !!scene.showNoGo; }, laylines() { return null; }, extra: extra3d_ },
+    };
+    function view3dFeed() { return feed3d; }
 
     function destroy() {
+      if (KOS.View3D) KOS.View3D.detach();
       for (const k in handlers) KOS.Events.off(k, handlers[k]);
       host.layer.removeEventListener('wheel', onWheel);
       flashTimers.forEach(clearTimeout);
@@ -1445,7 +1502,7 @@
     }
     function pause() { try { KOS.Audio.ambient(null); } catch (e) { /* optional */ } }
     function resume() { ambient(); }
-    function onResize() { scene.resize(); applyZoom(); }
+    function onResize() { scene.resize(); applyZoom(); if (KOS.View3D) KOS.View3D.resize(); }
 
     // ---- test hooks: a simple lesson-aware bot (uses KOS.AI for "go to" targets) + skipIntro
     let autopilot = null;
@@ -1469,6 +1526,8 @@
     }
     function skipIntro() { beginLesson(); }
 
-    return { start, update, render, destroy, pause, resume, onResize, boat, scene, state: S, lesson: L, ctrl, setAutopilot, skipIntro, get controls() { return controls; } };
+    const inst = { start, update, render, destroy, pause, resume, onResize, boat, scene, state: S, lesson: L, ctrl, setAutopilot, skipIntro, view3dFeed, zoneInfo, turnInfo, eightPath, get controls() { return controls; } };
+    if (v3d) KOS.View3D.attach(inst, host);
+    return inst;
   }
 })(typeof window !== 'undefined' ? window : globalThis);
