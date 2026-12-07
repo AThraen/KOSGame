@@ -1004,6 +1004,104 @@ async function partA() {
     ok(fs.existsSync(path.join(ROOT, 'view3d/layers/ropes.js')) && /layers\/ropes\.js/.test(read('view3d/manifest.json')), 'M6: view3d/layers/ropes.js exists and is in the view3d manifest');
   }
 
+  // ---- M7: the flash limiter (photosensitivity rule), the layers' new fields, setCrewMood and the lying-down capsize (node, real three.js, no GL)
+  {
+    const T = await loadEsm('view3d/vendor/three.module.min.js'), Host = await loadEsm('view3d/layers/host.js'), RP = await loadEsm('view3d/layers/ropes.js');
+    const FL = await loadEsm('view3d/flash.js');
+    const near = (a, b, tol) => Math.abs(a - b) <= tol;
+    // lightning: S.flash jumps to 1 at a strike and falls 2.5 per second (the rib.js numbers); strikes are forced as often as every 0.1 s; sampled at 60 fps
+    const run = (reduced, strikeEvery, secs, fps) => {
+      const f = FL.createFlash(() => reduced), dt = 1 / (fps || 60), lv = [];
+      let raw = 0, nextStrike = 0.2;
+      for (let k = 0, tm = 0; tm < secs; k++, tm += dt) {
+        if (tm >= nextStrike) { raw = 1; nextStrike += strikeEvery; }
+        raw = Math.max(0, raw - dt * 2.5);
+        lv.push([tm, f.step(dt, raw)]);
+      }
+      return lv;
+    };
+    const stats = lv => {
+      let maxStep = 0, max = 0; const ups = [];
+      for (let i = 1; i < lv.length; i++) { maxStep = Math.max(maxStep, Math.abs(lv[i][1] - lv[i - 1][1])); max = Math.max(max, lv[i][1]); if (lv[i - 1][1] < 0.5 && lv[i][1] >= 0.5) ups.push(lv[i][0]); }
+      let per = 0; for (let i = 0; i < ups.length; i++) { let n = 0; for (let j = i; j < ups.length && ups[j] < ups[i] + 1; j++) n++; per = Math.max(per, n); }
+      return { maxStep, max, ups: ups.length, per };
+    };
+    const a = stats(run(false, 0.1, 20)), b = stats(run(false, 0.37, 20)), c = stats(run(true, 0.1, 20)), d = stats(run(false, 0.4, 20, 15)), e = stats(run(false, 0.5, 20, 144));
+    ok(a.ups > 20 && d.ups > 5 && a.per <= 3 && b.per <= 3 && d.per <= 3 && e.per <= 3, 'M7 flash: with a strike every 0.1 s there are never more than 3 flashes in any second (60 fps ' + a.per + ', strikes 0.37 s ' + b.per + ', 15 fps ' + d.per + ' in ' + d.ups + ' flashes, 144 fps ' + e.per + '; ' + a.ups + ' flashes in 20 s)');
+    ok(a.maxStep <= 0.26 && d.maxStep <= 0.26 && e.maxStep <= 0.26 && a.max <= 1.0001, 'M7 flash: a burst is a ramp, never a one-frame peak: the biggest step is ' + a.maxStep.toFixed(3) + ' at 60 fps, ' + d.maxStep.toFixed(3) + ' at 15 fps (limit 0.25)');
+    ok(c.ups === 0 && c.max <= 0.4001 && c.maxStep <= 0.08, 'M7 flash: under reduced motion no flash at all, a soft swell: peak ' + c.max.toFixed(2) + ' (limit 0.40), biggest step ' + c.maxStep.toFixed(3) + ', ' + c.ups + ' crossings of 0.5');
+    {
+      const rise = lv => { const mx = Math.max(...lv.map(q => q[1])); let t0 = null, t1 = null; for (const [tm, v] of lv) { if (v > 0 && t0 == null) t0 = tm; if (v >= mx - 1e-9 && t1 == null) t1 = tm; } return [t0, t1]; };
+      const [t0, t1] = rise(run(true, 100, 3)), [u0, u1] = rise(run(false, 100, 3));
+      ok(t1 - t0 >= 0.3 && u1 - u0 >= 0.1 && u1 - u0 <= 0.2, 'M7 flash: the ramp to the peak takes ' + ((u1 - u0) * 1000).toFixed(0) + ' ms, under reduced motion ' + ((t1 - t0) * 1000).toFixed(0) + ' ms (at least 300)');
+    }
+    // layers: ropes with a sideways control point
+    {
+      const out = new Float32Array(27);
+      RP.ropePoints(out, 0, 0, 1, 10, 0, 1, 0, 5, 3);
+      ok(near(out[12], 5, 1e-5) && near(out[14], 1.5, 1e-5), 'M7 ropePoints: a control point mid {x, y} bends the line sideways in the water plane (the middle of the curve is a quarter a + half mid + a quarter b: y 1.5, got ' + out[14].toFixed(3) + ')');
+      RP.ropePoints(out, 0, 0, 1, 10, 0, 1, 0);
+      ok(near(out[14], 0, 1e-6), 'M7 ropePoints: without mid it is the chord as before');
+    }
+    {
+      const flat = { height: () => 0 };
+      const PK = await loadEsm('view3d/layers/pickups.js'), PE = await loadEsm('view3d/layers/people.js'), MK = await loadEsm('view3d/layers/marks.js'), ZN = await loadEsm('view3d/layers/zones.js');
+      // pickups: the six rib gear kinds are built (more than one part: not the stand-in float) and follow state drift / saved / lost
+      {
+        const scene = new T.Scene(), host = Host.createLayerHost({ THREE: T, scene, ctx: {}, warn: () => {}, load: type => Promise.resolve({ pickups: PK }[type]) });
+        const kinds = ['paddle', 'bailer', 'fender', 'vest', 'cap', 'bottle', 'sponge'];
+        const items = kinds.map((kind, i) => ({ kind, x: 5 + i * 3, y: 7, rot: 0.2 * i, ph: i, state: 'drift', t: 0 }));
+        const layers = [{ key: 'p', type: 'pickups', list: items }];
+        host.update(layers, 0, 0.016, flat, {}); await new Promise(q => setTimeout(q, 40)); host.update(layers, 0.1, 0.016, flat, {});
+        const P = host.instances.get('p').inst, ob = it => P.live.find(o => o.el === it);
+        ok(P.count === 7 && kinds.every((k, i) => ob(items[i]).g.children.length >= 2 && ob(items[i]).g.visible), 'M7 pickups: seven gear kinds, each built from several parts and visible (' + kinds.map((k, i) => k + ':' + ob(items[i]).g.children.length).join(' ') + ')');
+        const it = items[0], g = ob(it).g;
+        it.state = 'saved'; it.t = 0.25; host.update(layers, 0.2, 0.016, flat, {});
+        const yS = g.position.y, sS = g.scale.x; it.t = 0; host.update(layers, 0.2, 0.016, flat, {}); const sD = g.scale.x;
+        ok(g.visible && yS > 1.2 && sS > sD * 1.3, 'M7 pickups: a saved item pops (t 0.25 s: ' + yS.toFixed(2) + ' m up, ' + (sS / sD).toFixed(2) + ' x bigger)');
+        it.state = 'saved'; it.t = 0.55; host.update(layers, 0.3, 0.016, flat, {}); const hiddenSaved = !g.visible;
+        const lt = items[1], lg = ob(lt).g; lt.state = 'lost'; lt.t = 0.75; host.update(layers, 0.3, 0.016, flat, {}); const yL = lg.position.y, visL = lg.visible, op = ob(lt).mats ? ob(lt).mats[0].opacity : 1;
+        lt.t = 1.6; host.update(layers, 0.4, 0.016, flat, {});
+        ok(hiddenSaved && visL && yL < 0.05 && op < ob(items[2]).base ? true : hiddenSaved && visL && yL < 0.05 && !lg.visible, 'M7 pickups: saved is gone after 0.5 s; a lost item sinks (y ' + yL.toFixed(3) + ') and is gone after 1.5 s (' + hiddenSaved + ', ' + visL + ', ' + !lg.visible + ')');
+        items.pop(); host.update(layers, 0.5, 0.016, flat, {}); ok(P.count === 6, 'M7 pickups: the layer follows the live items array (an item removed from it leaves the scene)');
+        host.dispose();
+      }
+      // people: lift raises a floating figure out of the water
+      {
+        const scene = new T.Scene(), host = Host.createLayerHost({ THREE: T, scene, ctx: {}, warn: () => {}, load: type => Promise.resolve({ people: PE }[type]) });
+        const el = { x: 3, y: 4, kind: 'mob', heading: 0, cap: 0xffd25e, ph: 0, state: 'tread', lift: 0 };
+        const layers = [{ key: 'q', type: 'people', list: [el] }];
+        host.update(layers, 0, 0.016, flat, {}); await new Promise(q => setTimeout(q, 40)); host.update(layers, 0.1, 0.016, flat, {});
+        const Q = host.instances.get('q').inst; for (let i = 0; i < 60; i++) host.update(layers, 0.2 + i * 0.05, 0.05, flat, {});
+        const y0 = Q.live[0].fig.group.position.y; el.lift = 0.5; for (let i = 0; i < 80; i++) host.update(layers, 4 + i * 0.05, 0.05, flat, {});
+        const y1 = Q.live[0].fig.group.position.y;
+        ok(near(y1 - y0, 0.5, 0.02), 'M7 people: lift 0.5 raises the floating sailor by 0.5 m (' + (y1 - y0).toFixed(3) + ')');
+        host.dispose();
+      }
+      // marks: drop raises a mark above its place (a mark dropped from the stern falls to 0)
+      {
+        const scene = new T.Scene(), host = Host.createLayerHost({ THREE: T, scene, ctx: {}, warn: () => {}, load: type => Promise.resolve({ marks: MK }[type]) });
+        const el = { x: 3, y: 4, kind: 'orange', drop: 0.9 };
+        const layers = [{ key: 'm', type: 'marks', list: [el] }];
+        host.update(layers, 0, 0.016, flat, { wind: { dir: 0, base: { dir: 0 } } }); await new Promise(q => setTimeout(q, 40)); host.update(layers, 0.1, 0.016, flat, { wind: { dir: 0, base: { dir: 0 } } });
+        const M = host.instances.get('m').inst, y1 = M.live[0].obj.position.y; el.drop = 0; host.update(layers, 0.2, 0.016, flat, { wind: { dir: 0, base: { dir: 0 } } });
+        ok(near(y1 - M.live[0].obj.position.y, 0.9, 1e-6), 'M7 marks: drop 0.9 lifts the mark 0.9 m (' + (y1 - M.live[0].obj.position.y).toFixed(3) + ')');
+        host.dispose();
+      }
+      // zones: grow scales a ring without rebuilding it
+      {
+        const scene = new T.Scene(), host = Host.createLayerHost({ THREE: T, scene, ctx: {}, warn: () => {}, load: type => Promise.resolve({ zones: ZN }[type]) });
+        const el = { type: 'disc', x: 10, y: 10, r: 5, color: '#3ee08f', fill: 0.4, grow: 1 };
+        const layers = [{ key: 'z', type: 'zones', list: [el] }];
+        host.update(layers, 0, 0.016, flat, {}); await new Promise(q => setTimeout(q, 40)); host.update(layers, 0.1, 0.016, flat, {});
+        const Z = host.instances.get('z').inst, rad = () => { const p = Z.live[0].meshes[0].geometry.attributes.position; let m = 0; for (let i = 0; i < p.count; i++) m = Math.max(m, Math.hypot(p.getX(i) - 10, p.getZ(i) - 10)); return m; };
+        const r1 = rad(), geo = Z.live[0].meshes[0].geometry; el.grow = 0.4; host.update(layers, 0.2, 0.016, flat, {});
+        ok(near(r1, 5, 0.05) && near(rad(), 2, 0.05) && Z.live[0].meshes[0].geometry === geo, 'M7 zones: grow 0.4 scales the disc from 5 m to 2 m on the same geometry (' + r1.toFixed(2) + ' -> ' + rad().toFixed(2) + ')');
+        host.dispose();
+      }
+    }
+  }
+
   // ---- draw-cost budget skeleton (grows with every mode step): the base race scene sets the bar
   ok(C.IDS.join() === 'cockpit,chase,tv' && C.NEAR.chase === 0.35 && C.NEAR.cockpit === 0.08 && C.NEAR.tv === 1.2, 'NEAR planes unchanged (cockpit 0.08, chase 0.35, TV 1.2)');
 }
@@ -1854,6 +1952,327 @@ async function partB() {
         ok(on.active === true && on.layers === 5 && off.active === false && off.out.length === 90 && same && off.perr.length === 0 && on.perr.length === 0 && off.phase === 'done', 'M6 B: trace equality ' + id + ': 90 s of sim time, 3D off and on give the same boat, neighbours, score and state at every second (' + off.out.length + ' samples, ' + on.layers + ' layers; ended ' + off.phase + ', ' + last[19] + ' stage scores)' + (same ? '' : ' first difference at sample ' + off.out.findIndex((q, k) => JSON.stringify(q) !== JSON.stringify(on.out[k]))) + ' [on: active ' + on.active + ', off: active ' + off.active + ', perr ' + on.perr.length + '/' + off.perr.length + ', phase ' + off.phase + ']');
       }
     }
+    // ==================================================================== M7: the RIB missions in 3D
+    {
+      const CAP7 = require('./capture-rib-golden');
+      const MIS = ['rib.learn', 'rib.tow', 'rib.rescue', 'rib.marks', 'rib.coach', 'rib.gear', 'rib.storm'];
+      const cerrs = [], reqs = [];
+      const c7 = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+      await c7.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const pg = await c7.newPage();
+      pg.on('pageerror', e => cerrs.push('pageerror: ' + e.message));
+      pg.on('console', m => { if (m.type() === 'error') cerrs.push('console.error: ' + m.text()); });
+      pg.on('request', r => reqs.push(r.url()));
+      await pg.goto(BASE);
+      await pg.waitForFunction(() => window.KOS && KOS.App && KOS.Perf && KOS.View3D, null, { timeout: 20000 });
+      // open a mission (the App loop is stopped: the test drives the sim) and switch to 3D; all five layer files must have loaded
+      const open7 = (id, assist, extra) => pg.evaluate(async ([id, assist, extra]) => {
+        KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings(Object.assign({ sound: false, unlockAll: true, assist: assist || 'easy', view3dCam: null, view3dCamBy: {}, view3dBy: {}, reducedMotion: false }, extra || {}));
+        KOS.App.play(id, { force: true }); const i = KOS.App.run.inst; i.skipIntro(); cancelAnimationFrame(KOS.App.run.raf); KOS.App.run.host.finish = () => {};
+        for (let k = 0; k < 5; k++) i.update(KOS.DT);
+        KOS.View3D.set(true);
+        for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50));
+        for (let k = 0; k < 8; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+        for (let k = 0; k < 200 && window.__v3dView.debug.layers.size < 5; k++) { await new Promise(q => setTimeout(q, 50)); KOS.View3D.frame(0.5); }
+        const L = window.__v3dView.debug.layers;
+        for (let k = 0; k < 200 && ![...L.instances.values()].every(r => r.inst); k++) { await new Promise(q => setTimeout(q, 50)); KOS.View3D.frame(0.5); }
+        return { active: KOS.View3D.active, family: i.view3dFeed().family, cam: window.__v3dView.debug.cam.mode, layers: L.size };
+      }, [id, assist, extra || null]);
+      // run n sim ticks (autopilot as set), a 3D frame every `every` ticks; `probe` (a source string) is called with (i, v) at each frame and its results are collected
+      const run7 = (n, every, probe) => pg.evaluate(async ([n, every, probe]) => {
+        const i = KOS.App.run.inst, v = window.__v3dView, out = [], fn = probe ? (new Function('i', 'v', 'KOS', 'return (' + probe + ')'))() : null;
+        for (let k = 1; k <= n; k++) { i.update(KOS.DT); if (k % every === 0) { KOS.View3D.frame(0.5); if (fn) { const r = fn(i, v, KOS); if (r !== undefined) out.push(r); } } }
+        return out;
+      }, [n, every, probe || null]);
+      const inst7 = (name, what) => pg.evaluate(([name, what]) => { const x = window.__v3dView.debug.layers.instances.get(name); return x ? (new Function('I', 'return (' + what + ')'))(x.inst) : null; }, [name, what]);
+
+      // ---- 1. every mission runs 20 s of autopilot in 3D, chase camera, five layers, no errors; the right boats are modelled
+      for (const id of MIS) {
+        const o = await open7(id, 'easy');
+        ok(o.active === true && o.family === 'rib' && o.cam === 'chase' && o.layers === 5, 'M7 B: ' + id + ' starts in 3D, family rib, chase camera, five layers (' + JSON.stringify(o) + ')');
+        await pg.evaluate(() => KOS.App.run.inst.setAutopilot(true));
+        const r = (await run7(60 * 20, 20, '(i, v) => { const f = i.view3dFeed(); return { views: v.debug.views.size, vis: f.boats.filter(b => !b.hidden).length, phase: i.state.phase, t: i.state.time }; }')).pop();
+        ok(r.views === r.vis && r.views >= 1 && (r.phase === 'go' || r.phase === 'done') && r.t > 19.9, 'M7 B: ' + id + ' ran 20 s in 3D with ' + r.views + ' boat models for ' + r.vis + ' visible boats (' + r.phase + ', ' + r.t.toFixed(1) + ' s)');
+      }
+
+      // ---- 2. the towline: one rope per dinghy on the line, ends / sag / colour from ropeGeom, through a real tow
+      {
+        await open7('rib.tow', 'easy');
+        await pg.evaluate(() => KOS.App.run.inst.setAutopilot(true));
+        const rows = await run7(60 * 130, 15, `(i, v, KOS) => {
+          const f = i.view3dFeed(), R = v.debug.layers.instances.get('ropes').inst, g = i.debug.ropeGeom(), L = R.live, S = i.state;
+          const knots = S.foul ? 2 : 0;
+          let bad = [];
+          if (R.count !== i.chain.length + knots) bad.push('count ' + R.count + ' vs ' + (i.chain.length + knots));
+          g.forEach((q, k) => {
+            const e = L[k] && L[k].el; if (!e) { bad.push('el' + k); return; }
+            const jit = q.jit ? Math.sin(f.t * 70 + k) * q.jit : 0, mx = q.mid.x - q.ny * jit, my = q.mid.y + q.nx * jit;
+            if (Math.abs(e.mid.x - mx) > 1e-9 || Math.abs(e.mid.y - my) > 1e-9) bad.push('mid' + k);
+            if (Math.abs(e.a.x - q.A.x) > 1e-9 || Math.abs(e.b.y - q.B.y) > 1e-9) bad.push('ends' + k);
+            if (e.color !== parseInt(q.col.slice(1), 16) || Math.abs(e.tension - q.q) > 1e-9) bad.push('col' + k);
+            if (Math.abs(e.slack - Math.min(0.5, Math.abs(q.sag) * 0.25)) > 1e-9) bad.push('slack' + k);
+            // the tube really runs between the ends: first and last ring centres
+            const p = L[k].geo.attributes.position; let sx = 0, sz = 0, ex = 0, ez = 0; for (let m = 0; m < 4; m++) { sx += p.getX(m) / 4; sz += p.getZ(m) / 4; ex += p.getX(32 + m) / 4; ez += p.getZ(32 + m) / 4; }
+            if (Math.hypot(sx - q.A.x, sz - q.A.y) > 0.1 || Math.hypot(ex - q.B.x, ez - q.B.y) > 0.1) bad.push('tube' + k);
+          });
+          return { n: i.chain.length, bad: bad.join(','), col: g.map(q => q.col).join('') , sag: g.reduce((m, q) => Math.max(m, Math.abs(q.sag)), 0), foul: !!S.foul, phase: S.phase };
+        }`);
+        const worst = rows.filter(r => r.bad), maxN = Math.max(...rows.map(r => r.n)), cols = new Set(rows.flatMap(r => r.col.match(/#[0-9a-f]{6}/g) || [])), sag = Math.max(...rows.map(r => r.sag));
+        ok(rows.length > 400 && worst.length === 0 && maxN >= 2, 'M7 B: rib.tow: the ropes layer follows ropeGeom through a real tow, ' + rows.length + ' frames, up to ' + maxN + ' dinghies on the line, ends, mid, slack, colour and tube all equal (' + (worst[0] ? worst[0].bad : 'no differences') + ')');
+        ok(sag > 0.05 && cols.has('#f4f1e6'), 'M7 B: rib.tow: a slack line sags in the water plane (up to ' + sag.toFixed(2) + ' m) and is white (colours seen ' + [...cols].join(' ') + ')');
+        // scripted loads: white below 0.45, amber from 0.45, red from 0.75 of the snap load (1700 on easy)
+        const col = await pg.evaluate(() => {
+          const i = KOS.App.run.inst, v = window.__v3dView, S = i.state; i.update = () => {};
+          while (i.chain.length < 3) { const o = i.optis.find(q => q.state !== 'tow'); o.state = 'tow'; i.chain.push(o); }
+          const out = [];
+          for (const [ten, want] of [[0, '#f4f1e6'], [700, '#f4f1e6'], [770, '#ffd25e'], [1200, '#ffd25e'], [1290, '#ff4d5e'], [2500, '#ff4d5e']]) {
+            i.chain.forEach(o => { o.tension = ten; o.ropeL = o.ropeL || 7; }); i.debug.refresh3d(); KOS.View3D.frame(0.5);
+            const R = v.debug.layers.instances.get('ropes').inst;
+            out.push([ten, R.live.slice(0, 3).map(o => o.el.color.toString(16)).join('/'), want.slice(1)]);
+          }
+          return out;
+        });
+        ok(col.every(c => c[1].split('/').every(x => x === c[2])), 'M7 B: rib.tow: the rope colour is white, amber, red at the ropeGeom thresholds (' + col.map(c => c[0] + ' N: ' + c[1].split('/')[0]).join(', ') + ')');
+        // a tangle (S.foul): two loose loops and a coil at the stern, the hold ring grows with S.fixT
+        const kn = await pg.evaluate(() => {
+          const i = KOS.App.run.inst, v = window.__v3dView, S = i.state; S.foul = 'tangle'; S.fixT = 0.5; i.debug.refresh3d(); KOS.View3D.frame(0.5);
+          const R = v.debug.layers.instances.get('ropes').inst, Z = v.debug.layers.instances.get('zones').inst;
+          const grow = Z.live.filter(o => o.el.type === 'disc' && o.el.grow != null).map(o => o.el.grow);
+          return { n: R.count, chain: i.chain.length, coil: R.live.filter(o => o.el.coil > 0).length, grow, want: 0.5 / i.debug.AS.fixT };
+        });
+        ok(kn.n === kn.chain + 2 && kn.coil === 1 && kn.grow.length === 1 && Math.abs(kn.grow[0] - kn.want) < 1e-9, 'M7 B: rib.tow: a tangled line shows two loops and a coil, and the hold ring is ' + (kn.grow[0] * 100).toFixed(0) + ' % full (S.fixT / fix)');
+        // a swamped dinghy sinks 0.18 x water and turns blue, in the real model
+        const sw = await pg.evaluate(async () => {
+          const i = KOS.App.run.inst, v = window.__v3dView, o = i.chain[0], vw = v.debug.views.get(o); const y0 = vw.model.full.boat.position.y, c0 = vw.model.full.interior.color.getHex();
+          o.water = 0; o.swamped = false; for (let k = 0; k < 3; k++) KOS.View3D.frame(0.5); const y0b = vw.model.full.boat.position.y; o.water = 1; o.swamped = true; for (let k = 0; k < 3; k++) KOS.View3D.frame(0.5);
+          return { dy: y0b - vw.model.full.boat.position.y, blue: vw.model.full.interior.color.b > vw.model.full.interior.color.r && vw.model.full.interior.color.getHex() !== c0 };
+        });
+        ok(Math.abs(sw.dy - 0.18) < 1e-6 && sw.blue, 'M7 B: rib.tow: a swamped dinghy (water 1) sinks 0.18 m in the real model and turns blue (' + sw.dy.toFixed(4) + ')');
+        // glow rings on the dinghies waiting for a tow
+        const gl = await pg.evaluate(() => { const i = KOS.App.run.inst, v = window.__v3dView; i.chain.length = 0; i.optis.forEach(o => { o.state = 'free'; }); i.debug.refresh3d(); KOS.View3D.frame(0.5); const Z = v.debug.layers.instances.get('zones').inst; return { free: i.optis.length, rings: Z.live.filter(o => o.el.type === 'ring' && o.el.pulse && o.el.color === '#ffd25e').length }; });
+        ok(gl.rings === gl.free && gl.free >= 3, 'M7 B: rib.tow: every free dinghy waiting for a tow has a glow ring (' + gl.rings + ' of ' + gl.free + ')');
+      }
+
+      // ---- 3. the slow zone is the SLOW polygon (bay missions only); the learn course zones
+      {
+        const SLOW = await pg.evaluate(() => KOS.World.anchor('global', 'rib.slow').map(p => [p[0], p[1]]));
+        for (const id of ['rib.learn', 'rib.tow', 'rib.rescue']) {
+          await open7(id, 'easy');
+          const z = await inst7('zones', "I.live.filter(o => o.el.type === 'poly').map(o => ({ pts: o.el.pts.map(p => [p.x, p.y]), dash: o.el.dash, fill: o.el.fill, meshes: o.meshes.length }))");
+          ok(z.length === 1 && z[0].pts.length === SLOW.length && z[0].pts.every((p, k) => p[0] === SLOW[k][0] && p[1] === SLOW[k][1]) && z[0].dash && z[0].fill > 0 && z[0].meshes === 2, 'M7 B: ' + id + ': the slow zone decal has exactly the ' + SLOW.length + ' SLOW vertices, a dashed rim and a translucent fill');
+        }
+        await open7('rib.marks', 'easy');
+        ok((await inst7('zones', "I.live.filter(o => o.el.type === 'poly').length")) === 0, 'M7 B: rib.marks (the sound): no slow zone');
+        // the learn course: the next two rings and the pontoon box; the box is the PARK anchor
+        await open7('rib.learn', 'easy');
+        const lz = await pg.evaluate(() => { const i = KOS.App.run.inst, v = window.__v3dView, Z = v.debug.layers.instances.get('zones').inst, P = KOS.World.anchor('global', 'rib.park'); const bx = Z.live.find(o => o.el.type === 'box').el; return { discs: Z.live.filter(o => o.el.type === 'disc').length, box: [bx.x, bx.y, bx.w, bx.h, bx.rot], park: [P.x, P.y, P.wid, P.len, P.h * Math.PI / 180] }; });
+        ok(lz.discs === 2 && lz.box.every((q, k) => Math.abs(q - lz.park[k]) < 1e-9), 'M7 B: rib.learn: two course rings and the pontoon box equal to the PARK anchor (' + lz.box.map(q => +q.toFixed(2)) + ')');
+      }
+
+      // ---- 4. mark laying: bull's-eyes at the GPS targets; the dropped mark falls from the stern; the committee boat is a mark
+      {
+        await open7('rib.marks', 'easy');
+        await pg.evaluate(() => KOS.App.run.inst.setAutopilot(true));
+        const rows = await run7(60 * 220, 30, `(i, v) => { const M = v.debug.layers.instances.get('marks').inst, Z = v.debug.layers.instances.get('zones').inst, f = i.view3dFeed();
+          const fall = i.marks.filter(m => m.t != null && m.t < 0.43).length; const els = M.live.map(o => o.el);
+          return { marks: M.count, src: i.marks.length, targets: Z.live.filter(o => o.el.type === 'disc').length, fall, maxDrop: Math.max(0, ...els.map(e => e.drop)), kinds: [...new Set(els.map(e => e.kind))].join(','), same: i.marks.every(m => els.some(e => e.x === m.x && e.y === m.y)) }; }`);
+        const last = rows[rows.length - 1];
+        ok(rows.every(r => r.marks === r.src && r.same) && last.src >= 2 && rows[0].kinds.includes('committee'), 'M7 B: rib.marks: the marks layer holds every mark of the mode at its place (' + last.marks + ' of ' + last.src + ', kinds ' + last.kinds + ')');
+        ok(rows.some(r => r.maxDrop > 0.2) && rows.every(r => r.maxDrop <= 0.9 + 1e-9), 'M7 B: rib.marks: a dropped mark falls from the stern (max drop ' + Math.max(...rows.map(r => r.maxDrop)).toFixed(2) + ' m)');
+        ok(rows[0].targets === 4 && rows.some(r => r.targets < 4), 'M7 B: rib.marks: four bull-eyes at first, one less after each mark is laid (' + rows[0].targets + ' -> ' + last.targets + ')');
+      }
+
+      // ---- 5. gear: the pickups layer is the live items array; saved items pop, lost items sink
+      {
+        await open7('rib.gear', 'easy');
+        // (the 2D world's gear spots are not open water in the real-map world, so the waves may be empty: lay out a wave of our own)
+        await pg.evaluate(() => { const i = KOS.App.run.inst, b = i.boat, kinds = ['paddle', 'bailer', 'fender', 'vest', 'cap', 'bottle', 'sponge']; i.items.length = 0;
+          kinds.forEach((k, n) => i.items.push({ kind: k, x: b.x + 14 + n * 6, y: b.y + (n % 2 ? 9 : -9), rot: n, vr: 0.2, f: 1, ph: n, state: 'drift', t: 0 })); i.setAutopilot(true); });
+        const rows = await run7(60 * 90, 12, `(i, v) => { const P = v.debug.layers.instances.get('pickups').inst, items = i.items, bad = [];
+          if (P.count !== items.length) bad.push('count ' + P.count + '/' + items.length);
+          items.forEach(it => { const o = P.live.find(q => q.el === it); if (!o) { bad.push('missing'); return; }
+            if (it.state === 'drift' && (Math.abs(o.g.position.x - it.x) > 1e-6 || Math.abs(o.g.position.z - it.y) > 1e-6 || !o.g.visible)) bad.push('pos');
+            if (it.state === 'saved' && (o.g.visible !== (it.t < 0.5))) bad.push('saved vis ' + it.t.toFixed(2));
+            if (it.state === 'lost' && (o.g.visible !== (it.t < 1.5))) bad.push('lost vis ' + it.t.toFixed(2)); });
+          return { n: items.length, bad: bad.join(','), kinds: items.map(q => q.kind).join(','), saved: items.filter(q => q.state === 'saved').length, lost: items.filter(q => q.state === 'lost').length, parts: P.live.every(o => o.g.children.length >= 2) }; }`);
+        const last = rows[rows.length - 1], kinds = new Set(last.kinds.split(','));
+        ok(rows.filter(r => r.bad).length === 0 && last.n >= 6 && last.parts, 'M7 B: rib.gear: the pickups layer follows the items array through 200 s (' + last.n + ' items, positions, pop and sink equal' + (rows.find(r => r.bad) ? ': ' + rows.find(r => r.bad).bad : '') + ')');
+        ok(kinds.size >= 4 && last.saved + last.lost >= 1, 'M7 B: rib.gear: ' + kinds.size + ' kinds of gear drawn (' + [...kinds].join(' ') + '), ' + last.saved + ' saved and ' + last.lost + ' lost so far');
+      }
+
+      // ---- 6. rescue: a sailor beside every capsized dinghy, climbing while S.holdT grows; the dinghy lies on its side; righting takes the sailor away
+      {
+        await open7('rib.rescue', 'easy');
+        const r = await pg.evaluate(async () => {
+          const i = KOS.App.run.inst, v = window.__v3dView, S = i.state, O = i.optis, cap = O.find(o => o.capsized), AS = i.debug.AS;
+          const P = v.debug.layers.instances.get('people').inst;
+          const out = { sailors: P.count, kind: P.live[0] && P.live[0].el.kind, d: P.live[0] ? Math.hypot(P.live[0].el.x - cap.x, P.live[0].el.y - cap.y) : -1 };
+          for (let k = 0; k < 120; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+          const vw = v.debug.views.get(cap), y0 = P.live[0].fig.group.position.y;
+          out.roll = Math.abs(vw.model.root.rotation.z); out.sailorHidden = vw.model.full.sailorG && !vw.model.full.sailorG.visible; out.liftWas = P.live[0].el.lift;
+          S.holdT = AS.helpT / 2; i.debug.refresh3d(); for (let k = 0; k < 90; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+          out.lift = P.live[0].el.lift; out.climb = P.live[0].fig.group.position.y - y0;
+          const d1 = Math.hypot(P.live[0].el.x - cap.x, P.live[0].el.y - cap.y); out.dHold = d1;
+          // the lee wedge (two green halves and a red one) and the hold ring are zones
+          const Z = v.debug.layers.instances.get('zones').inst; out.sectors = Z.live.filter(o => o.el.type === 'sector').length; out.hold = Z.live.filter(o => o.el.type === 'disc' && o.el.grow != null).length;
+          S.holdT = 0; KOS.Physics.right(cap, 0); i.debug.refresh3d(); KOS.View3D.frame(0.5); out.after = P.count;
+          return out;
+        });
+        ok(r.sailors === 1 && r.kind === 'mob' && r.d < 1.6 && r.d > 0.3, 'M7 B: rib.rescue: one sailor (a mob figure in a vest) in the water beside the capsized dinghy (' + r.d.toFixed(2) + ' m from the hull)');
+        ok(r.roll > 1.3 && r.sailorHidden, 'M7 B: rib.rescue: the capsized dinghy lies on its side (' + r.roll.toFixed(2) + ' rad) and its on-board sailor is not drawn');
+        ok(r.liftWas === 0 && Math.abs(r.lift - 0.25) < 1e-9 && r.climb > 0.2 && r.dHold < r.d, 'M7 B: rib.rescue: the sailor climbs the board with S.holdT (lift ' + r.lift.toFixed(2) + ' at half the hold, ' + r.climb.toFixed(2) + ' m higher, ' + r.d.toFixed(2) + ' -> ' + r.dHold.toFixed(2) + ' m from the hull)');
+        ok(r.sectors === 3 && r.hold === 1 && r.after === 0, 'M7 B: rib.rescue: lee wedge (3 sector zones) and hold ring while helping; righting the dinghy removes the sailor (' + r.sectors + ' sectors, ' + r.hold + ' hold ring, ' + r.after + ' sailors after)');
+      }
+
+      // ---- 7. storm: the sky darkens with S.time / T; the flash is a ramped burst, never faster than 3 per second, a soft swell under reduced motion
+      {
+        await open7('rib.storm', 'easy');
+        const rows = await pg.evaluate(async () => {
+          const i = KOS.App.run.inst, v = window.__v3dView, S = i.state, T = i.debug.AS.stormT, out = [];
+          for (const frac of [0, 0.25, 0.5, 0.75, 1]) {
+            S.time = frac * T - (frac === 1 ? 1e-9 : 0); for (let k = 0; k < 4; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+            const s = v.debug.sky; out.push({ frac, dark: s.dark, bg: s.bg, sun: s.sun, hemi: s.hemi, fog: s.fog, feed: i.view3dFeed().sky.dark });
+          }
+          return out;
+        });
+        ok(rows.every(r => Math.abs(r.dark - r.frac) < 1e-6 && Math.abs(r.feed - r.frac) < 1e-6), 'M7 B: rib.storm: the sky darkness is S.time / T (' + rows.map(r => r.dark.toFixed(2)).join(' ') + ')');
+        ok(rows.every((r, k) => k === 0 || (r.bg < rows[k - 1].bg && r.sun < rows[k - 1].sun && r.hemi < rows[k - 1].hemi)) && rows[0].bg === 1 && rows[4].bg < 0.45 && rows[4].sun < rows[0].sun * 0.4, 'M7 B: rib.storm: sky, sun and fill light dim step by step (sky ' + rows.map(r => r.bg.toFixed(2)).join(' ') + ', sun ' + rows.map(r => r.sun.toFixed(2)).join(' ') + ')');
+        ok(rows[4].fog !== rows[0].fog, 'M7 B: rib.storm: the haze turns grey (fog ' + rows[0].fog.toString(16) + ' -> ' + rows[4].fog.toString(16) + ')');
+        await open7('rib.tow', 'easy');
+        const plain = await pg.evaluate(async () => { for (let k = 0; k < 6; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); } const s = window.__v3dView.debug.sky, f = KOS.App.run.inst.view3dFeed(); return { on: s.on, bg: s.bg, feedSky: f.sky }; });
+        ok(plain.on === false && plain.bg === 1 && plain.feedSky === null, 'M7 B: another mission has no feed.sky and the plain day sky (' + JSON.stringify(plain) + ')');
+        // lightning in the real view: strikes forced every 100 ms for 3 s, then again under reduced motion; the level is sampled every frame
+        for (const reduced of [false, true]) {
+          await open7('rib.storm', 'easy', { reducedMotion: reduced });
+          const f = await pg.evaluate(async () => {
+            const i = KOS.App.run.inst, v = window.__v3dView, S = i.state; S.time = 100; const lv = [], t0 = performance.now();
+            let nextStrike = 0;
+            while (performance.now() - t0 < 3200) {
+              const tm = performance.now() - t0; if (tm >= nextStrike) { S.flash = 1; nextStrike += 100; } else S.flash = Math.max(0, S.flash - 0.08);
+              await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); lv.push([performance.now() - t0, v.debug.sky.flash]);
+            }
+            return lv;
+          });
+          let maxStep = 0, max = 0; const ups = [];
+          for (let k = 1; k < f.length; k++) { maxStep = Math.max(maxStep, Math.abs(f[k][1] - f[k - 1][1])); max = Math.max(max, f[k][1]); if (f[k - 1][1] < 0.5 && f[k][1] >= 0.5) ups.push(f[k][0]); }
+          let per = 0; for (let k = 0; k < ups.length; k++) { let n = 0; for (let j = k; j < ups.length && ups[j] < ups[k] + 1000; j++) n++; per = Math.max(per, n); }
+          if (!reduced) ok(f.length > 60 && max > 0.8 && ups.length >= 3 && per <= 3 && maxStep <= 0.26, 'M7 B: rib.storm: forced lightning every 0.1 s gives ' + ups.length + ' flashes in 3.2 s, at most ' + per + ' in any second (limit 3), peak ' + max.toFixed(2) + ', biggest step per frame ' + maxStep.toFixed(2) + ' (limit 0.25; ' + f.length + ' frames)');
+          else ok(f.length > 60 && max > 0.2 && max <= 0.4001 && ups.length === 0 && maxStep <= 0.08, 'M7 B: rib.storm under reduced motion: a soft swell, peak ' + max.toFixed(2) + ' (limit 0.40), no crossing of 0.5, biggest step per frame ' + maxStep.toFixed(3));
+        }
+      }
+
+      // ---- 8. the feed: cam.frame is the mission target, hud.nextMark too, a map window around RIB and target
+      {
+        await open7('rib.tow', 'easy');
+        const r = await pg.evaluate(() => { const i = KOS.App.run.inst, f = i.view3dFeed(), tg = i.mission.target(), fr = f.cam.frame(), mw = f.mapWindow, nm = f.hud.nextMark(); return { tg: tg && [tg.x, tg.y], fr: fr && [fr.x, fr.y], nm: nm && [nm.x, nm.y], mw: [mw.cx, mw.cy, mw.half], boat: [i.boat.x, i.boat.y], classes: f.classes.join(), def: f.cam.default, me: f.me === i.boat, boats: f.boats.length, want: 1 + i.optis.length + i.fleet.length }; });
+        ok(r.tg && r.fr[0] === r.tg[0] && r.fr[1] === r.tg[1] && r.nm[0] === r.tg[0] && r.classes === 'rib,opti' && r.def === 'chase' && r.me && r.boats === r.want && r.mw[2] >= 60 && Math.abs(r.mw[0] - (r.boat[0] + r.tg[0]) / 2) < 1e-9, 'M7 B: rib feed: cam.frame and hud.nextMark are M.target() (' + r.tg.map(q => q.toFixed(0)) + '), classes rib,opti, chase default, map window ' + r.mw.map(q => q.toFixed(0)));
+        await pg.evaluate(() => KOS.View3D.setCam('tv'));
+        const tv = await pg.evaluate(async () => { for (let k = 0; k < 40; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); } const v = window.__v3dView, i = KOS.App.run.inst; return { mode: v.debug.cam.mode, d: Math.hypot(v.debug.camera.position.x - i.boat.x, v.debug.camera.position.z - i.boat.y) }; });
+        ok(tv.mode === 'tv' && tv.d > 8, 'M7 B: the TV camera works in a RIB mission (' + tv.mode + ', ' + tv.d.toFixed(1) + ' m from the RIB)');
+      }
+
+      // ---- 9. the swamp and capsize look of an Optimist (the real model): setCrewMood and the lying-down hull, in the page
+      {
+        const r = await pg.evaluate(async () => {
+          const OP = await import('/view3d/boats/opti.js'), b = { x: 0, y: 0, heading: 0, speed: 0, heel: 0, boom: 0.1, awa: 1, aws: 5, twa: 1, tws: 5, hike: 0, cls: KOS.Boats.get('opti'), colors: { hull: '#ffffff' }, sailNo: 'DEN 1', water: 0, rudder: 0, tack: 'port', capsized: false };
+          const flat = { height: () => 0 }, cx = { waves: flat, t: 0, isPlayer: false, quality: { aiDetail: 'full' }, dist: 5 };
+          const view = OP.build(null, { boat: b }), full = view.full, y0 = full.boat.position.y, in0 = full.interior.color.getHex(), o = {};
+          view.setCrewMood('swamped', 0.8); o.sink = y0 - full.boat.position.y; o.blue = full.interior.color.b > full.interior.color.r;
+          view.setCrewMood('capsized'); o.sailorOut = !full.sailorG.visible; o.sinkCap = y0 - full.boat.position.y;
+          view.setCrewMood('normal'); o.restored = full.sailorG.visible && full.interior.color.getHex() === in0 && full.boat.position.y === y0;
+          for (let k = 0; k < 90; k++) view.update(b, 0.02, cx); o.r0 = Math.abs(view.root.rotation.z);
+          b.capsized = true; b.capsizeSide = -1; for (let k = 0; k < 120; k++) view.update(b, 0.02, cx); o.r1 = Math.abs(view.root.rotation.z);
+          const b2 = Object.assign({}, b); delete b2.water; const v2 = OP.build(null, { boat: b2 }); for (let k = 0; k < 120; k++) v2.update(b2, 0.02, cx); o.r2 = Math.abs(v2.root.rotation.z);
+          view.dispose(); v2.dispose(); return o;
+        });
+        ok(Math.abs(r.sink - 0.144) < 1e-9 && r.blue && r.sailorOut && Math.abs(r.sinkCap) < 1e-9 && r.restored, 'M7 B: Optimist setCrewMood: swamped sinks 0.18 x water (' + r.sink.toFixed(3) + ') and turns the interior blue; capsized takes the sailor out; normal restores');
+        ok(r.r0 < 0.3 && r.r1 > 1.3 && r.r2 < 0.3, 'M7 B: Optimist: a mode boat (water field) lies down when capsized (' + r.r0.toFixed(2) + ' -> ' + r.r1.toFixed(2) + ' rad), a boat without the field keeps the old behaviour (' + r.r2.toFixed(2) + ')');
+      }
+
+      // ---- 10. 2D -> 3D -> 2D: the 2D camera is where it was
+      for (const id of ['rib.tow', 'rib.rescue', 'rib.storm']) {
+        const r = await pg.evaluate(async id => {
+          KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, assist: 'easy', view3dBy: {} });
+          KOS.App.play(id, { force: true }); const i = KOS.App.run.inst; await new Promise(q => setTimeout(q, 3600));
+          for (let k = 0; k < 60; k++) i.scene.updateCamera(0.25);
+          const c0 = { x: i.scene.camera.x, y: i.scene.camera.y, z: i.scene.camera.zoom }, t0 = i.scene.target, ph = i.state.phase;
+          KOS.View3D.set(true); for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50));
+          await new Promise(q => setTimeout(q, 600));
+          KOS.View3D.set(false); await new Promise(q => setTimeout(q, 400));
+          for (let k = 0; k < 60; k++) i.scene.updateCamera(0.25);
+          const c1 = { x: i.scene.camera.x, y: i.scene.camera.y, z: i.scene.camera.zoom }, t1 = i.scene.target;
+          return { ph, d: Math.hypot(c1.x - c0.x, c1.y - c0.y), dz: Math.abs(c1.z / c0.z - 1), sameTarget: t0 === t1 && t1 === i.boat, active: KOS.View3D.active, w: i.scene.w, canvas: !document.getElementById('view3d-canvas') };
+        }, id);
+        ok(r.ph === 'go' && r.active === false && r.sameTarget && r.d < 1 && r.dz < 0.05 && r.canvas && r.w > 100, 'M7 B: ' + id + ' 2D -> 3D -> 2D: the 2D camera is ' + r.d.toFixed(3) + ' m (limit 1) and ' + (r.dz * 100).toFixed(1) + ' % zoom from where it was, still following the RIB, 3D canvas gone');
+      }
+      ok(cerrs.length === 0, 'M7 B: no page errors' + (cerrs.length ? ': ' + cerrs.slice(0, 3).join(' | ') : ''));
+      const lazy = ['/view3d/layers/ropes.js', '/view3d/layers/zones.js', '/view3d/layers/marks.js', '/view3d/layers/pickups.js', '/view3d/layers/people.js', '/view3d/boats/rib.js'];
+      ok(lazy.every(f => reqs.some(u => u.includes(f))) && reqs.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')), 'M7 B: the layer files and the RIB model are lazy same-origin loads, nothing third-party');
+      await c7.close();
+    }
+    // ---- M7: the 2D look and numbers did not change: the golden captured from the unmodified rib.js (18 cases: 3 assists x 6 times, 3 dinghies on the line)
+    {
+      const CAP7 = require('./capture-rib-golden'), fixture = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/fixtures/rib-rope-golden.json'), 'utf8'));
+      const cap = await CAP7.capture(browser, srv.url + '?world=true');
+      const cases = cap.cases.map(c => { const d = Object.assign({}, c); delete d.info; return d; });
+      const diff = []; cases.forEach((c, i) => { if (JSON.stringify(c) !== JSON.stringify(fixture.cases[i])) diff.push(i); });
+      ok(cap.errs.length === 0 && cases.length === fixture.cases.length && cases.length === 18, 'M7 B: rib golden: ' + cases.length + ' cases captured from the refactored rib.js (' + cap.errs.length + ' page errors)');
+      ok(diff.length === 0, 'M7 B: rib golden: every case equals the fixture captured from the old rib.js: rope ends, control point, colour, slack dot and the hash of the whole 2D world overlay (' + diff.length + ' differ' + (diff.length ? ', first at ' + diff[0] + ' ' + fixture.cases[diff[0]].assist + '/' + fixture.cases[diff[0]].k : '') + ')');
+      const bad = []; let nr = 0;
+      const near = (a, b, tag) => { if (!(Math.abs(a - b) <= 1e-9)) bad.push(tag); };
+      cap.cases.forEach((c, ci) => {
+        if (!c.info || c.info.length !== 3) { bad.push(ci + ' no info'); return; }
+        c.info.forEach((g, k) => {
+          nr++; const d = c.drawn[k], tag = ci + '/' + k, inp = c.inputs[k];
+          near(g.A.x, d.A.x, tag + 'Ax'); near(g.A.y, d.A.y, tag + 'Ay'); near(g.B.x, d.B.x, tag + 'Bx'); near(g.B.y, d.B.y, tag + 'By');
+          const jit = g.q > 0.6 ? Math.sin(c.t * 70 + k) * 0.06 * g.q : 0;
+          near((g.A.x + g.B.x) / 2 - g.ny * (g.sag + jit), d.ctrl.x, tag + 'cx'); near((g.A.y + g.B.y) / 2 + g.nx * (g.sag + jit), d.ctrl.y, tag + 'cy');
+          near(g.mid.x - g.ny * jit, d.ctrl.x, tag + 'midx'); near(g.mid.y + g.nx * jit, d.ctrl.y, tag + 'midy');
+          if (g.col !== d.col) bad.push(tag + ' col ' + g.col + '/' + d.col);
+          near(g.q, Math.max(0, Math.min(1, inp.tension / inp.snap)), tag + 'q'); near(g.A.x, inp.lead.x, tag + 'inA'); near(g.B.y, inp.bow.y, tag + 'inB');
+          if ((g.slack > 0.6) !== !!d.dot) bad.push(tag + ' dot');
+          if (g.jit !== (g.q > 0.6 ? 0.06 * g.q : 0)) bad.push(tag + ' jit');
+        });
+      });
+      ok(nr === 54 && bad.length === 0, 'M7 B: rib golden: ropeGeom() equals what the old drawRopes drew within 1e-9 (' + nr + ' ropes: ends, control point with the 70 Hz shiver, colour class, slack dot, q from tension / snap)' + (bad.length ? ': ' + bad.slice(0, 5).join(', ') : ''));
+      const snaps = await (async () => { const p = await (await browser.newContext()).newPage(); await p.goto(srv.url + '?world=true'); await p.waitForFunction(() => window.KOS && KOS.App, null, { timeout: 20000 }); const r = await p.evaluate(() => ['easy', 'normal', 'pro'].map(a => { KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, assist: a }); KOS.App.play('rib.tow', { force: true }); cancelAnimationFrame(KOS.App.run.raf); return KOS.App.run.inst.debug.AS.snap; })); await p.context().close(); return r; })();
+      ok(snaps.every((s, k) => s === CAP7.SNAP[['easy', 'normal', 'pro'][k]]), 'M7 B: rib golden: the snap loads recorded in the capture (1700, 1150, 900) are the mode\'s own (' + snaps + ')');
+    }
+    // ---- M7: trace equality, 3D off vs on, on the SAME http URL (?world=true), seeded Math.random, autopilot, sim time
+    {
+      const trace = async (id, on) => {
+        const cx = await browser.newContext({ viewport: { width: 1100, height: 650 } });
+        await cx.addInitScript(() => { window.__KOS_V3D_TEST = true; let s = 777; Math.random = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; });
+        const p = await cx.newPage(), perr = [];
+        p.on('pageerror', e => perr.push(e.message));
+        await p.goto(BASE);
+        await p.waitForFunction(() => window.KOS && KOS.App && KOS.Perf && KOS.View3D, null, { timeout: 20000 });
+        const r = await p.evaluate(async ([id, on]) => {
+          KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, assist: 'easy', view3dBy: {} });
+          KOS.App.play(id, { force: true }); const i = KOS.App.run.inst; i.skipIntro(); cancelAnimationFrame(KOS.App.run.raf);
+          i.setAutopilot(true); KOS.App.run.host.finish = () => {};
+          if (on) { KOS.View3D.set(true); for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50)); for (let k = 0; k < 6; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); } for (let k = 0; k < 200 && window.__v3dView.debug.layers.size < 5; k++) { await new Promise(q => setTimeout(q, 50)); KOS.View3D.frame(0.5); } }
+          const S = i.state, b = i.boat, out = [];
+          for (let k = 1; k <= 60 * 150; k++) {
+            i.update(KOS.DT);
+            if (k % 60 === 0) {
+              out.push([k, b.x, b.y, b.heading, b.speed, b.vx, b.vy, S.time, S.phase, S.flash, S.holdT, S.mishaps, S.swamps, S.wakes, S.bumps, i.chain.length,
+                i.optis.map(o => [o.x, o.y, o.heading, o.tension, o.state, o.water, o.capsized]), i.marks.length, i.items.length, i.fleet.map(o => [o.x, o.y])]);
+              if (on) KOS.View3D.frame(0.5);
+            }
+          }
+          return { out, active: KOS.View3D.active, layers: window.__v3dView ? window.__v3dView.debug.layers.size : 0, phase: S.phase };
+        }, [id, on]);
+        await cx.close();
+        return Object.assign(r, { perr });
+      };
+      for (const id of ['rib.tow', 'rib.rescue', 'rib.storm']) {
+        const off = await trace(id, false), on = await trace(id, true);
+        const same = JSON.stringify(off.out) === JSON.stringify(on.out), last = off.out[off.out.length - 1];
+        ok(on.active === true && on.layers === 5 && off.active === false && off.out.length === 150 && same && off.perr.length === 0 && on.perr.length === 0, 'M7 B: trace equality ' + id + ': 150 s of sim time, 3D off and on give the same RIB, dinghies, line, score and state at every second (' + off.out.length + ' samples, ' + on.layers + ' layers; ended ' + off.phase + ', ' + last[15] + ' on the line)' + (same ? '' : ' first difference at sample ' + off.out.findIndex((q, k) => JSON.stringify(q) !== JSON.stringify(on.out[k]))));
+      }
+    }
+
     ok(errs.length === 0, 'B: no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
     await ctx.close();
   } finally {

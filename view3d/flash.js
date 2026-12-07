@@ -8,11 +8,11 @@
 export const RULES = { maxPerSecond: 3, rise: 0.12, fall: 0.35, riseReduced: 0.4, fallReduced: 0.7, peakReduced: 0.4 };
 
 export function createFlash(reduced) {
-  let level = 0, peak = 0, phase = 'idle', prev = 0, clock = -10, lastStart = -10;
+  let level = 0, peak = 0, phase = 'idle', prev = 0, clock = 0, lastStart = -1e9;
   return {
     step(dt, raw) {
       const red = !!(reduced && reduced());
-      const d = Math.min(Math.max(dt || 0, 0), 0.04); // a long frame (a slow device, a hidden tab) must not make a one-step jump
+      const d = Math.min(Math.max(dt || 0, 0), RULES.rise / 4); // a long frame (a slow device, a hidden tab) must not make a one-step jump: a quarter of the rise at most
       clock += d;
       raw = raw || 0;
       if (raw - prev > 0.2 && clock - lastStart >= 1 / RULES.maxPerSecond) {
