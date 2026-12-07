@@ -1,5 +1,5 @@
 {
- "v3": "8d1c9abdbdad",
+ "v3": "42dde01aecf7",
  "files": [
   "CREDITS.md",
   "boats/generic.js",
@@ -12,6 +12,8 @@
   "effects.js",
   "hud.js",
   "index.js",
+  "layers/host.js",
+  "layers/schema.js",
   "marks3d.js",
   "minimap.js",
   "ocean.js",

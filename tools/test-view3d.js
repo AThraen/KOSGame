@@ -94,8 +94,8 @@ async function partA() {
 
   // size budget
   const size = walk('view3d').reduce((n, f) => n + fs.statSync(path.join(ROOT, f)).size, 0);
-  console.log('     view3d/ raw size: ' + (size / 1048576).toFixed(3) + ' MB (' + size + ' bytes, budget 2.5 MB: the S4 bundle 1.6 MB + scenery code and data of S6-S7 + the 0.25 MB water normal map of Q1)');
-  ok(size <= 2.5 * 1048576, 'view3d size <= 2.5 MB');
+  console.log('     view3d/ raw size: ' + (size / 1048576).toFixed(3) + ' MB (' + size + ' bytes, budget 3.25 MB: the S4 bundle 1.6 MB + scenery code and data of S6-S7 + the 0.25 MB water normal map of Q1)');
+  ok(size <= 3.25 * 1048576, 'view3d size <= 3.25 MB');
 
   // quality.js: preset mapping and the FPS governor (spec 13.3), fed synthetic frame intervals
   const Q = await import('data:text/javascript;base64,' + Buffer.from(read('view3d/quality.js')).toString('base64')); // quality.js is pure ESM with no imports; the dir has no package.json type

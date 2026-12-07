@@ -300,11 +300,42 @@ function shaderWater(waves, sunDir, flat, fog) {
   return mesh;
 }
 
-/** opts: {waves, sunDir, preset, fog: THREE.FogExp2}. Returns an object3D with update(t, camPos, centre) and dispose(). */
-export function createOcean({ waves, sunDir, preset, fog, normals }) {
+function createWater({ waves, sunDir, preset, fog, normals }) {
   const w = preset.water === 'reflect'
     ? reflectWater(waves, sunDir, normals || waterNormals(), Math.max(128, 1024 * (preset.reflectRes || 0.5) | 0), normals ? null : fn => { waiting.add(fn); })
     : shaderWater(waves, sunDir, preset.water === 'flat', fog);
   w.renderOrder = 2;
+  return w;
+}
+
+// Depth tint (spec 7.1): the water colour near the player follows the depth of the feed's CURRENT venue. A 1-D lookup (depth -> tint amount) is
+// baked per venue object and re-baked whenever the feed hands over a different one (nav's shoal copy, dock's basin); deep water keeps the base colour exactly.
+const RAMP_N = 32, SHALLOW = 0x3f8f84, TINT_EVERY = 6;
+function bakeRamp(W, venue) {
+  let top = 0; // deepest sampled point of the venue's coverage (clamped): the ramp spans 0..top
+  if (W && W.depthAt) for (let i = 0; i < 12; i++) for (let j = 0; j < 12; j++) { const d = W.depthAt(venue, -1700 + i * 400, -2400 + j * 400); if (d > top) top = d; }
+  const scale = Math.max(4, Math.min(20, top || 8)), ramp = new Float32Array(RAMP_N);
+  for (let i = 0; i < RAMP_N; i++) { const x = Math.min(1, Math.max(0, (i / (RAMP_N - 1) * scale - 0.5) / (scale * 0.5))); ramp[i] = 1 - x * x * (3 - 2 * x); }
+  return { scale, ramp };
+}
+
+/** opts: {waves, sunDir, preset, fog: THREE.FogExp2}. Returns an object3D with update(t, camPos, centre), setVenue(venue) and dispose(). */
+export function createOcean(o) {
+  const w = createWater(o);
+  const mat = w.material, col = mat.uniforms.waterColor ? mat.uniforms.waterColor.value : mat.uniforms.deep.value;
+  const base = col.clone(), shallow = new THREE.Color(SHALLOW), mix = new THREE.Color();
+  let venue = null, baked = null, k = 0, kt = 0, n = 0;
+  const upd = w.update;
+  w.setVenue = v => { if (v && v !== venue) { venue = v; baked = null; } }; // a different venue object: re-bake the lookup on the next update
+  w.tintAmount = () => k;
+  w.update = (t, cam, centre) => {
+    upd(t, cam, centre);
+    const W = globalThis.KOS && globalThis.KOS.World;
+    if (venue && W && W.depthAt) {
+      if (!baked) { baked = bakeRamp(W, venue); n = 0; }
+      if (n++ % TINT_EVERY === 0) { let d = W.depthAt(venue, centre.x, centre.z); if (!(d >= 0)) d = 0; const f = Math.min(1, Math.max(0, d / baked.scale)) * (RAMP_N - 1), i = Math.min(RAMP_N - 2, f | 0); kt = baked.ramp[i] + (baked.ramp[i + 1] - baked.ramp[i]) * (f - i); }
+    } else kt = 0;
+    if (Math.abs(kt - k) > 1e-3) { k += (kt - k) * 0.15; mix.copy(base).lerp(shallow, k * 0.6); col.copy(mix); }
+  };
   return w;
 }

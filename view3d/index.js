@@ -13,7 +13,8 @@ import * as THREE from './vendor/three.module.min.js';
 import { PRESETS, setPreset, createGovernor, createParts, createProbe } from './quality.js';
 import { Waves, createOcean, createSky, sunDirection } from './ocean.js';
 import { createScenery } from './scenery.js';
-import { make as makeBoat } from './boats/registry.js';
+import { make as makeBoat, preload as preloadClasses } from './boats/registry.js';
+import { createLayerHost } from './layers/host.js';
 import { createMarks3d } from './marks3d.js';
 import { createWake, createSpray } from './effects.js';
 import { createCameras, fovFor, IDS } from './cameras.js';
@@ -42,7 +43,7 @@ export function create(host, feed, opts) {
   const canvas = opts.canvas;
   let preset = setPreset(opts.preset || 'med');
   let renderer = null, scene = null, camera = null, ocean = null, sky = null, sun = null, hemi = null, waves = null;
-  let views = new Map(), marks = null;
+  let views = new Map(), marks = null, layerHost = null;
   let camId = IDS.includes(opts.camera) ? opts.camera : 'cockpit', cams = null, lookPtr = null, hud = null, minimap = null;
   let lost = false, lostCount = 0, destroyed = false, loseExt = null;
   let feedMe = null, lastT = 0, windKey = '', lastWall = 0, pending = null;
@@ -95,6 +96,7 @@ export function create(host, feed, opts) {
     cams = createCameras({ camera, waves, isLand: (x, y) => { const W = globalThis.KOS && globalThis.KOS.World, v = feed().venue; return !!(W && W.isLand && v && W.isLand(v, x, y)); }, reduced: () => { try { return !!globalThis.KOS.Storage.settings().reducedMotion; } catch (e) { return false; } } });
     cams.setMode(camId);
     views = new Map();
+    layerHost = createLayerHost({ THREE, scene, ctx: {}, warn: globalThis.__KOS_V3D_TEST ? m => console.warn(m) : null });
     if (f.course) marks = createMarks3d(scene, f); // a race: marks, lines and committee boats straight from the course
     addScenery();
     resize();
@@ -130,6 +132,7 @@ export function create(host, feed, opts) {
   function disposeScene() {
     sceneryGen++;
     for (const v of views.values()) disposeView(v);
+    if (layerHost) { layerHost.dispose(); layerHost = null; }
     if (marks) { marks.dispose(); marks = null; }
     if (scenery) { parts.remove(scenery); scenery.dispose(); scenery = null; }
     showCredit(false);
@@ -174,6 +177,9 @@ export function create(host, feed, opts) {
     if (v.wake) v.wake.update(dt, t, { x: b.x, z: b.y, heading: b.heading, speed: sp, sternX: b.x - fx * len / 2, sternZ: b.y - fy * len / 2 });
     if (v.spray) v.spray.update(dt, { bowX: b.x + fx * len / 2, bowY: m.pose.heave + 0.15, bowZ: b.y + fy * len / 2, fwdX: fx, fwdZ: fy, rx: -fy, rz: fx, speed: sp, slam: Math.min(1, m.slam) });
   }
+  // a stand-in for the player's model when `me` is a hidden anchor and the feed names no visible camera focus: just a pose for the camera
+  const anchor = { root: new THREE.Object3D(), head: new THREE.Vector3(0, 1.2, 0), pose: { heave: 0 } };
+  function anchorModel(me) { anchor.root.position.set(me.x, 0, me.y); anchor.root.rotation.set(0, -me.heading, 0); return anchor; }
   function hideView(v) { v.model.root.visible = false; if (v.wake) { v.wake.dispose(); v.wake = null; } if (v.spray) { v.spray.dispose(); v.spray = null; } }
 
   function frame(alpha) {
@@ -206,16 +212,30 @@ export function create(host, feed, opts) {
       if (draw.has(b)) poseBoat(b, boatView(b, b === me), dt, t, dOf(b));
       else { const v = views.get(b); if (v) hideView(v); }
     }
-    const mv = boatView(me, true);
-    mv.model.root.updateMatrixWorld(true);
+    // boats that left the feed are disposed now (never `me`); a hidden anchor `me` (live watch) gets no model and no pose
+    if (views.size) {
+      let present = null;
+      for (const [b, v] of views) {
+        if (b === me) continue;
+        if (!present) present = new Set(f.boats);
+        if (!present.has(b)) { disposeView(v); scene.remove(v.model.root); views.delete(b); }
+      }
+    }
+    let mv = null;
+    if (me.hidden) { const hv = views.get(me); if (hv) hideView(hv); } else mv = boatView(me, true);
+    const fc = f.cam && f.cam.focus, fv = fc && views.get(fc);
+    const camModel = (fv && fv.model.root.visible && fv.model) || (mv && mv.model) || anchorModel(me);
+    camModel.root.updateMatrixWorld(true);
     camera.layers.enable(0); if (camId === 'cockpit') camera.layers.disable(1); else camera.layers.enable(1); // the player's vest and arms show from outside only
+    if (layerHost) layerHost.update(f.layers, t, dt, waves, f);
+    if (ocean.setVenue) ocean.setVenue(f.venue);
     if (marks && f.course) { marks.update(t, waves, f.wind.dir != null ? f.wind.dir : f.wind.base.dir, f.hud.nextMark()); if (preset.id === 'low') marks.beacon.visible = false; } // the beacon is high and med only (spec 11.2)
     if (poseOverride) {
       const p = poseOverride;
       camera.position.set(p.x, p.eye, p.y); camera.lookAt(p.tx, p.th, p.ty);
       if (p.fov && camera.fov !== p.fov) { camera.fov = p.fov; camera.updateProjectionMatrix(); }
     } else {
-      cams.update(dt, { me, model: mv.model, t, windDir: f.wind.dir != null ? f.wind.dir : f.wind.base.dir, course: f.course, phase: f.state && f.state.phase });
+      cams.update(dt, { me, model: camModel, t, windDir: f.wind.dir != null ? f.wind.dir : f.wind.base.dir, course: f.course, phase: f.state && f.state.phase });
     }
     camera.updateMatrixWorld(true);
     if (hud) hud.update(f, dt, camera);
@@ -324,12 +344,14 @@ export function create(host, feed, opts) {
 
   const api = {
     frame, resize, setCamera, setQuality, destroy, parts,
+    /** The class ids the feed needs models for (see classesOf below). */
+    classesOf,
     text(str, color, x, y) { const me = feedMe; if (hud && (x == null || !me || Math.hypot(x - me.x, y - me.y) < 25)) hud.text(str, color); },
     toggleMap() { if (!minimap) return null; mapOn = minimap.toggle(); return mapOn; },
     get preset() { return preset.id; },
     get probing() { return !!probe; },
     debug: {
-      get renderer() { return renderer; }, get scenery() { return scenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get views() { return views; }, get cam() { return cams; }, get hud() { return hud; }, get minimap() { return minimap; }, get waves() { return waves; },
+      get renderer() { return renderer; }, get scenery() { return scenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get views() { return views; }, get layers() { return layerHost; }, get cam() { return cams; }, get hud() { return hud; }, get minimap() { return minimap; }, get waves() { return waves; },
       // fixed camera pose for tests and reference shots: {x, y, eye, tx, ty, th, fov} in game metres (y south), or null to release it
       setPose(p) { poseOverride = p || null; if (!p) resize(); }, get scene() { return scene; }, loseContext() { loseExt = renderer.getContext().getExtension('WEBGL_lose_context'); if (loseExt) loseExt.loseContext(); return !!loseExt; }, restoreContext() { if (loseExt) loseExt.restoreContext(); } }, // getExtension returns null while the context is lost: keep it
   };
@@ -337,4 +359,12 @@ export function create(host, feed, opts) {
   return api;
 }
 
+/** The class ids a feed needs models for: feed.classes, else the classes of feed.boats. */
+export function classesOf(f) {
+  if (!f) return [];
+  if (Array.isArray(f.classes)) return f.classes.slice();
+  return [...new Set((f.boats || []).map(b => b.cls && b.cls.id).filter(Boolean))];
+}
+/** Load the models of the given classes (never rejects). The facade awaits this before create(), which itself never awaits. */
+export function preload(ids) { return preloadClasses(ids); }
 export { PRESETS };
