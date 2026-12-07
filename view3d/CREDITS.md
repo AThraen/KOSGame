@@ -41,9 +41,9 @@ The raw OSM extracts used by `tools/bake-view3d.js` are not committed (`tools/da
 
 `club.js` draws the KØS club area (clubhouse, gear sheds, houses, dinghy park, sauna, flags, rock revetment, jetty and pier furniture) from the OSM-derived footprints in `data/scenery-true.json` and the KOS.World map. All textures are drawn at runtime on a canvas by code (boards, glass, asphalt, gravel, concrete, facades, flags); no image file was added and no photograph, screenshot or Google imagery was used, copied, textured from or traced.
 
-## Boat models (M2a: tera, ilca; `boats/kit.js`, `boats/classes.json`)
+## Boat models (M2a: tera, ilca; M2b: zest, feva; M3: 29er, H-boat, J/70; `boats/kit.js`, `boats/classes.json`)
 
 Procedural, built in code from `KOS.Boats` (length, beam, sail area, colours) and the sail number. No photographs, no imagery and no third-party models were used.
-The **mast heights and boom lengths are the builder's own rounded values**, not published class figures: Tera mast 3.4 m / boom 2.1 m, ILCA mast 4.9 m / boom 2.9 m, Zest mast 4.6 m / boom 2.3 m, Feva mast 4.9 m / boom 2.5 m
-(Optimist 2.36 m / 2.0 m, from the earlier model). The sail outlines are fitted so each cloth has the game's own sail area (`cls.sailArea` split by `jibShare` into main and jib, the Feva gennaker 1.0 x `sailArea`; within 8 percent, asserted by
-`tools/test-view3d-modes.js`); the hull stations, deck widths and body poses are likewise the builder's own approximations (the eye points follow the spec table 5.1).
+The **mast heights and boom lengths are the builder's own rounded values**, not published class figures: Tera mast 3.4 m / boom 2.1 m, ILCA mast 4.9 m / boom 2.9 m, Zest mast 4.6 m / boom 2.3 m, Feva mast 4.9 m / boom 2.5 m, 29er mast 6.0 m / boom 3.1 m, H-boat mast 9.5 m / boom 3.4 m, J/70 mast 9.4 m / boom 3.4 m
+(Optimist 2.36 m / 2.0 m, from the earlier model). The sail outlines are fitted so each cloth has the game's own sail area (`cls.sailArea` split by `jibShare` into main and jib, the Feva and 29er gennakers 1.0 x `sailArea`, the H-boat spinnaker 1.1 x and the J/70 gennaker 1.7 x (the two big cloths are roached, so the corner triangle is smaller than the cloth); within 8 percent, asserted by
+`tools/test-view3d-modes.js`); the hull stations, deck widths and body poses are likewise the builder's own approximations (the eye points follow the spec table 5.1). The keel fins, bulbs, spade rudders, coachroofs, coamings, trapeze wire and crew poses of the 29er, H-boat and J/70 are likewise drawn from the builder's own numbers; no photograph, imagery or third-party model was used.

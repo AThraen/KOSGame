@@ -1,5 +1,5 @@
 {
- "_doc": "Rig table of the 3D boat models (modes spec 12.2). One row per class with a registered model (all nine from M3). jib (sloop rigs) = a sail outline like sail plus tackY (jib tack height above the deck), stayZ (forestay foot) and rake (luff lean aft per metre of height); kite = { kind, area m2, sprit = bowsprit travel m }. Lengths in metres; sail corners are (chord along the boom, height above the boom): foot = clew chord, luff = throat height, headX/headH = peak. eye = the cockpit head point at hike 0 (h0) and full hike (h1), boat-local x (starboard), y (up), z (aft). Mast and boom are the builder's own rounded values (view3d/CREDITS.md). tera.js, ilca.js, zest.js and feva.js export the same row as ROW; tools/test-view3d-modes.js keeps the two equal.",
+ "_doc": "Rig table of the 3D boat models (modes spec 12.2). One row per class, in KOS.Boats.ids order (all nine since M3; the RIB row is a motor boat with no rig: the numbers are zero, its model arrives with M4). jib (sloop rigs) = a sail outline like sail plus tackY (jib tack height above the deck), stayZ (forestay foot) and rake (luff lean aft per metre of height); kite = { kind, area m2, sprit = bowsprit travel m }. Lengths in metres; sail corners are (chord along the boom, height above the boom): foot = clew chord, luff = throat height, headX/headH = peak. eye = the cockpit head point at hike 0 (h0) and full hike (h1), boat-local x (starboard), y (up), z (aft). Mast and boom are the builder's own rounded values (view3d/CREDITS.md). tera.js, ilca.js, zest.js, feva.js, skiff29.js, hboat.js and j70.js export the same row as ROW; tools/test-view3d-modes.js keeps the two equal.",
  "opti": {
   "mast": 2.36,
   "boom": 2,
@@ -66,36 +66,53 @@
    ]
   }
  },
- "ilca": {
+ "feva": {
   "mast": 4.9,
-  "boom": 2.9,
-  "boomY": 0.95,
-  "mastZ": -0.93,
+  "boom": 2.5,
+  "boomY": 0.8,
+  "mastZ": -0.6,
   "sail": {
-   "foot": 2.85,
-   "luff": 3.9,
-   "headX": 0.85,
-   "headH": 3.85
+   "foot": 2.45,
+   "luff": 4,
+   "headX": 0.32,
+   "headH": 4.05
   },
-  "jib": null,
-  "kite": null,
+  "jib": {
+   "foot": 1.6,
+   "luff": 3,
+   "headX": 0.04,
+   "headH": 3,
+   "tackY": 0.52,
+   "stayZ": -1.72,
+   "rake": 0.34
+  },
+  "kite": {
+   "kind": "asym",
+   "area": 8,
+   "sprit": 0.9
+  },
   "crew": [
    {
     "role": "helm",
-    "seat": "windward deck",
-    "hike": "strap, hard"
+    "seat": "side deck, aft",
+    "hike": "strap"
+   },
+   {
+    "role": "crew",
+    "seat": "side deck, forward (bow to hoist)",
+    "hike": "strap"
    }
   ],
   "eye": {
    "h0": [
     0.5,
-    1.1,
-    0.7
+    1.05,
+    0.95
    ],
    "h1": [
-    1.05,
-    0.85,
-    0.75
+    0.88,
+    0.88,
+    1
    ]
   }
  },
@@ -145,53 +162,225 @@
    ]
   }
  },
- "feva": {
+ "ilca": {
   "mast": 4.9,
-  "boom": 2.5,
-  "boomY": 0.8,
-  "mastZ": -0.6,
+  "boom": 2.9,
+  "boomY": 0.95,
+  "mastZ": -0.93,
   "sail": {
-   "foot": 2.45,
-   "luff": 4,
-   "headX": 0.32,
-   "headH": 4.05
+   "foot": 2.85,
+   "luff": 3.9,
+   "headX": 0.85,
+   "headH": 3.85
   },
-  "jib": {
-   "foot": 1.6,
-   "luff": 3,
-   "headX": 0.04,
-   "headH": 3,
-   "tackY": 0.52,
-   "stayZ": -1.72,
-   "rake": 0.34
-  },
-  "kite": {
-   "kind": "asym",
-   "area": 8,
-   "sprit": 0.9
-  },
+  "jib": null,
+  "kite": null,
   "crew": [
    {
     "role": "helm",
-    "seat": "side deck, aft",
-    "hike": "strap"
-   },
-   {
-    "role": "crew",
-    "seat": "side deck, forward (bow to hoist)",
-    "hike": "strap"
+    "seat": "windward deck",
+    "hike": "strap, hard"
    }
   ],
   "eye": {
    "h0": [
     0.5,
-    1.05,
-    0.95
+    1.1,
+    0.7
    ],
    "h1": [
-    0.88,
-    0.88,
-    1
+    1.05,
+    0.85,
+    0.75
+   ]
+  }
+ },
+ "29er": {
+  "mast": 6,
+  "boom": 3.1,
+  "boomY": 0.8,
+  "mastZ": -0.8,
+  "sail": {
+   "foot": 3.1,
+   "luff": 4.95,
+   "headX": 0.45,
+   "headH": 5
+  },
+  "jib": {
+   "foot": 1.75,
+   "luff": 4.3,
+   "headX": 0.04,
+   "headH": 4.3,
+   "tackY": 0.45,
+   "stayZ": -1.95,
+   "rake": 0.256
+  },
+  "kite": {
+   "kind": "asym",
+   "area": 12.5,
+   "sprit": 1.2
+  },
+  "crew": [
+   {
+    "role": "helm",
+    "seat": "hiking, aft rail",
+    "hike": "strap, hard"
+   },
+   {
+    "role": "crew",
+    "seat": "trapeze (wire from the hounds)",
+    "hike": "out to 1.3 m"
+   }
+  ],
+  "eye": {
+   "h0": [
+    0.6,
+    1.15,
+    1.1
+   ],
+   "h1": [
+    1.2,
+    0.8,
+    1.15
+   ]
+  }
+ },
+ "hboat": {
+  "mast": 9.5,
+  "boom": 3.4,
+  "boomY": 1.5,
+  "mastZ": -1.45,
+  "sail": {
+   "foot": 3.4,
+   "luff": 7.9,
+   "headX": 1.5,
+   "headH": 7.95
+  },
+  "jib": {
+   "foot": 2.5,
+   "luff": 8.45,
+   "headX": 0.04,
+   "headH": 8.45,
+   "tackY": 0.75,
+   "stayZ": -3.7,
+   "rake": 0.26
+  },
+  "kite": {
+   "kind": "sym",
+   "area": 33,
+   "sprit": 2.4
+  },
+  "crew": [
+   {
+    "role": "helm",
+    "seat": "windward side deck, aft",
+    "hike": "barely"
+   },
+   {
+    "role": "jib trimmer",
+    "seat": "windward side deck, cockpit"
+   },
+   {
+    "role": "crew",
+    "seat": "windward side deck, amidships"
+   }
+  ],
+  "eye": {
+   "h0": [
+    0.55,
+    1.55,
+    1.45
+   ],
+   "h1": [
+    0.75,
+    1.45,
+    1.5
+   ]
+  }
+ },
+ "j70": {
+  "mast": 9.4,
+  "boom": 3.4,
+  "boomY": 1.15,
+  "mastZ": -0.95,
+  "sail": {
+   "foot": 3.4,
+   "luff": 8,
+   "headX": 2.3,
+   "headH": 8.05
+  },
+  "jib": {
+   "foot": 2.6,
+   "luff": 7.6,
+   "headX": 0.04,
+   "headH": 7.6,
+   "tackY": 0.8,
+   "stayZ": -3,
+   "rake": 0.2628
+  },
+  "kite": {
+   "kind": "asym",
+   "area": 56.1,
+   "sprit": 1.4
+  },
+  "crew": [
+   {
+    "role": "helm",
+    "seat": "windward rail, aft",
+    "hike": "rail"
+   },
+   {
+    "role": "main trimmer",
+    "seat": "windward side deck"
+   },
+   {
+    "role": "jib trimmer",
+    "seat": "windward side deck"
+   },
+   {
+    "role": "bow person",
+    "seat": "windward side deck, forward (to the bow for the kite)"
+   }
+  ],
+  "eye": {
+   "h0": [
+    0.7,
+    1.45,
+    1.55
+   ],
+   "h1": [
+    0.85,
+    1.35,
+    1.6
+   ]
+  }
+ },
+ "rib": {
+  "mast": 0,
+  "boom": 0,
+  "boomY": 0,
+  "mastZ": 0,
+  "sail": null,
+  "jib": null,
+  "kite": null,
+  "motor": true,
+  "crew": [
+   {
+    "role": "helm",
+    "seat": "behind the console",
+    "hike": "none"
+   }
+  ],
+  "eye": {
+   "h0": [
+    0,
+    1.55,
+    0.35
+   ],
+   "h1": [
+    0,
+    1.55,
+    0.35
    ]
   }
  }

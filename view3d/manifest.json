@@ -1,14 +1,17 @@
 {
- "v3": "0d48476a9c75",
+ "v3": "2b9758c2c8b6",
  "files": [
   "CREDITS.md",
   "boats/classes.json",
   "boats/feva.js",
   "boats/generic.js",
+  "boats/hboat.js",
   "boats/ilca.js",
+  "boats/j70.js",
   "boats/kit.js",
   "boats/opti.js",
   "boats/registry.js",
+  "boats/skiff29.js",
   "boats/tera.js",
   "boats/zest.js",
   "cameras.js",

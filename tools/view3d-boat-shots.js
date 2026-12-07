@@ -3,16 +3,16 @@
 // Output: docs/screenshots/view3d-boats/<class>-<pose>-<preset>.jpg plus one metrics line per shot (draw calls, triangles, mean luminance).
 // The shots are for a human to look at (missing parts, wrong colours, floating crew): only "not empty, not black, not blown out" is asserted (exit code 1 otherwise).
 // Nothing here reads a photograph: the models are procedural and the poses are numbers.
-// usage: node tools/view3d-boat-shots.js [outDir] [--classes=opti,tera,ilca,zest,feva] [--presets=high,med] [--poses=side,three,cockpit,chase,kite,collapse]
-// kite / collapse: only for classes with a spinnaker (the Feva): the gennaker flying full / collapsing, seen from the leeward bow quarter
+// usage: node tools/view3d-boat-shots.js [outDir] [--classes=opti,tera,ilca,zest,feva,29er,hboat,j70] [--presets=high,med] [--poses=side,three,cockpit,chase,kite,collapse,trap]
+// kite / collapse: only for classes with a spinnaker (feva, 29er, hboat, j70): the gennaker or spinnaker flying full / collapsing, seen from the leeward bow quarter; trap: only for a class with trapeze (the 29er): the crew on the wire from the windward side
 const path = require('path');
 const fs = require('fs');
 const ROOT = path.resolve(__dirname, '..');
 const args = process.argv.slice(2), flag = (k, d) => { const a = args.find(x => x.startsWith('--' + k + '=')); return a ? a.slice(k.length + 3) : d; };
 const OUT = args.find(a => !a.startsWith('--')) || path.join(ROOT, 'docs', 'screenshots', 'view3d-boats');
-const CLASSES = flag('classes', 'opti,tera,ilca,zest,feva').split(',');
+const CLASSES = flag('classes', 'opti,tera,ilca,zest,feva,29er,hboat,j70').split(',');
 const PRESETS = flag('presets', 'high,med').split(',');
-const POSES = flag('poses', 'side,three,cockpit,chase,kite,collapse').split(',');
+const POSES = flag('poses', 'side,three,cockpit,chase,kite,collapse,trap').split(',');
 
 (async () => {
   const { chromium } = require(path.join(ROOT, 'node_modules', 'playwright'));
@@ -35,18 +35,21 @@ const POSES = flag('poses', 'side,three,cockpit,chase,kite,collapse').split(',')
     await page.waitForFunction(() => KOS.View3D.active, null, { timeout: 30000 });
     await page.waitForFunction(() => window.__v3dView && window.__v3dView.debug.sceneryReady, null, { timeout: 30000 });
     await page.waitForTimeout(1200);
-    const hasKite = await page.evaluate(() => KOS.App.run.inst.boat.cls.hasSpinnaker !== 'none');
+    const hasKite = await page.evaluate(() => KOS.App.run.inst.boat.cls.hasSpinnaker !== 'none'), hasTrap = await page.evaluate(() => !!KOS.App.run.inst.boat.cls.trapeze);
     for (const pose of POSES) {
       if ((pose === 'kite' || pose === 'collapse') && !hasKite) continue;
+      if (pose === 'trap' && !hasTrap) continue;
       const m = await page.evaluate(async pose => {
         const v = window.__v3dView, d = v.debug, b = KOS.App.run.inst.boat, L = b.cls.length;
+        const mv = d.views.get(b), mt = (mv && mv.model.info && mv.model.info.mastTop) || 0, fit = mt > 5.5 ? mt / 4.5 : 1; // tall rigs (29er, keelboats): the camera backs off so the rig and the crew both fit
         const fx = Math.sin(b.heading), fy = -Math.cos(b.heading), rx = -fy, ry = fx;
         const lee = b.tack === 'starboard' ? -1 : 1, kiteOn = pose === 'kite' || pose === 'collapse';
         const set = hike => { b.hike = hike; b.speed = Math.min(b.speed, 0.2); if (kiteOn) { b.spinnaker = true; b.spiCollapsed = pose === 'collapse'; } };
         const P = {
-          side: { hike: 0, p: { x: b.x + rx * (L * 1.5 + 2), y: b.y + ry * (L * 1.5 + 2), eye: 1.3, tx: b.x, ty: b.y, th: 1.0, fov: 46 } },
-          three: { hike: 1, p: { x: b.x + fx * (L * 0.9 + 1.5) + rx * (L * 0.8 + 1.5), y: b.y + fy * (L * 0.9 + 1.5) + ry * (L * 0.8 + 1.5), eye: 1.9, tx: b.x, ty: b.y, th: 1.1, fov: 52 } },
-          kite: { hike: 0.5, p: { x: b.x + fx * (L * 0.5) + lee * rx * (L * 1.2 + 4), y: b.y + fy * (L * 0.5) + lee * ry * (L * 1.2 + 4), eye: 2.4, tx: b.x, ty: b.y, th: 2.2, fov: 62 } },
+          side: { hike: 0, p: { x: b.x + rx * (L * 1.5 + 2) * fit, y: b.y + ry * (L * 1.5 + 2) * fit, eye: 1.3 * fit, tx: b.x, ty: b.y, th: 1.0 * fit, fov: 46 } },
+          three: { hike: 1, p: { x: b.x + (fx * (L * 0.9 + 1.5) + rx * (L * 0.8 + 1.5)) * fit, y: b.y + (fy * (L * 0.9 + 1.5) + ry * (L * 0.8 + 1.5)) * fit, eye: 1.9 * fit, tx: b.x, ty: b.y, th: 1.1 * fit, fov: 52 } },
+          trap: { hike: 1, p: { x: b.x + (b.tack === 'starboard' ? 1 : -1) * rx * 5.2 + fx * 0.8, y: b.y + (b.tack === 'starboard' ? 1 : -1) * ry * 5.2 + fy * 0.8, eye: 1.6, tx: b.x, ty: b.y, th: 0.9, fov: 50 } },
+          kite: { hike: 0.5, p: { x: b.x + fx * (L * 0.5) * fit + lee * rx * (L * 1.2 + 4) * fit, y: b.y + fy * (L * 0.5) * fit + lee * ry * (L * 1.2 + 4) * fit, eye: 2.4 * fit, tx: b.x, ty: b.y, th: 2.2 * fit, fov: 62 } },
         }[pose === 'collapse' ? 'kite' : pose];
         if (P) { KOS.View3D.setCam('chase'); } else KOS.View3D.setCam(pose === 'cockpit' ? 'cockpit' : 'chase');
         for (let i = 0; i < (kiteOn ? 130 : 40); i++) {

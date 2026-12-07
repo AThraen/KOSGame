@@ -7,7 +7,9 @@
 //   numberTexture(text, ...)     the sail-number canvas texture (class letters + number, optional window panel); null when there is no DOM (node tests)
 //   lowModel(spec)               hull box + one sail triangle (13 triangles) for far AI boats
 //   makeMaterials(colors)        one material set per model (so ghosting one boat never touches another)
-//   buildDinghy(opts, M)         the dinghy builder tera/ilca (una rig), zest and feva (main + jib, a second crew figure, feva: gennaker on a bowsprit) share; M is the class description
+//   buildDinghy(opts, M)         the builder every class model shares: tera/ilca (una rig), zest, feva (main + jib, crew figures, gennaker), 29er (trapeze, turtle), hboat, j70 (fin keel, coachroof,
+//                                spinnaker pole / retractable bowsprit, rail crew); M is the class description
+//   railBody(o) trapezePose(...) prism(...) finKeel(...) railBox(...)   keelboat and crew helpers (M3)
 // Boat-local frame: origin mid-hull on the waterline, -Z = bow, +X = starboard, +Y = up.
 import * as THREE from '../vendor/three.module.min.js';
 import { stretch, hullPose, sailState, createCockpitBody, createBodyPoser } from '../rig.js';
@@ -22,7 +24,7 @@ export function makeMaterials(colors) {
   const m = {
     hull: std(colors.hull || '#ffffff', 0.35), interior: std(0xbfc4c2, 0.8), deck: std(colors.deck || '#eeeeee', 0.6, { side: THREE.DoubleSide }),
     sole: std(0xc8ccc6, 0.95), grey: std(0x7d8186, 0.6), wood: std(0xb07a45, 0.55), alu: std(0xc9ccd0, 0.35, { metalness: 0.8 }), black: std(0x1d1f22, 0.6),
-    strap: std(0x23408a, 0.8), rope: std(0xe8e2d0, 0.9), trim: std(colors.trim || '#1f5fbf', 0.5), blade: std(0x2e5f9e, 0.5), carbon: std(0x24272b, 0.5),
+    strap: std(0x23408a, 0.8), keel: std(0x2c3036, 0.6), rope: std(0xe8e2d0, 0.9), trim: std(colors.trim || '#1f5fbf', 0.5), blade: std(0x2e5f9e, 0.5), carbon: std(0x24272b, 0.5),
   };
   m.all = () => Object.keys(m).filter(k => k !== 'all').map(k => m[k]);
   return m;
@@ -153,7 +155,15 @@ export function numberTexture(text, trim, back, o) {
     g.fillStyle = 'rgba(190,214,228,0.9)'; g.fillRect(185, 350, 150, 80);
     g.strokeStyle = 'rgba(120,130,140,0.9)'; g.lineWidth = 3; g.strokeRect(185, 350, 150, 80);
   }
-  g.fillStyle = trim; g.globalAlpha = 0.85; g.fillRect(o.bandX || 150, o.bandY || 70, 150, 20); g.globalAlpha = 1;
+  if (o.battens) { // sail battens: pale pockets from the leech inwards
+    g.strokeStyle = 'rgba(120,120,112,0.75)'; g.lineWidth = 7; g.lineCap = 'round';
+    for (let k = 0; k < o.battens; k++) { const y = 150 + k * (330 / o.battens); g.beginPath(); g.moveTo(506, y + 12); g.lineTo(380, y); g.stroke(); }
+  }
+  if (o.headPanel) { // a coloured head panel with a white X (J/70)
+    g.fillStyle = trim; g.fillRect(0, 0, 512, 100);
+    g.strokeStyle = '#ffffff'; g.lineWidth = 14; g.lineCap = 'butt';
+    g.beginPath(); g.moveTo(206, 14); g.lineTo(306, 88); g.moveTo(306, 14); g.lineTo(206, 88); g.stroke();
+  } else { g.fillStyle = trim; g.globalAlpha = 0.85; g.fillRect(o.bandX || 150, o.bandY || 70, 150, 20); g.globalAlpha = 1; }
   if (o.badge) { g.fillStyle = trim; g.beginPath(); g.moveTo(256, 110); g.lineTo(290, 170); g.lineTo(222, 170); g.closePath(); g.fill(); }
   g.fillStyle = '#16233a'; g.font = 'bold 64px Arial, sans-serif'; g.textAlign = 'center';
   const ny = o.numY == null ? 220 : o.numY;
@@ -201,7 +211,7 @@ export function sail(C, o) {
   const NU = o.low ? 12 : 18, NV = o.low ? 10 : 16;
   const geo = new THREE.PlaneGeometry(1, 1, NU, NV);
   const mk = back => {
-    const map = numberTexture(o.sailNo, o.accent || '#1f5fbf', back, { window: o.window, cloth: o.cloth, badge: o.badge, numY: o.numY, plain: o.plain });
+    const map = numberTexture(o.sailNo, o.accent || '#1f5fbf', back, { window: o.window, cloth: o.cloth, badge: o.badge, numY: o.numY, plain: o.plain, battens: o.battens, headPanel: o.headPanel });
     const m = new THREE.MeshStandardMaterial({ map, side: back ? THREE.BackSide : THREE.FrontSide, color: map ? 0xd2d1ca : (o.cloth || 0xf2f2ea), roughness: 0.9, emissive: 0xfff6e0, emissiveIntensity: 0.02 });
     return m;
   };
@@ -270,7 +280,7 @@ export function sail(C, o) {
     for (let i = 0; i < idx.count; i += 3) { a.fromBufferAttribute(pos, idx.getX(i)); b.fromBufferAttribute(pos, idx.getX(i + 1)); c.fromBufferAttribute(pos, idx.getX(i + 2)); s += b.sub(a).cross(c.sub(a)).length() / 2; }
     return s;
   }
-  const api = { meshes: [front, backM], geo, mats, corners: C, area: polyArea(C), update, point, tellMeshes, meshArea, setNumber(text) { mats.forEach((m, i) => { if (m.map) m.map.dispose(); m.map = numberTexture(text, o.accent || '#1f5fbf', i === 1, { window: o.window, cloth: o.cloth, badge: o.badge, numY: o.numY, plain: o.plain }); m.needsUpdate = true; }); } };
+  const api = { meshes: [front, backM], geo, mats, corners: C, area: polyArea(C), update, point, tellMeshes, meshArea, setNumber(text) { mats.forEach((m, i) => { if (m.map) m.map.dispose(); m.map = numberTexture(text, o.accent || '#1f5fbf', i === 1, { window: o.window, cloth: o.cloth, badge: o.badge, numY: o.numY, plain: o.plain, battens: o.battens, headPanel: o.headPanel }); m.needsUpdate = true; }); } };
   return api;
 }
 
@@ -278,26 +288,62 @@ export function sail(C, o) {
 export function jib(C, o) { return sail(C, Object.assign({ tells: false, depth: 0.9 }, o)); }
 
 /** Spinnaker (`sym`) or gennaker (`asym`) cloth: a triangular patch of 14 x 10 vertices. dims(kind, area) -> { foot, luff } sized so the cloth area is areaM2. */
-export function kiteDims(kind, areaM2) {
-  const ratio = kind === 'sym' ? 1.0 : 2.0, foot = Math.sqrt(areaM2 * 2 / ratio); // triangle area = foot * luff / 2
-  return { foot, luff: ratio * foot };
+export function kiteDims(kind, areaM2, ratio) {
+  const r = ratio || (kind === 'sym' ? 1.0 : 2.0), foot = Math.sqrt(areaM2 * 2 / r); // triangle area = foot * luff / 2
+  return { foot, luff: r * foot };
 }
+/**
+ * kite(kind, areaM2, { color, roach }) -> { mesh, update(corners, state, t, side), flatArea(corners), dims, area, dispose() }
+ * roach (optional { leech, foot } as fractions of the edge length): the leech and the foot bow out of the corner triangle in its own plane, so a big cloth (the J/70 gennaker,
+ * the H-boat spinnaker) needs a smaller triangle; flatArea(corners) is the planar area of the cloth (roach included, no inflation) the tests and the builder fit to the sail area.
+ */
 export function kite(kind, areaM2, o) {
   o = o || {};
   const NU = 14, NV = 10, geo = new THREE.PlaneGeometry(1, 1, NU, NV), pos = geo.attributes.position;
   const mat = new THREE.MeshStandardMaterial({ color: o.color || 0xe04030, side: THREE.DoubleSide, roughness: 0.8, emissive: o.color || 0xe04030, emissiveIntensity: 0.05 });
   const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.visible = false;
-  const d = kiteDims(kind, areaM2), a = new THREE.Vector3(), nrm = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), p = new THREE.Vector3();
+  const d = kiteDims(kind, areaM2, o.ratio), a = new THREE.Vector3(), nrm = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), p = new THREE.Vector3();
+  const rL = (o.roach && o.roach.leech) || 0, rF = (o.roach && o.roach.foot) || 0;
+  const nL = new THREE.Vector3(), nF = new THREE.Vector3(), dl = new THREE.Vector3();
+  let lenL = 0, lenF = 0;
+  function prep(c) {
+    e1.subVectors(c.clew, c.tack); e2.subVectors(c.head, c.tack);
+    if (!(rL || rF)) return;
+    dl.subVectors(e2, e1); lenL = dl.length(); lenF = e1.length();
+    const dn = dl.clone().normalize(), fn = e1.clone().normalize();
+    nL.copy(e1).add(e2).multiplyScalar(0.5); nL.addScaledVector(dn, -nL.dot(dn)).normalize(); // away from the tack, in the cloth plane
+    nF.copy(e2).negate(); nF.addScaledVector(fn, -nF.dot(fn)).normalize();                     // away from the head
+  }
+  // the planar point of the cloth at (u, v): v 0 at the foot, 1 at the head
+  function planar(c, u, v, out) {
+    out.copy(c.tack).addScaledVector(e1, u * (1 - v)).addScaledVector(e2, v);
+    if (rL) out.addScaledVector(nL, rL * lenL * Math.sin(Math.PI * v) * u * u);
+    if (rF) out.addScaledVector(nF, rF * lenF * Math.sin(Math.PI * u) * (1 - v) * (1 - v));
+    return out;
+  }
+  const grid = []; for (let i = 0; i < (NU + 1) * (NV + 1); i++) grid.push(new THREE.Vector3());
+  const ta = new THREE.Vector3(), tb = new THREE.Vector3();
+  /** Planar cloth area of the corners (roach included, no inflation). */
+  function flatArea(c) {
+    prep(c);
+    for (let iy = 0; iy <= NV; iy++) for (let ix = 0; ix <= NU; ix++) planar(c, ix / NU, 1 - iy / NV, grid[iy * (NU + 1) + ix]);
+    let s = 0;
+    for (let iy = 0; iy < NV; iy++) for (let ix = 0; ix < NU; ix++) {
+      const g0 = grid[iy * (NU + 1) + ix], g1 = grid[iy * (NU + 1) + ix + 1], g2 = grid[(iy + 1) * (NU + 1) + ix], g3 = grid[(iy + 1) * (NU + 1) + ix + 1];
+      s += ta.subVectors(g1, g0).cross(tb.subVectors(g2, g0)).length() / 2 + ta.subVectors(g1, g3).cross(tb.subVectors(g2, g3)).length() / 2;
+    }
+    return s;
+  }
   /** update({tack, clew, head}, state 'packed'|'full'|'collapsing', t, side): corners in boat-local metres; side +1 flies to starboard. */
   function update(c, state, t, side) {
     mesh.visible = state !== 'packed';
     if (!mesh.visible) return;
-    e1.subVectors(c.clew, c.tack); e2.subVectors(c.head, c.tack);
+    prep(c);
     nrm.crossVectors(e1, e2).normalize().multiplyScalar(side || 1);
     const bulge = state === 'full' ? 0.28 * d.foot : 0.07 * d.foot;
     for (let iy = 0; iy <= NV; iy++) for (let ix = 0; ix <= NU; ix++) {
       const u = ix / NU, v = 1 - iy / NV; // v 0 at the foot, 1 at the head
-      p.copy(c.tack).addScaledVector(e1, u * (1 - v)).addScaledVector(e2, v);
+      planar(c, u, v, p);
       let b = bulge * Math.sin(Math.PI * Math.min(1, u * 1.0)) * Math.sin(Math.PI * Math.min(1, v * 0.95 + 0.04));
       if (state === 'collapsing') { b = b * 0.4 + 0.12 * Math.sin(t * 9 + u * 11 + v * 7) * Math.sin(Math.PI * v); p.y -= 0.25 * v * (0.5 + 0.5 * Math.sin(t * 3 + u * 5)); }
       a.copy(nrm).multiplyScalar(b);
@@ -305,7 +351,7 @@ export function kite(kind, areaM2, o) {
     }
     pos.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere();
   }
-  return { mesh, update, dims: d, area: areaM2, dispose() { geo.dispose(); mat.dispose(); } };
+  return { mesh, update, flatArea, dims: d, area: areaM2, dispose() { geo.dispose(); mat.dispose(); } };
 }
 
 // ------------------------------------------------------------------ crew
@@ -335,8 +381,8 @@ export function crewFigure(o) {
 /** Hull box and one sail triangle for far AI boats: 13 triangles. spec = { L, B, color, sailH, sailLen, mastZ }. userData.pivot rotates with the boom. */
 export function lowModel(spec) {
   const g = new THREE.Group();
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(spec.B * 0.88, 0.3, spec.L), new THREE.MeshLambertMaterial({ color: spec.color }));
-  hull.position.y = 0.12; g.add(hull);
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(spec.B * 0.88, spec.hullH || 0.3, spec.L), new THREE.MeshLambertMaterial({ color: spec.color }));
+  hull.position.y = spec.hullH ? spec.hullH / 2 - 0.05 : 0.12; g.add(hull);
   const sg = new THREE.BufferGeometry();
   sg.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.7, 0, 0, spec.sailH, 0, 0, 0.7, spec.sailLen], 3));
   sg.computeVertexNormals();
@@ -347,9 +393,95 @@ export function lowModel(spec) {
   return g;
 }
 
-// ------------------------------------------------------------------ the una-rig dinghy builder
+// ------------------------------------------------------------------ keelboat parts (M3)
+/** A tapered block (the coachroof): width wb x length lb at the bottom, wt x lt at the top, height h; centred on x = 0, z = 0, base at y = 0. Flat shaded. */
+export function prism(wb, wt, lb, lt, h) {
+  const B = [[-wb / 2, 0, -lb / 2], [wb / 2, 0, -lb / 2], [wb / 2, 0, lb / 2], [-wb / 2, 0, lb / 2]], T = [[-wt / 2, h, -lt / 2], [wt / 2, h, -lt / 2], [wt / 2, h, lt / 2], [-wt / 2, h, lt / 2]];
+  const pos = [], quad = (a, b, c, d) => pos.push(...a, ...b, ...c, ...a, ...c, ...d);
+  quad(T[3], T[2], T[1], T[0]); // top
+  quad(B[0], B[1], T[1], T[0]); // fore
+  quad(B[2], B[3], T[3], T[2]); // aft
+  quad(B[1], B[2], T[2], T[1]); // starboard
+  quad(B[3], B[0], T[0], T[3]); // port
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A fin keel hanging from y = top: a swept, tapered fin (root chord c0 at the top, tip chord c1 at -draft, tip swept aft by `sweep`) of thickness `thick`, with an optional bulb. z0 = front of the root. */
+export function finKeel(o, mat, bulbMat) {
+  const g = new THREE.Group(), top = o.top == null ? -0.2 : o.top, draft = o.draft;
+  const sh = new THREE.Shape();
+  sh.moveTo(0, top); sh.lineTo(o.c0, top); sh.lineTo(o.sweep + o.c1, -draft); sh.lineTo(o.sweep, -draft); sh.closePath();
+  const fg = new THREE.ExtrudeGeometry(sh, { depth: o.thick, bevelEnabled: false });
+  fg.translate(0, 0, -o.thick / 2); fg.rotateY(-Math.PI / 2); // along the boat = z, thickness = x
+  const fin = new THREE.Mesh(fg, mat); fin.position.z = o.z0; fin.castShadow = true; g.add(fin);
+  if (o.bulb) {
+    const bg = new THREE.CapsuleGeometry(o.bulb.r, o.bulb.len, 4, 10); bg.rotateX(Math.PI / 2);
+    const bulb = new THREE.Mesh(bg, bulbMat || mat); bulb.position.set(0, -draft - o.bulb.r * 0.4, o.z0 + o.sweep + o.c1 / 2); g.add(bulb);
+  }
+  return g;
+}
+
+/** A thin box from (x0, z0) to (x1, z1) at height y (coamings, grab rails): thickness t, height h. */
+export function railBox(x0, z0, x1, z1, y, h, t, mat) {
+  const len = Math.hypot(x1 - x0, z1 - z0), m = new THREE.Mesh(new THREE.BoxGeometry(t, h, len), mat);
+  m.position.set((x0 + x1) / 2, y, (z0 + z1) / 2); m.rotation.y = Math.atan2(x1 - x0, z1 - z0); m.castShadow = true;
+  return m;
+}
+
+// ------------------------------------------------------------------ crew body specs (M3)
+const BODY_COMMON = { hipOff: [[0, 0, -0.1], [0, 0, 0.12]], shF: [-0.12, -0.3, -0.12], shA: [-0.02, -0.3, 0.18], vest: [0.05, -0.38, 0.02], lean: [0.3, 0.5], duck: 0.3 };
 /**
- * M = { id, stations, deck: [panels], crown, mask, details(ctx) , row: the classes.json row, body: class body spec, tillerLen, rudderH, boardLen, bend(b) -> amplitude }
+ * Rail-crew helper: a body spec (the shape rig.createBodyPoser takes) for a person sitting on the windward side deck at `z`, legs hanging into the cockpit.
+ * o = { hipX, hipY, z, hipDx, hipDy (extra at full hike), headX, headY, headZ, headDx, headDy, headDz, soleY, sheet, tiller, kind, hoistZ }; x is multiplied by the side.
+ */
+export function railBody(o) {
+  const hz = o.z, sole = o.soleY == null ? 0.1 : o.soleY, kx = o.hipX - 0.3, ky = o.hipY + 0.12;
+  return Object.assign({
+    head: { x: o.headX == null ? o.hipX - 0.15 : o.headX, dx: o.headDx || 0, y: o.headY == null ? o.hipY + 0.8 : o.headY, dy: o.headDy || 0, z: o.headZ == null ? hz : o.headZ, dz: o.headDz || 0 },
+    hip: { x: o.hipX, dx: o.hipDx || 0, y: o.hipY, dy: o.hipDy || 0, z: hz },
+    sheet: o.sheet || { x: o.hipX - 0.55, dx: 0.05, y: o.hipY + 0.32, z: hz - 0.3 },
+    tiller: o.tiller || { x: o.hipX - 0.5, dx: 0.05, y: o.hipY + 0.28, z: hz - 0.3 },
+    knee: [[kx, ky, hz - 0.3], [kx, ky, hz - 0.1]],
+    foot: [[kx - 0.2, sole, hz - 0.36], [kx - 0.2, sole, hz - 0.16]],
+    kind: o.kind || 'rail', hoistZ: o.hoistZ,
+  }, BODY_COMMON);
+}
+
+const smooth01 = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+
+/**
+ * Trapeze pose (29er crew): blends the in-boat pose `p` (rig.createBodyPoser points, mutated) towards the figure standing on the rail, hanging from the wire.
+ * u = b.hike x ramp (0 = clipped off and in the boat, 1 = fully out); the head goes 1.3 * u m beyond the gunwale at x = hb. s = the side (+1 starboard).
+ * Returns the harness hook point (boat-local) for the wire.
+ */
+export function trapezePose(p, u, hb, z, s, hook) {
+  const w = smooth01(0, 0.3, u);
+  const T = {
+    head: [s * (hb + 1.3 * u), 1.07 - 0.07 * u, z + 0.05], hip: [s * (hb - 0.1 + 0.85 * u), 0.52 + 0.3 * u, z],
+    kneeA: [s * (hb + 0.35 * u), 0.46 + 0.19 * u + 0.35 * (1 - u), z - 0.1 - 0.15 * (1 - u)], kneeB: [s * (hb + 0.35 * u), 0.46 + 0.19 * u + 0.35 * (1 - u), z + 0.12 - 0.15 * (1 - u)],
+    footA: [s * (hb - 0.05), 0.4, z - 0.1], footB: [s * (hb - 0.05), 0.4, z + 0.12],
+  };
+  const lerpTo = (v, t) => v.set(v.x + (t[0] - v.x) * w, v.y + (t[1] - v.y) * w, v.z + (t[2] - v.z) * w);
+  lerpTo(p.head, T.head); lerpTo(p.hip, T.hip);
+  lerpTo(p.knee[0], T.kneeA); lerpTo(p.knee[1], T.kneeB); lerpTo(p.foot[0], T.footA); lerpTo(p.foot[1], T.footB);
+  for (let i = 0; i < 2; i++) p.hipA[i].set(p.hip.x, p.hip.y, p.hip.z + (i ? 0.12 : -0.1));
+  const sx = -s * 0.12 * w;
+  p.shF.set(p.head.x + sx, p.head.y - 0.12 - 0.1 * (1 - w), p.head.z - 0.12); p.shA.set(p.head.x + sx, p.head.y - 0.12 - 0.1 * (1 - w), p.head.z + 0.12);
+  lerpTo(p.sheetHand, [p.hip.x - s * 0.3, p.hip.y + 0.28, z - 0.2]); lerpTo(p.tillerHand, [p.hip.x - s * 0.25, p.hip.y + 0.25, z + 0.1]);
+  p.vestPos.copy(p.head);
+  hook.set(p.hip.x, p.hip.y + 0.12, p.hip.z);
+  return w;
+}
+
+// ------------------------------------------------------------------ the dinghy / small keelboat builder
+/**
+ * M = { id, L, B, stations, deck: [panels], crown, row: the classes.json row, body: class body spec (the helm), tillerLen, rudderH, boardLen, bend(b) -> amplitude, details(ctx), ... }
+ * Crew: M.crew2 (one extra figure, M2b) or M.crews = [body spec + kind] (kind 'deck' | 'hoist' (goes to the bow to hoist) | 'rail' | 'trap' (on the trapeze wire when cls.trapeze)).
+ * Keelboats (M3): M.keel = { z0, c0, c1, sweep, thick, bulb } (a fin below the waterline, no daggerboard), M.coachroof, M.coamings, M.keelboat (never lies down; sails flog at the heel limit),
+ * M.rudderZ / bladeY / rudderChord (a spade rudder under the hull), M.shrTop (shroud height as a fraction of the mast), M.backstay, M.kiteE1 / kiteCap / kiteRoach, M.poleLen (symmetric kite), M.turtle.
  * opts = { boat, isPlayer, index } as registry.make gives them. Returns the BoatView (modes spec 6.1).
  */
 export function buildDinghy(opts, M) {
@@ -369,20 +501,41 @@ export function buildDinghy(opts, M) {
   const sole = new THREE.Mesh(new THREE.PlaneGeometry(M.soleW || 0.6, M.soleL || 1.4), mats.sole);
   sole.rotation.x = -Math.PI / 2; sole.position.set(0, M.soleY == null ? -0.06 : M.soleY, M.soleZ || 0.2); sole.receiveShadow = true; boat.add(sole);
   const mask = hullDef.mask(Math.max(hullDef.sheerAt(0.5), 0.2) - 0.01); boat.add(mask);
-  // centreboard case + board (b.board lowers and raises the blade)
-  const caseM = new THREE.Mesh(new THREE.BoxGeometry(0.07, M.caseH || 0.34, M.caseL || 0.42), mats.interior);
-  caseM.position.set(0, (M.caseH || 0.34) / 2 - 0.1, M.caseZ == null ? -0.12 : M.caseZ); caseM.castShadow = true; boat.add(caseM);
+  // centreboard case + board (b.board lowers and raises the blade); a keelboat has a fin below the waterline instead
+  let boardMesh = null, keelFin = null;
+  if (M.keel) {
+    keelFin = finKeel(Object.assign({ draft: cls.draft || 1.3 }, M.keel), mats.keel, mats.keel); boat.add(keelFin);
+  } else {
+    const caseM = new THREE.Mesh(new THREE.BoxGeometry(0.07, M.caseH || 0.34, M.caseL || 0.42), mats.interior);
+    caseM.position.set(0, (M.caseH || 0.34) / 2 - 0.1, M.caseZ == null ? -0.12 : M.caseZ); caseM.castShadow = true; boat.add(caseM);
+    boardMesh = new THREE.Mesh(new THREE.BoxGeometry(0.02, 1, 0.3), mats.blade);
+    boardMesh.position.set(0, -0.1, caseM.position.z); boat.add(boardMesh);
+  }
   const boardLen = M.boardLen || 0.7;
-  const boardMesh = new THREE.Mesh(new THREE.BoxGeometry(0.02, 1, 0.3), mats.blade);
-  boardMesh.position.set(0, -0.1, caseM.position.z); boat.add(boardMesh);
-  // rudder + tiller on the transom
-  const stern = hullDef.zAt(1), rudderPivot = new THREE.Group(); rudderPivot.position.set(0, 0, stern + 0.04); boat.add(rudderPivot);
-  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.022, M.rudderH || 0.85, 0.2), mats.blade); blade.position.set(0, -0.15, 0.06); rudderPivot.add(blade);
+  // rudder + tiller (a spade rudder under the hull for keelboats, hung on the transom otherwise)
+  const stern = hullDef.zAt(1), rudderPivot = new THREE.Group(); rudderPivot.position.set(0, 0, M.rudderZ == null ? stern + 0.04 : M.rudderZ); boat.add(rudderPivot);
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.022, M.rudderH || 0.85, M.rudderChord || 0.2), mats.blade); blade.position.set(0, M.bladeY == null ? -0.15 : M.bladeY, M.rudderZ == null ? 0.06 : 0); rudderPivot.add(blade);
   const tl = M.tillerLen || 0.75;
   const tiller = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.03, tl), mats.wood); tiller.position.set(0, M.tillerY || 0.36, -tl / 2 + 0.05); tiller.rotation.x = -0.05; tiller.castShadow = true; rudderPivot.add(tiller);
   const tillerEnd = new THREE.Object3D(); tillerEnd.position.set(0, (M.tillerY || 0.36) + 0.02, -tl + 0.1); rudderPivot.add(tillerEnd);
   const ext = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 1, 8), mats.black), extGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1, 8), mats.black);
   ext.castShadow = true; boat.add(ext, extGrip);
+  // coachroof and cockpit coamings (keelboats)
+  if (M.coachroof) {
+    const C = M.coachroof, y0 = hullDef.sheerAt(0.5) + 0.02;
+    const roof = new THREE.Mesh(prism(C.w0, C.w1, C.l0, C.l1, C.h), mats.deck); roof.position.set(0, y0, C.z); roof.castShadow = roof.receiveShadow = true; boat.add(roof);
+    const hatch = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.035, 0.5), mats.grey); hatch.position.set(0, y0 + C.h + 0.01, C.z + C.l1 * 0.12); boat.add(hatch);
+    const tilt = Math.atan2((C.w0 - C.w1) / 2, C.h);
+    for (const side of [-1, 1]) {
+      const win = new THREE.Mesh(new THREE.BoxGeometry(0.012, C.h * 0.4, C.l0 * 0.5), mats.black); // one long cabin window per side
+      win.position.set(side * ((C.w0 + C.w1) / 4 + 0.003), y0 + C.h * 0.55, C.z); win.rotation.z = -side * tilt; boat.add(win);
+    }
+  }
+  if (M.coamings) {
+    const C = M.coamings, y = hullDef.sheerAt((C.f0 + C.f1) / 2) + (C.h || 0.2) / 2 + 0.02;
+    for (const side of [-1, 1]) boat.add(railBox(side * (hullDef.halfAt(C.f0) - C.w0), hullDef.zAt(C.f0), side * (hullDef.halfAt(C.f1) - C.w1), hullDef.zAt(C.f1), y, C.h || 0.2, 0.04, mats.carbon));
+    boat.add(railBox(-(hullDef.halfAt(C.f0) - C.w0), hullDef.zAt(C.f0), hullDef.halfAt(C.f0) - C.w0, hullDef.zAt(C.f0), y, C.h || 0.2, 0.04, mats.carbon)); // the bridge deck bulkhead
+  }
   // mast (bent when the class says so), boom
   const mastTop = R.mast, mastZ = R.mastZ, boomY = R.boomY, boomLen = R.boom;
   const NS = M.bend ? 8 : 1;
@@ -397,70 +550,109 @@ export function buildDinghy(opts, M) {
   const block = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), mats.black); const blockPos = new THREE.Vector3(0, M.blockY == null ? -0.03 : M.blockY, M.blockZ || 0.35); block.position.copy(blockPos); boat.add(block);
   // the sail
   const C = cornersOf(R.sail);
-  const SAIL = sail(C, { mastZ, boomY, bend: bendFn, sailNo: b0.sailNo, accent: col.trim, cloth: col.sail && typeof col.sail === 'string' ? col.sail : '#f7f7f2', window: !!M.window, badge: !!M.badge, low: !isPlayer, tells: isPlayer, numY: M.numY });
+  const SAIL = sail(C, { mastZ, boomY, bend: bendFn, sailNo: b0.sailNo, accent: col.trim, cloth: col.sail && typeof col.sail === 'string' ? col.sail : '#f7f7f2', window: !!M.window, badge: !!M.badge, battens: M.battens, headPanel: !!M.headPanel, low: !isPlayer, tells: isPlayer, numY: M.numY });
   SAIL.meshes.forEach(m => boat.add(m));
   for (const t of SAIL.tellMeshes) boat.add(t.m);
   const streamer = telltaleMesh(0xff4b2b); boat.add(streamer);
   // sloop rig (M2b): a jib on the forestay with its own sheet, forestay and shrouds
   let JIB = null, jibSheet = null;
   const jibSt = { boom: 0, luff: 0, flog: 0, depth: 0.1, side: 1, t: 0, awaLocal: 0, aws: 0, stall: 0 };
+  const wire = (a, b) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 1, 5), mats.alu); stretch(m, a, b); boat.add(m); return m; };
   if (R.jib) {
     const JR = R.jib;
     JIB = jib(cornersOf(JR), { mastZ: JR.stayZ, boomY: JR.tackY, rake: JR.rake, plain: true, accent: col.trim, cloth: col.sail && typeof col.sail === 'string' ? col.sail : '#f7f7f2', low: !isPlayer });
     JIB.meshes.forEach(m => boat.add(m));
-    const wire = (a, b) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 1, 5), mats.alu); stretch(m, a, b); boat.add(m); return m; };
     wire(new THREE.Vector3(0, JR.tackY - 0.02, JR.stayZ), new THREE.Vector3(0, JR.tackY + JR.luff + 0.2, JR.stayZ + (JR.luff + 0.2) * JR.rake));
-    const hx = hullDef.halfAt(0.42), hy = mastTop * 0.7;
+    const hx = hullDef.halfAt(0.42), hy = mastTop * (M.shrTop || 0.7);
     for (const side of [-1, 1]) wire(new THREE.Vector3(side * hx, hullDef.sheerAt(0.42) + 0.01, mastZ + 0.12), new THREE.Vector3(0, hy, mastZ));
+    if (M.backstay) wire(new THREE.Vector3(0, mastTop, mastZ), new THREE.Vector3(0, hullDef.sheerAt(1) + 0.05, stern - 0.05));
     jibSheet = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 1, 5), mats.rope); jibSheet.visible = false; boat.add(jibSheet);
   }
-  // gennaker on a telescoping bowsprit (M2b): hidden in its bag on the foredeck while b.spinnaker is false
-  let KITE = null, sprit = null, bag = null, kiteSheet = null, kiteState = 'packed', spritExt = 0, kiteSide = -1, kiteAcc = 1, kiteArea = 0;
-  const KR = R.kite, kTack = new THREE.Vector3(), kClew = new THREE.Vector3(), kHead = new THREE.Vector3(), kE1 = new THREE.Vector3(), kE2 = new THREE.Vector3(), kBase = new THREE.Vector3();
+  // trapeze (29er, only when cls.trapeze): one wire from the hounds (0.72 x mast) to the harness hook of the crew on the windward rail
+  const TRAP = !!M.trapeze && (cls.trapeze == null ? true : !!cls.trapeze);
+  let trapWire = null;
+  const hounds = new THREE.Vector3(0, mastTop * 0.72, mastZ), hook = new THREE.Vector3(), trapHB = hullDef.halfAt(0.55);
+  if (TRAP) { trapWire = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 1, 5), mats.alu); trapWire.visible = false; boat.add(trapWire); }
+  // the kite: a gennaker on a (telescoping) bowsprit, or a symmetric spinnaker on a pole; hidden in its bag on the foredeck while b.spinnaker is false
+  let KITE = null, sprit = null, bag = null, kiteSheet = null, kiteState = 'packed', spritExt = 0, kiteSide = -1, kiteAcc = 1, kiteArea = 0, kScale = 0;
+  const KR = R.kite, SYM = !!KR && KR.kind === 'sym';
+  const kTack = new THREE.Vector3(), kClew = new THREE.Vector3(), kHead = new THREE.Vector3(), kE1 = new THREE.Vector3(), kE2 = new THREE.Vector3(), kBase = new THREE.Vector3(), kEnd = new THREE.Vector3();
+  const KE = M.kiteE1 || [2.9, 0.2, 1.0], poleLen = M.poleLen || 2.3;
   if (KR) {
-    KITE = kite(KR.kind, KR.area, { color: M.kiteColor || 0xffd400 });
+    KITE = kite(KR.kind, KR.area, { color: M.kiteColor || 0xffd400, roach: M.kiteRoach });
     KITE.mesh.castShadow = true; boat.add(KITE.mesh);
     sprit = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1, 8), mats.carbon); sprit.castShadow = true; boat.add(sprit);
-    kBase.set(0, hullDef.sheerAt(0.04) + 0.09, hullDef.zAt(0) + 0.45);
+    if (SYM) kBase.set(0, M.poleY || 1.35, mastZ - 0.08); else kBase.set(0, hullDef.sheerAt(0.04) + 0.09, hullDef.zAt(0) + 0.45);
     bag = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.3), new THREE.MeshStandardMaterial({ color: M.kiteColor || 0xffd400, roughness: 0.9 }));
     bag.position.set(0, hullDef.sheerAt(0.2) + 0.07, hullDef.zAt(0.2)); boat.add(bag);
     kiteSheet = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 1, 5), mats.rope); kiteSheet.visible = false; boat.add(kiteSheet);
+    if (M.kiteRoach) { // a roached cloth: fit the corner triangle so the cloth the size of the game's kite area (bisection on the clew reach, fully extended, flying to port)
+      const tk = new THREE.Vector3(), hd = new THREE.Vector3(0.1, mastTop - 0.25, mastZ - 0.15), cw = new THREE.Vector3();
+      if (SYM) tk.set(0.95, kBase.y + 0.12, kBase.z - poleLen); else tk.set(0, kBase.y, kBase.z - 0.1 - (KR.sprit || 0.9));
+      let lo = 0.2, hi = 4;
+      for (let i = 0; i < 24; i++) {
+        const mid = (lo + hi) / 2; cw.set(tk.x - KE[0] * mid, tk.y + KE[1] * mid, tk.z + KE[2] * mid);
+        if (KITE.flatArea({ tack: tk, clew: cw, head: hd }) < KR.area) lo = mid; else hi = mid;
+      }
+      kScale = (lo + hi) / 2;
+    }
   }
   const extra = M.details ? M.details({ THREE, boat, mats, hull: hullDef, L, B, col, isPlayer }) : null;
-  // crew
+  // crew: the helm is the player's own body (first person) or a figure; the others are figures that follow the tack, crouch in a manoeuvre, hoist, or hang on the trapeze
   const spec = Object.assign({}, M.body, { vestColor: col.trim, showHead: true });
   const poser = isPlayer ? null : createBodyPoser(spec);
   const cockpit = isPlayer ? createCockpitBody(boat, spec) : null;
   const fig = isPlayer ? null : crewFigure({ vest: col.trim, cap: col.trim });
   if (fig) boat.add(fig.group);
-  // the second crew member (M2b): always a figure; moves across on a tack, crouches during the manoeuvre, goes to the bow to hoist the gennaker
-  const poser2 = M.crew2 ? createBodyPoser(M.crew2) : null;
-  const fig2 = poser2 ? crewFigure({ vest: col.trim, cap: 0xf4f4f0, skin: 0xd9a58a }) : null;
-  if (fig2) boat.add(fig2.group);
-  const cr = { crouch: 0, fwd: 0, hoistT: 0, spi: false };
+  const CAPS = [0xf4f4f0, 0x2b3f6b, 0xd2d6da], SKINS = [0xd9a58a, 0xe2b48f, 0xb98563];
+  const crewSpecs = M.crews || (M.crew2 ? [Object.assign({ kind: KR ? 'hoist' : 'deck' }, M.crew2)] : []);
+  const extras = crewSpecs.map((cs, i) => {
+    const e = { spec: cs, poser: createBodyPoser(cs), fig: crewFigure({ vest: col.trim, cap: CAPS[i % 3], skin: SKINS[i % 3] }), st: { crouch: 0, fwd: 0, hoistT: 0, spi: false, trap: 1 }, pose: null };
+    boat.add(e.fig.group);
+    return e;
+  });
   const shiftPose = (p, k, dy, dz) => {
     const pts = [p.head, p.hip, p.sheetHand, p.tillerHand, p.shF, p.shA, p.vestPos, ...p.hipA, ...p.knee, ...p.foot];
     for (const v of pts) { v.x *= k; v.y += dy; v.z += dz; }
     return p;
   };
-  function crew2Pose(b, dt) {
-    const p = poser2.pose(b, dt);
-    cr.crouch += ((b.maneuverT > 0 ? 1 : 0) - cr.crouch) * (1 - Math.exp(-dt / 0.25));
-    if (KR) {
-      if (b.spinnaker && !cr.spi) cr.hoistT = M.hoistS || 3.2;
-      cr.spi = !!b.spinnaker; cr.hoistT = Math.max(0, cr.hoistT - dt);
-      cr.fwd += ((cr.hoistT > 0 ? 1 : 0) - cr.fwd) * (1 - Math.exp(-dt / 0.4));
+  let trapW = 0;
+  function crewPose(e, b, dt) {
+    const p = e.poser.pose(b, dt), st = e.st, kind = e.spec.kind;
+    st.crouch += ((b.maneuverT > 0 ? 1 : 0) - st.crouch) * (1 - Math.exp(-dt / 0.25));
+    if (kind === 'trap' && TRAP) { // in and out over 1.1 s: in while the manoeuvre runs, back out after it
+      st.trap += clamp((b.maneuverT > 0 ? 0 : 1) - st.trap, -dt / 1.1, dt / 1.1);
+      trapW = trapezePose(p, (b.hike || 0) * st.trap, trapHB, e.spec.hip.z, p.side >= 0 ? 1 : -1, hook);
+      p.trapU = (b.hike || 0) * st.trap;
     }
-    return shiftPose(p, 1 - 0.65 * cr.fwd, -0.14 * cr.crouch - 0.05 * cr.fwd, -(M.hoistZ || 0.9) * cr.fwd);
+    if (kind === 'hoist' && KR) {
+      if (b.spinnaker && !st.spi) st.hoistT = M.hoistS || 3.2;
+      st.spi = !!b.spinnaker; st.hoistT = Math.max(0, st.hoistT - dt);
+      st.fwd += ((st.hoistT > 0 ? 1 : 0) - st.fwd) * (1 - Math.exp(-dt / 0.4));
+    }
+    return shiftPose(p, 1 - 0.65 * st.fwd, -0.14 * st.crouch - 0.05 * st.fwd, -(e.spec.hoistZ || M.hoistZ || 0.9) * st.fwd);
   }
-  const lod = lowModel({ L, B, color: col.hull || '#ffffff', sailH: mastTop - 0.1, sailLen: boomLen * 0.9, mastZ });
+  const lod = lowModel({ L, B, color: col.hull || '#ffffff', sailH: mastTop - 0.1, sailLen: boomLen * 0.9, mastZ, hullH: M.lowH });
   lod.visible = false; root.add(lod);
   const head = new THREE.Vector3(spec.head.x, spec.head.y, spec.head.z);
   const handA = new THREE.Vector3(), handB = new THREE.Vector3(), p1 = new THREE.Vector3(), p2 = new THREE.Vector3(), v3 = new THREE.Vector3();
-  let lastPose = null, lastPose2 = null, ghostOn = false;
+  let lastPose = null, ghostOn = false, turtleK = 0, maxHeelFlog = false;
+  const heelLimit = M.keelboat ? (cls.maxHeel || 38) * Math.PI / 180 : 0;
+
+  // the turtle (29er, Feva; visual only): the capsized hull rolls on to its back and the crew float beside it with their heads in the water
+  const wl = (wx, wy, z, out, a) => out.set(Math.cos(a) * wx + Math.sin(a) * wy, -Math.sin(a) * wx + Math.cos(a) * wy, z);
+  function floatCrew(p, idx, wgt) {
+    const a = root.rotation.z, wx = (idx % 2 ? -1 : 1) * (hullDef.halfAt(0.5) + 0.45 + 0.05 * idx), sx = wx > 0 ? 1 : -1;
+    const tgt = (list, wy, dx, z) => list.forEach((v, i) => { wl(wx + (dx || 0) * (i ? 1 : -1), wy, z + (i ? 0.12 : -0.1), v2, a); v.lerp(v2, wgt); });
+    const v2 = floatTmp;
+    tgt([p.head], 0.02, 0, p.head.z); tgt([p.hip], -0.4, 0, p.head.z); tgt(p.hipA, -0.4, 0, p.head.z); tgt(p.knee, -0.8, 0.05, p.head.z); tgt(p.foot, -1.15, 0.08, p.head.z);
+    tgt([p.shF, p.shA], -0.2, 0.15, p.head.z); tgt([p.sheetHand, p.tillerHand], 0.05, 0.28 * sx, p.head.z); p.vestPos.copy(p.head);
+  }
+  const floatTmp = new THREE.Vector3();
 
   function updateRig(b, t, hand) {
     const st = sailState(b);
+    if (heelLimit && Math.abs(b.heel || 0) > heelLimit * 0.93) { maxHeelFlog = true; st.flog = Math.max(st.flog, 0.85); st.luff = Math.max(st.luff, 0.4); } else maxHeelFlog = false;
     bendAmp = M.bend ? M.bend(b, st) : 0;
     // mast: straight or in segments along the bent line
     for (let i = 0; i < NS; i++) {
@@ -487,8 +679,10 @@ export function buildDinghy(opts, M) {
     if (hand) { stretch(sheetParts[1], blockPos, hand.sheet); sheetParts[1].visible = true; } else sheetParts[1].visible = false;
     sheetParts[2].visible = false;
     // daggerboard
-    const bd = b.board == null ? 1 : clamp(b.board, 0, 1);
-    boardMesh.visible = bd > 0.04; boardMesh.scale.y = boardLen * Math.max(0.05, bd); boardMesh.position.y = -0.1 - boardLen * Math.max(0.05, bd) / 2;
+    if (boardMesh) {
+      const bd = b.board == null ? 1 : clamp(b.board, 0, 1);
+      boardMesh.visible = bd > 0.04; boardMesh.scale.y = boardLen * Math.max(0.05, bd); boardMesh.position.y = -0.1 - boardLen * Math.max(0.05, bd) / 2;
+    }
     return st;
   }
   function updateHelm(rudder, hand, side) {
@@ -499,16 +693,25 @@ export function buildDinghy(opts, M) {
     p1.copy(handA).lerp(handB, 0.82); stretch(extGrip, p1, handB);
   }
   function updateCrew2(b, st, t, dt) {
-    let h2 = null;
-    if (poser2) { lastPose2 = crew2Pose(b, dt); fig2.setPose(lastPose2); h2 = lastPose2.sheetHand; }
+    let h2 = null, wireOn = false;
+    trapW = 0;
+    for (let i = 0; i < extras.length; i++) {
+      const e = extras[i];
+      e.pose = crewPose(e, b, dt);
+      if (turtleK > 0.02) floatCrew(e.pose, i + 1, smooth01(0.2, 0.9, turtleK));
+      e.fig.setPose(e.pose);
+      if (i === 0) h2 = e.pose.sheetHand;
+      if (TRAP && e.spec.kind === 'trap' && turtleK < 0.02 && trapW > 0.04) wireOn = true;
+    }
+    if (trapWire) { trapWire.visible = wireOn; if (wireOn) stretch(trapWire, hounds, hook); }
     if (JIB || KITE) updateSloop(b, st, t, dt, h2);
   }
-  /** Jib cloth and sheet, bowsprit and gennaker (AI cloth at 20 Hz). st = sailState(b); hand2 = the second crew's sheet hand or null. */
+  /** Jib cloth and sheet, bowsprit or pole and the kite (AI cloth at 20 Hz). st = sailState(b); hand2 = the first extra crew's sheet hand or null. */
   function updateSloop(b, st, t, dt, hand2) {
     if (JIB) {
       const lu = !!b.jibLuffing, ja = b.jibAng || 0, sd = Math.abs(ja) > 0.03 ? Math.sign(ja) : st.side;
       if (lu) Object.assign(jibSt, { boom: -sd * 0.1, luff: 0.9, flog: 0.85, side: -sd, depth: 0.03 }); // backed and flogging
-      else Object.assign(jibSt, { boom: ja, luff: 0, flog: b.capsized ? st.flog : 0, side: sd, depth: st.depth * 0.9 });
+      else Object.assign(jibSt, { boom: ja, luff: 0, flog: (b.capsized || maxHeelFlog) ? st.flog : 0, side: sd, depth: st.depth * 0.9 });
       Object.assign(jibSt, { awaLocal: st.awaLocal, aws: st.aws, stall: b.jibStalled ? 1 : 0 });
       JIB.update(jibSt, t);
       if (hand2) { JIB.point(1, 0, v3); stretch(jibSheet, v3, hand2); jibSheet.visible = true; } else jibSheet.visible = false;
@@ -520,17 +723,27 @@ export function buildDinghy(opts, M) {
       const want = b.tack === 'starboard' ? -1 : 1; // flies to leeward: wind over the starboard side means the kite is to port (-x)
       kiteSide += (want - kiteSide) * (1 - Math.exp(-dt / 0.5));
       bag.visible = !on;
-      kTack.set(0, kBase.y, kBase.z - 0.1 - spritExt * (KR.sprit || 0.9));
+      if (SYM) { // pole to windward and forward of the mast, the sheet to leeward
+        const ext = Math.max(0.15, spritExt);
+        kTack.set(-kiteSide * 0.95 * ext, kBase.y + 0.12 * ext, kBase.z - poleLen * ext);
+        stretch(sprit, kBase, kTack);
+      } else {
+        kTack.set(0, kBase.y, kBase.z - 0.1 - spritExt * (KR.sprit || 0.9));
+        stretch(sprit, kBase, kTack);
+      }
       kHead.set(kiteSide * 0.1, mastTop - 0.25, mastZ - 0.15);
-      stretch(sprit, kBase, kTack);
       kiteAcc += dt;
       if (isPlayer || kiteAcc >= 0.05 || kiteState !== 'full') {
         kiteAcc = 0;
-        kE2.subVectors(kHead, kTack); kE1.set(kiteSide * 2.9, 0.2, 1.0);
-        const a0 = kE1.clone().cross(kE2).length() / 2;
-        if (a0 > 1e-6) kE1.multiplyScalar(Math.min(1.4, KR.area / a0));
-        kClew.copy(kTack).add(kE1);
-        kiteArea = kE1.clone().cross(kE2).length() / 2;
+        kE2.subVectors(kHead, kTack);
+        if (kScale) { kE1.set(kiteSide * KE[0] * kScale, KE[1] * kScale, KE[2] * kScale); kClew.copy(kTack).add(kE1); kiteArea = KITE.flatArea({ tack: kTack, clew: kClew, head: kHead }); }
+        else {
+          kE1.set(kiteSide * KE[0], KE[1], KE[2]);
+          const a0 = kE1.clone().cross(kE2).length() / 2;
+          if (a0 > 1e-6) kE1.multiplyScalar(Math.min(M.kiteCap || 1.4, KR.area / a0));
+          kClew.copy(kTack).add(kE1);
+          kiteArea = kE1.clone().cross(kE2).length() / 2;
+        }
         KITE.update({ tack: kTack, clew: kClew, head: kHead }, kiteState, t, -(Math.sign(kiteSide) || 1));
       }
       if (kiteState !== 'packed') { stretch(kiteSheet, kClew, p1.set(0, 0.3, 0.55)); kiteSheet.visible = true; } else kiteSheet.visible = false;
@@ -541,11 +754,18 @@ export function buildDinghy(opts, M) {
     setHull(c) { mats.hull.color.set(c); lod.children[0].material.color.set(c); },
     setSailNo(text) { SAIL.setNumber(text); },
     setGhost(on) { if (on === ghostOn) return; ghostOn = on; view.ghost = on; ghostTree(root, on); },
-    /** The helm's pose points of the last frame (crewOf(0)), or null. */
-    crewOf(i) { return i === 0 ? lastPose : i === 1 ? lastPose2 : null; },
+    /** The pose points of the last frame: 0 = the helm, 1.. = the other crew; null before the first frame. */
+    crewOf(i) { return i === 0 ? lastPose : (extras[i - 1] && extras[i - 1].pose) || null; },
     update(b, dt, ctx) {
+      if (heelLimit && (b.capsized || Math.abs(b.heel || 0) > heelLimit)) b = Object.assign({}, b, { capsized: false, heel: clamp(b.heel || 0, -heelLimit, heelLimit) }); // a keelboat never lies down
       const st = hullPose(ctx.waves, b, view, dt, ctx.t);
       view.slam = st.slam;
+      if (heelLimit) view.root.rotation.z = clamp(view.root.rotation.z, -heelLimit - 0.06, heelLimit + 0.06);
+      if (M.turtle && !isPlayer) { // the player's own boat keeps the lying-on-its-side camera
+        const want = b.capsized && (b.capsizeT || 0) > (cls.recoverTime || 0) * 0.5 ? 1 : 0;
+        turtleK += clamp(want - turtleK, -dt / 1.2, dt / 1.2);
+        if (turtleK > 0) view.root.rotation.z += (-(Math.sign(b.heel) || 1) * 170 * Math.PI / 180 - view.root.rotation.z) * smooth01(0, 1, turtleK);
+      }
       const low = !isPlayer && (ctx.quality.aiDetail === 'low' || (ctx.quality.aiDetail === 'lod120' && ctx.dist > 120));
       if (low !== view.lod) { view.lod = low; lod.visible = low; boat.visible = !low; }
       if (low) { lod.userData.pivot.rotation.y = b.boom || 0; return; }
@@ -556,20 +776,23 @@ export function buildDinghy(opts, M) {
         updateHelm(b.rudder || 0, { tiller: sp.tillerHand }, sp.sg);
         updateCrew2(b, st, t, dt);
       } else {
-        const sp = poser.pose(b, dt); lastPose = sp; fig.setPose(sp);
+        const sp = poser.pose(b, dt); lastPose = sp;
+        if (turtleK > 0.02) floatCrew(sp, 0, smooth01(0.2, 0.9, turtleK));
+        fig.setPose(sp);
         const st = updateRig(b, t, { sheet: sp.sheetHand });
         updateHelm(b.rudder || 0, { tiller: sp.tillerHand }, sp.sg);
         updateCrew2(b, st, t, dt);
       }
       if (extra && extra.update) extra.update(b, t);
     },
-    dispose() { if (cockpit) cockpit.dispose(); if (fig) fig.dispose(); if (fig2) fig2.dispose(); disposeTree(root); },
+    dispose() { if (cockpit) cockpit.dispose(); if (fig) fig.dispose(); extras.forEach(e => e.fig.dispose()); disposeTree(root); },
   };
   // measured facts for the tests: hull length and beam from the loft, sail areas from the cloth outline
   hullOut.geometry.computeBoundingBox();
   const bb = hullOut.geometry.boundingBox;
   view.info = { id: M.id, length: bb.max.z - bb.min.z, beam: bb.max.x - bb.min.x, mainArea: SAIL.area, jibArea: JIB ? JIB.area : 0, meshArea: () => { SAIL.update(Object.assign(sailState0(), {}), 0); return SAIL.meshArea(); }, jibMeshArea: () => { if (!JIB) return 0; JIB.update(sailState0(), 0); return JIB.meshArea(); }, mastTop, boomLen, sail: SAIL, jib: JIB, board: boardMesh,
-    crew: R.crew.length, figures: (fig ? 1 : 0) + (fig2 ? 1 : 0), kite: KITE, kiteArea: KR ? KR.area : 0, kiteState: () => kiteState, kiteFlatArea: () => kiteArea, kiteBag: bag, sprit, jibMesh: JIB ? JIB.meshes[0] : null };
+    crew: R.crew.length, figures: (fig ? 1 : 0) + extras.length, kite: KITE, kiteArea: KR ? KR.area : 0, kiteKind: KR ? KR.kind : null, kiteState: () => kiteState, kiteFlatArea: () => kiteArea, kiteBag: bag, sprit, jibMesh: JIB ? JIB.meshes[0] : null,
+    trapeze: TRAP, trapWire, crewGroups: [fig && fig.group, ...extras.map(e => e.fig.group)].filter(Boolean), keel: keelFin, rudder: blade, coachroof: !!M.coachroof, turtle: () => turtleK, heelLimit, rootGroup: boat, maxHeelFlog: () => maxHeelFlog };
   return view;
 }
 // A neutral sail state (boom on the centreline, no wind): the flat cloth, for measuring the modelled area.

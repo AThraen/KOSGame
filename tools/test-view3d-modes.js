@@ -136,8 +136,8 @@ async function partA() {
   };
   {
     const V = loadFacade();
-    // independent copy of the rollout state after M2b: opti, tera, ilca, zest and feva have a model, only sail free sail and race are open
-    const MODELED = ['opti', 'tera', 'ilca', 'zest', 'feva'];
+    // independent copy of the rollout state after M3: the eight sailing classes have a model, only sail free sail and race are open
+    const MODELED = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70'];
     const CLASSES = ['opti', 'tera', 'feva', 'zest', 'ilca', '29er', 'hboat', 'j70', 'rib', 'generic', undefined];
     const MODES = ['sail', 'race', 'school', 'dock', 'rib', 'nav', 'soslag', 'halloween', 'rowschool', 'capsize', 'knots', 'quiz', 'rigging', 'shed', 'rings'];
     const KINDS = ['free', 'rings', 'cleanup', 'timetrial', undefined];
@@ -153,7 +153,7 @@ async function partA() {
       if (V.eligible(host, a, fam) !== w) bad.push([mode, kind, boat, live, fam].join('/'));
     }
     ok(bad.length === 0, 'eligible() truth table, ' + n + ' rows' + (bad.length ? ': ' + bad.slice(0, 6).join(', ') : ''));
-    ok(V.hasModel('opti') && V.hasModel('tera') && V.hasModel('ilca') && V.hasModel('zest') && V.hasModel('feva') && !V.hasModel('29er') && !V.hasModel('rib') && !V.hasModel(undefined) && !V.hasModel('generic'), 'hasModel(): static, opti, tera, ilca, zest and feva after M2b');
+    ok(V.hasModel('opti') && V.hasModel('tera') && V.hasModel('ilca') && V.hasModel('zest') && V.hasModel('feva') && V.hasModel('29er') && V.hasModel('hboat') && V.hasModel('j70') && !V.hasModel('rib') && !V.hasModel(undefined) && !V.hasModel('generic'), 'hasModel(): static, the eight sailing classes after M3, not the RIB');
     // offer(): shape always the same; `on` needs available() AND eligible()
     const handlers = {}, ctrl = { on: (k, f) => { handlers[k] = f; } };
     const o = V.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, 'sail');
@@ -162,7 +162,7 @@ async function partA() {
     o.bind(ctrl); ok(typeof handlers.view3d === 'function', 'offer().bind(ctrl) registers the "view3d" handler');
     const glDoc = { createElement: () => ({ getContext: () => ({ getExtension: () => null }) }), body: null, querySelector: () => null };
     const V2 = loadFacade({ document: glDoc });
-    const yes = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no1 = V2.offer({ boat: '29er' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no2 = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'rings' } }, 'sail'), no3 = V2.offer({ boat: 'opti' }, { mode: 'dock' }, 'dock');
+    const yes = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no1 = V2.offer({ boat: 'rib' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no2 = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'rings' } }, 'sail'), no3 = V2.offer({ boat: 'opti' }, { mode: 'dock' }, 'dock');
     ok(yes.on === true && no1.on === false && no2.on === false && no3.on === false, 'offer(): on for the Optimist in free sail, off for a class without a model, another kind, a mode that is not open yet (' + [yes.on, no1.on, no2.on, no3.on] + ')');
     ok(no1.extraButton.id === 'view3d' && no3.menuItem.show() === true, 'offer(): off still returns the full shape (the menu item shows when 3D is available)');
   }
@@ -205,22 +205,22 @@ async function partA() {
     globalThis.KOS = K; // rig.sailState reads KOS.Physics.idealBoom
     const kit = await loadEsm('view3d/boats/kit.js'), Rig = await loadEsm('view3d/rig.js');
     const rows = JSON.parse(read('view3d/boats/classes.json'));
-    const MOD = ['opti', 'tera', 'ilca', 'zest', 'feva'];
-    const modules = { tera: await loadEsm('view3d/boats/tera.js'), ilca: await loadEsm('view3d/boats/ilca.js'), zest: await loadEsm('view3d/boats/zest.js'), feva: await loadEsm('view3d/boats/feva.js') };
+    const MOD = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70'];
+    const modules = { tera: await loadEsm('view3d/boats/tera.js'), ilca: await loadEsm('view3d/boats/ilca.js'), zest: await loadEsm('view3d/boats/zest.js'), feva: await loadEsm('view3d/boats/feva.js'), '29er': await loadEsm('view3d/boats/skiff29.js'), hboat: await loadEsm('view3d/boats/hboat.js'), j70: await loadEsm('view3d/boats/j70.js') };
     const ids = Object.keys(rows).filter(k => k[0] !== '_');
-    ok(ids.join() === MOD.join() && ids.every(id => Boats.ids.includes(id)), 'classes.json: rows for the registered classes only (' + ids.join(', ') + '), every id is a KOS.Boats class (all nine required from M3)');
-    ok(['tera', 'ilca', 'zest', 'feva'].every(id => JSON.stringify(modules[id].ROW) === JSON.stringify(rows[id])), 'classes.json rows equal the ROW exported by tera.js, ilca.js, zest.js and feva.js');
+    ok(ids.join() === Boats.ids.join() && MOD.every(id => ids.includes(id)), 'classes.json: ids equal KOS.Boats.ids (' + ids.join(', ') + '; all nine since M3)');
+    ok(['tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70'].every(id => JSON.stringify(modules[id].ROW) === JSON.stringify(rows[id])), 'classes.json rows equal the ROW exported by tera.js, ilca.js, zest.js, feva.js, skiff29.js, hboat.js and j70.js');
     const near = (a, b, tol) => Math.abs(a - b) <= tol;
     // sail area from the row outline and from the built cloth, within 8% of the game's sail area (una rigs: the whole area; a jib would take jibShare)
     for (const id of MOD) {
       const cls = Boats.get(id), share = cls.hasJib ? cls.jibShare || 0.3 : 0, want = cls.sailArea * (1 - share), r = rows[id];
       const C = kit.cornersOf(r.sail), poly = kit.polyArea(C);
       ok(poly / want >= 0.92 && poly / want <= 1.08, 'rig row ' + id + ': sail outline ' + poly.toFixed(2) + ' m2 within 8% of the game area ' + want.toFixed(2) + ' (ratio ' + (poly / want).toFixed(3) + ')');
-      ok(near(r.mast, { opti: 2.36, tera: 3.4, ilca: 4.9, zest: 4.6, feva: 4.9 }[id], 1e-9) && near(r.boom, { opti: 2.0, tera: 2.1, ilca: 2.9, zest: 2.3, feva: 2.5 }[id], 1e-9), 'rig row ' + id + ': mast and boom as in the spec table (' + r.mast + ' / ' + r.boom + ')');
+      ok(near(r.mast, { opti: 2.36, tera: 3.4, ilca: 4.9, zest: 4.6, feva: 4.9, '29er': 6.0, hboat: 9.5, j70: 9.4 }[id], 1e-9) && near(r.boom, { opti: 2.0, tera: 2.1, ilca: 2.9, zest: 2.3, feva: 2.5, '29er': 3.1, hboat: 3.4, j70: 3.4 }[id], 1e-9), 'rig row ' + id + ': mast and boom as in the spec table (' + r.mast + ' / ' + r.boom + ')');
     }
     const mkBoat = id => { const cls = Boats.get(id); return { cls, colors: Object.assign({}, cls.colors), sailNo: 'DEN 7', x: 100, y: 200, heading: 0.5, speed: 3, heel: 0.2, boom: -0.6, awa: 0.9, aws: 7, twa: 1.2, tack: 'starboard', hike: 0, rudder: 0.1, capsized: false, board: 1, stalled: false, jib: 0, jibAng: 0 }; };
     const waves = { height: () => 0 }, ctx = (o) => Object.assign({ waves, t: 1, quality: { aiDetail: 'full' }, dist: 10, isPlayer: true }, o || {});
-    for (const id of ['tera', 'ilca', 'zest', 'feva']) {
+    for (const id of ['tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70']) {
       const cls = Boats.get(id), b = mkBoat(id), v = modules[id].build(null, { boat: b, isPlayer: true });
       ok(near(v.info.length / cls.length, 1, 0.03) && near(v.info.beam / cls.beam, 1, 0.03), id + ' model: length ' + v.info.length.toFixed(3) + ' x beam ' + v.info.beam.toFixed(3) + ' within 3% of KOS.Boats ' + cls.length + ' x ' + cls.beam);
       const sh = cls.hasJib ? cls.jibShare : 0, A = cls.sailArea * (1 - sh), am = v.info.mainArea, ac = v.info.meshArea();
@@ -239,11 +239,15 @@ async function partA() {
       // capsized: lies on its side
       const vc = modules[id].build(null, { boat: b, isPlayer: false }), bc = Object.assign(mkBoat(id), { capsized: true, heel: 88 * Math.PI / 180, speed: 0 });
       for (let i = 0; i < 5; i++) vc.update(bc, 0.016, ctx({ isPlayer: false }));
-      ok(Math.abs(vc.root.rotation.z) > 1.4 && Math.abs(vc.root.rotation.z) < 1.7, id + ' capsized: the hull lies on its side (roll ' + (vc.root.rotation.z * 180 / Math.PI).toFixed(0) + ' deg)');
+      if (cls.canCapsize) ok(Math.abs(vc.root.rotation.z) > 1.4 && Math.abs(vc.root.rotation.z) < 1.7, id + ' capsized: the hull lies on its side (roll ' + (vc.root.rotation.z * 180 / Math.PI).toFixed(0) + ' deg)');
+      else ok(Math.abs(vc.root.rotation.z) < cls.maxHeel * Math.PI / 180 + 0.13, id + ' (canCapsize false) never lies down: b.capsized is ignored (roll ' + (vc.root.rotation.z * 180 / Math.PI).toFixed(0) + ' deg)');
       // daggerboard follows b.board, ghost does not leak into another boat, low detail swaps in the 13-triangle model, dispose cleans up
       const vo = modules[id].build(null, { boat: b, isPlayer: false }), bo = mkBoat(id);
+      if (!cls.hasBoard) ok(vo.info.board === null && vo.info.keel !== null, id + ' has a fixed keel and no daggerboard (hasBoard ' + cls.hasBoard + ')');
+      if (cls.hasBoard) {
       bo.board = 1; vo.update(bo, 0.016, ctx({ isPlayer: false })); const dn = vo.info.board.scale.y; bo.board = 0.2; vo.update(bo, 0.016, ctx({ isPlayer: false })); const up = vo.info.board.scale.y; bo.board = 0; vo.update(bo, 0.016, ctx({ isPlayer: false }));
       ok(dn > up && up > 0 && vo.info.board.visible === false, id + ' board: b.board lowers and raises the blade (scale ' + dn.toFixed(2) + ' -> ' + up.toFixed(2) + ', hidden at 0)');
+      }
       const other = modules[id].build(null, { boat: b, isPlayer: false });
       vo.setGhost(true);
       let gh = 0, ng = 0; vo.root.traverse(o => { if (o.isMesh && o.material.colorWrite !== false) { ng++; if (o.material.transparent) gh++; } });
@@ -340,6 +344,161 @@ async function partA() {
         ok(np >= 30 && na >= 8 && na <= 12 && na < np / 2.5, 'feva kite: AI cloth updated at 20 Hz (' + na + ' updates in 0.5 s) against every frame for the player (' + np + ')');
         pl.dispose(); v.dispose();
       }
+    }
+    // ---- M3: 29er (trapeze, turtle), H-boat and J/70 (keelboats, three and four crew, spinnaker on a pole, retractable bowsprit)
+    {
+      const T3 = ['29er', 'hboat', 'j70'];
+      const run = (v, b, secs, o) => { const n = Math.round(secs / 0.016); for (let i = 0; i < n; i++) v.update(b, 0.016, ctx(Object.assign({ t: 1 + i * 0.016 }, o || {}))); };
+      const cx = mesh => { const a = mesh.geometry.attributes.position; let s = 0; for (let i = 0; i < a.count; i++) s += a.getX(i); return s / a.count; };
+      const fin = (a) => { for (let i = 0; i < a.length; i++) if (!Number.isFinite(a[i])) return false; return true; };
+      const T = await loadEsm('view3d/vendor/three.module.min.js');
+      ok(Boats.ids.join() === Object.keys(rows).filter(k => k[0] !== '_').join(), 'M3 classes.json: one row per KOS.Boats class, in order (' + Boats.ids.join(', ') + ')');
+      ok(rows.rib.sail === null && rows.rib.motor === true && rows.rib.crew.length === Boats.get('rib').crew, 'M3 classes.json: the RIB row is a rig-less motor boat with ' + Boats.get('rib').crew + ' crew');
+      for (const id of T3) {
+        const cls = Boats.get(id), r = rows[id];
+        // crews: the row, the AI boat (all figures) and the player boat (figures plus the cockpit body) equal KOS.Boats.crew
+        const ai = modules[id].build(null, { boat: mkBoat(id), isPlayer: false }), pl = modules[id].build(null, { boat: mkBoat(id), isPlayer: true });
+        ok(r.crew.length === cls.crew && ai.info.crew === cls.crew && ai.info.figures === cls.crew && pl.info.figures + 1 === cls.crew, id + ' crew: row ' + r.crew.length + ', AI figures ' + ai.info.figures + ', player figures ' + pl.info.figures + ' + the body = KOS.Boats.crew ' + cls.crew);
+        // crew are children of the boat group (they follow the heel), the boat group of the root
+        ok(ai.info.crewGroups.length === cls.crew && ai.info.crewGroups.every(g => g.parent === ai.info.rootGroup) && ai.info.rootGroup.parent === ai.root, id + ' crew: every figure is a child of the boat group (follows the heel)');
+        // kite kind matches hasSpinnaker, area ratio 1.0 / 1.1 / 1.7 x sailArea, a jib on every one
+        const want = { '29er': 1.0, hboat: 1.1, j70: 1.7 }[id];
+        ok(ai.info.kiteKind === cls.hasSpinnaker && !!r.jib && near(r.kite.area / cls.sailArea, want, 0.01), id + ' kite: kind ' + ai.info.kiteKind + ' = hasSpinnaker ' + cls.hasSpinnaker + ', area ' + r.kite.area + ' = ' + want + ' x sailArea ' + cls.sailArea);
+        // heel-follow: a crew figure moves with the boat group (the root rolls, the figure's parent chain is the root)
+        const bh = Object.assign(mkBoat(id), { heel: 0.4, tack: 'starboard' }); run(ai, bh, 0.4, { isPlayer: false });
+        ok(Math.abs(ai.root.rotation.z + 0.4) < 0.12, id + ' heel: the hull rolls with b.heel (roll ' + (ai.root.rotation.z * 180 / Math.PI).toFixed(1) + ' deg for 22.9)');
+        ai.dispose(); pl.dispose();
+        // gennaker / spinnaker states, pole or bowsprit, side by tack, flying area within 8 percent of the row
+        const v = modules[id].build(null, { boat: mkBoat(id), isPlayer: false }), I = v.info;
+        const b = Object.assign(mkBoat(id), { tack: 'starboard', hike: 0.4 });
+        run(v, b, 1, { isPlayer: false });
+        ok(I.kiteState() === 'packed' && I.kite.mesh.visible === false && I.kiteBag.visible === true, id + ' kite: b.spinnaker false is packed (cloth hidden, bag on the foredeck)');
+        const spr0 = I.sprit.scale.y;
+        b.spinnaker = true; run(v, b, 3, { isPlayer: false });
+        ok(I.kiteState() === 'full' && I.kite.mesh.visible && I.kiteBag.visible === false && I.sprit.scale.y > spr0 + (id === 'hboat' ? 1.5 : 0.5), id + ' kite: b.spinnaker true is full, the ' + (id === 'hboat' ? 'pole' : 'bowsprit') + ' goes out (' + spr0.toFixed(2) + ' -> ' + I.sprit.scale.y.toFixed(2) + ' m)');
+        const ak = I.kiteFlatArea() / r.kite.area;
+        ok(ak >= 0.92 && ak <= 1.08 && fin(I.kite.mesh.geometry.attributes.position.array), id + ' kite: flying cloth ' + I.kiteFlatArea().toFixed(1) + ' of ' + r.kite.area + ' m2 (ratio ' + ak.toFixed(3) + ', within 8%)');
+        ok(cx(I.kite.mesh) < -0.8, id + ' kite: tack starboard flies to leeward, to port (centre x ' + cx(I.kite.mesh).toFixed(2) + ')');
+        if (id === 'hboat') { const pe = I.sprit.position.x; ok(pe > 0.25, 'hboat spinnaker pole: set to windward (starboard) on starboard tack (pole centre x ' + pe.toFixed(2) + ')'); }
+        b.tack = 'port'; run(v, b, 3, { isPlayer: false });
+        ok(cx(I.kite.mesh) > 0.8, id + ' kite: after the gybe it flies to starboard (centre x ' + cx(I.kite.mesh).toFixed(2) + ')');
+        b.spiCollapsed = true; run(v, b, 0.4, { isPlayer: false });
+        ok(I.kiteState() === 'collapsing' && I.kite.mesh.visible, id + ' kite: b.spiCollapsed collapses it');
+        b.spinnaker = false; b.spiCollapsed = false; run(v, b, 3, { isPlayer: false });
+        ok(I.kiteState() === 'packed' && I.kite.mesh.visible === false && I.sprit.scale.y < spr0 + 0.25, id + ' kite: dropping it packs the cloth and retracts the ' + (id === 'hboat' ? 'pole' : 'bowsprit'));
+        v.dispose();
+      }
+      // trapeze: only when cls.trapeze (the 29er), the wire from the hounds, the crew out 1.3 x hike beyond the gunwale, in and out over 1.1 s around a manoeuvre
+      {
+        const cls = Boats.get('29er'), hb = cls.beam / 2;
+        ok(cls.trapeze === true && Boats.ids.filter(i => Boats.get(i).trapeze).join() === '29er', '29er: the only class with trapeze in KOS.Boats');
+        for (const id of ['tera', 'ilca', 'zest', 'feva', 'hboat', 'j70']) { const q = modules[id].build(null, { boat: mkBoat(id), isPlayer: false }); ok(q.info.trapeze === false && q.info.trapWire === null, id + ': no trapeze'); q.dispose(); }
+        const nb = mkBoat('29er'); nb.cls = Object.assign({}, cls, { trapeze: false });
+        const noT = modules['29er'].build(null, { boat: nb, isPlayer: false }); run(noT, Object.assign(nb, { hike: 1, tack: 'starboard' }), 3, { isPlayer: false });
+        ok(noT.info.trapeze === false && noT.info.trapWire === null && noT.crewOf(1).head.x < hb + 0.2, '29er with cls.trapeze false: no wire, the crew stays on the deck (head x ' + noT.crewOf(1).head.x.toFixed(2) + ')'); noT.dispose();
+        const v = modules['29er'].build(null, { boat: mkBoat('29er'), isPlayer: false }), I = v.info;
+        ok(I.trapeze === true && I.trapWire, '29er: trapeze built (cls.trapeze) with its wire');
+        const out = h => { const b = Object.assign(mkBoat('29er'), { hike: h, tack: 'starboard' }); run(v, b, 3, { isPlayer: false }); return v.crewOf(1).head.x - hb; };
+        const o1 = out(1), o5 = out(0.5), o0 = out(0);
+        ok(near(o1, 1.3, 0.12) && near(o5, 0.65, 0.12) && o0 < 0.05, '29er trapeze: the crew head is 1.3 x b.hike beyond the gunwale (hike 1 -> ' + o1.toFixed(2) + ', 0.5 -> ' + o5.toFixed(2) + ', 0 -> ' + o0.toFixed(2) + ' m)');
+        const b1 = Object.assign(mkBoat('29er'), { hike: 1, tack: 'starboard' }); run(v, b1, 3, { isPlayer: false });
+        ok(I.trapWire.visible === true, '29er trapeze: the wire shows when the crew hangs on it');
+        const bm = Object.assign({}, b1, { maneuverT: 5 });
+        run(v, bm, 0.55, { isPlayer: false }); const mid = Math.abs(v.crewOf(1).head.x) - hb;
+        run(v, bm, 0.7, { isPlayer: false }); const inn = Math.abs(v.crewOf(1).head.x) - hb;
+        ok(mid > 0.1 && mid < 1.2 && inn < 0.35, '29er trapeze: comes in over about 1.1 s while b.maneuverT runs (' + mid.toFixed(2) + ' after 0.55 s, ' + inn.toFixed(2) + ' after 1.25 s)');
+        const bo = Object.assign({}, bm, { maneuverT: 0 });
+        run(v, bo, 0.55, { isPlayer: false }); const mid2 = Math.abs(v.crewOf(1).head.x) - hb;
+        run(v, bo, 0.8, { isPlayer: false }); const outn = Math.abs(v.crewOf(1).head.x) - hb;
+        ok(mid2 > 0.15 && mid2 < outn - 0.2 && near(outn, 1.3, 0.15), '29er trapeze: goes out again over about 1.1 s after the manoeuvre (' + mid2.toFixed(2) + ' after 0.55 s, ' + outn.toFixed(2) + ' after 1.35 s)');
+        // the wire runs from the hounds (0.72 x mast) to the hook at the crew's hip
+        const wr = I.trapWire, top = new T.Vector3(0, 1, 0).applyQuaternion(wr.quaternion).multiplyScalar(wr.scale.y / 2), c = wr.position, e1 = c.clone().add(top), e2 = c.clone().sub(top);
+        const hi = e1.y > e2.y ? e1 : e2, lo = e1.y > e2.y ? e2 : e1;
+        ok(near(hi.y, rows['29er'].mast * 0.72, 0.01) && Math.abs(hi.x) < 0.01 && Math.abs(lo.x) > hb && lo.y < hi.y - 2, '29er trapeze: the wire starts at the hounds (y ' + hi.y.toFixed(2) + ' = 0.72 x mast ' + (rows['29er'].mast * 0.72).toFixed(2) + ') and ends at the harness hook out beyond the rail (x ' + lo.x.toFixed(2) + ')');
+        // player boat: the helm is the cockpit body, the crew still hangs on the wire
+        const pv = modules['29er'].build(null, { boat: mkBoat('29er'), isPlayer: true }); run(pv, Object.assign(mkBoat('29er'), { hike: 1, tack: 'starboard' }), 3, { isPlayer: true });
+        ok(pv.crewOf(1).head.x - hb > 1.1 && pv.info.trapWire.visible, '29er player boat: the crew hangs on the wire as well');
+        v.dispose(); pv.dispose();
+      }
+      // turtle (29er, Feva): capsized longer than half of recoverTime rolls on to its back, the crew float beside it, visual only; not for a keelboat
+      for (const id of ['29er', 'feva']) {
+        const cls = Boats.get(id), v = modules[id].build(null, { boat: mkBoat(id), isPlayer: false });
+        const cap = t => Object.assign(mkBoat(id), { capsized: true, heel: 88 * Math.PI / 180, speed: 0, capsizeT: t, hike: 1 });
+        run(v, cap(cls.recoverTime * 0.3), 2, { isPlayer: false });
+        const z1 = Math.abs(v.root.rotation.z);
+        ok(z1 > 1.4 && z1 < 1.7 && v.info.turtle() === 0, id + ' capsized (capsizeT ' + (cls.recoverTime * 0.3).toFixed(1) + ' s < half of recoverTime ' + cls.recoverTime + '): on its side (roll ' + (z1 * 180 / Math.PI).toFixed(0) + ' deg)');
+        run(v, cap(cls.recoverTime * 0.6), 2, { isPlayer: false });
+        const z2 = Math.abs(v.root.rotation.z), hp = v.crewOf(0).head, mw = new T.Vector3(0, rows[id].mast, rows[id].mastZ).applyMatrix4(v.info.rootGroup.matrixWorld);
+        v.root.updateMatrixWorld(true);
+        mw.set(0, rows[id].mast, rows[id].mastZ).applyMatrix4(v.info.rootGroup.matrixWorld);
+        const hw = hp.clone().applyMatrix4(v.info.rootGroup.matrixWorld);
+        ok(z2 > 2.8 && v.info.turtle() > 0.99, id + ' turtle (capsizeT ' + (cls.recoverTime * 0.6).toFixed(1) + ' s > half of recoverTime): rolled to ' + (z2 * 180 / Math.PI).toFixed(0) + ' deg');
+        ok(mw.y < v.root.position.y - 0.5, id + ' turtle: the mast points down (masthead ' + (mw.y - v.root.position.y).toFixed(2) + ' m below the hull)');
+        ok(Math.abs(hw.y - v.root.position.y) < 0.35 && Math.abs(hp.x) > cls.beam / 2 + 0.2, id + ' turtle: the helm floats beside the hull with the head at the water (local x ' + hp.x.toFixed(2) + ', head ' + (hw.y - v.root.position.y).toFixed(2) + ' m above the hull origin)');
+        ok(v.crewOf(1).head.x * hp.x < 0, id + ' turtle: the crew on the other side of the hull');
+        run(v, Object.assign(mkBoat(id), { capsized: false, heel: 0.3 }), 3, { isPlayer: false });
+        ok(Math.abs(v.root.rotation.z) < 0.7 && v.info.turtle() === 0, id + ' turtle: righted again after the recovery (roll ' + (v.root.rotation.z * 180 / Math.PI).toFixed(0) + ' deg)');
+        v.dispose();
+      }
+      // keelboats never lay down: canCapsize false classes ignore b.capsized, the heel stays within maxHeel and the sails flog at the limit; the fin and the spade rudder are below the water
+      for (const id of ['hboat', 'j70']) {
+        const cls = Boats.get(id), r = rows[id], v = modules[id].build(null, { boat: mkBoat(id), isPlayer: false }), I = v.info, lim = cls.maxHeel * Math.PI / 180;
+        ok(cls.canCapsize === false && cls.keel === true, id + ': canCapsize false, keel true in KOS.Boats');
+        run(v, Object.assign(mkBoat(id), { capsized: true, heel: 88 * Math.PI / 180, speed: 0, capsizeT: 20 }), 3, { isPlayer: false });
+        const z = Math.abs(v.root.rotation.z);
+        ok(z <= lim + 0.13 && v.root.position.y > -0.2 && I.turtle() === 0, id + ' never lays down: b.capsized with heel 88 deg draws a roll of ' + (z * 180 / Math.PI).toFixed(0) + ' deg (limit maxHeel ' + cls.maxHeel + ')');
+        const calm = Object.assign(mkBoat(id), { heel: 0.2, boom: -0.4, awa: 0.9, aws: 8 }); run(v, calm, 0.5, { isPlayer: false });
+        ok(I.maxHeelFlog() === false, id + ' sails: no flogging at 11 deg of heel');
+        const hard = Object.assign(mkBoat(id), { heel: lim, boom: -0.4, awa: 0.9, aws: 14 }); run(v, hard, 0.3, { isPlayer: false });
+        const s1 = Float32Array.from(I.sail.geo.attributes.position.array); run(v, hard, 0.13, { isPlayer: false });
+        let d = 0; const s2 = I.sail.geo.attributes.position.array; for (let i = 0; i < s1.length; i++) d = Math.max(d, Math.abs(s1[i] - s2[i]));
+        ok(I.maxHeelFlog() === true && d > 0.02, id + ' sails: flog at the heel limit (cloth moves ' + d.toFixed(2) + ' m between frames)');
+        const bb = new T.Box3().setFromObject(I.keel);
+        ok(near(bb.min.y, -cls.draft, 0.08) && bb.max.y < 0 && bb.min.y < -1, id + ' fin keel: reaches draft ' + cls.draft + ' m below the waterline (' + bb.min.y.toFixed(2) + ')');
+        v.root.updateMatrixWorld(true);
+        const rb = new T.Box3().setFromObject(I.rudder);
+        ok(rb.min.y < -0.7 && rb.max.y < 0.1 && I.coachroof === (id === 'hboat' || id === 'j70'), id + ' spade rudder below the water (' + rb.min.y.toFixed(2) + ' m) and a coachroof');
+        v.dispose();
+      }
+      // crew positions: keelboat crew sit on the windward side, cross with the tack; the J/70 bow person goes forward while the kite is up; the H-boat crew stay put
+      for (const id of ['hboat', 'j70']) {
+        const v = modules[id].build(null, { boat: mkBoat(id), isPlayer: false }), nC = Boats.get(id).crew;
+        const st = Object.assign(mkBoat(id), { tack: 'starboard', hike: 0.5 });
+        run(v, st, 2.5, { isPlayer: false });
+        const xs = []; for (let i = 0; i < nC; i++) xs.push(v.crewOf(i).head.x);
+        ok(xs.every(x => x > 0.4), id + ' crew: all ' + nC + ' sit on the windward (starboard) side (head x ' + xs.map(x => x.toFixed(2)).join(', ') + ')');
+        const zs = []; for (let i = 0; i < nC; i++) zs.push(v.crewOf(i).head.z);
+        ok(new Set(zs.map(z => z.toFixed(1))).size === nC && Math.max(...zs) - Math.min(...zs) > 1.5, id + ' crew: spread along the side deck (head z ' + zs.map(z => z.toFixed(2)).join(', ') + ')');
+        run(v, Object.assign(mkBoat(id), { tack: 'port', hike: 0.5 }), 3, { isPlayer: false });
+        ok([...Array(nC).keys()].every(i => v.crewOf(i).head.x < -0.4), id + ' crew: all cross to the port deck after a tack');
+        const zb = v.crewOf(nC - 1).head.z, sp = Object.assign(mkBoat(id), { tack: 'port', hike: 0.5, spinnaker: true });
+        run(v, sp, 1.5, { isPlayer: false }); const zh = v.crewOf(nC - 1).head.z;
+        run(v, sp, 4, { isPlayer: false }); const za = v.crewOf(nC - 1).head.z;
+        if (id === 'j70') ok(zh < zb - 0.7 && Math.abs(za - zb) < 0.15, 'j70 bow person: goes forward to the bow while the kite is hoisted (head z ' + zb.toFixed(2) + ' -> ' + zh.toFixed(2) + ') and is back on the deck afterwards (' + za.toFixed(2) + ')');
+        else ok(Math.abs(zh - zb) < 0.1 && Math.abs(za - zb) < 0.1, 'hboat crew: stay on the side deck while the spinnaker is up (head z ' + zb.toFixed(2) + ' -> ' + zh.toFixed(2) + ')');
+        const lowY = (() => { const b2 = Object.assign({}, sp, { maneuverT: 1.5 }); run(v, b2, 0.8, { isPlayer: false }); return v.crewOf(1).head.y; })();
+        run(v, sp, 1.5, { isPlayer: false });
+        ok(v.crewOf(1).head.y - lowY > 0.08, id + ' crew: crouch while b.maneuverT runs (' + lowY.toFixed(2) + ' -> ' + v.crewOf(1).head.y.toFixed(2) + ' m)');
+        v.dispose();
+      }
+      // jib: hangs to the side of b.jibAng, backs and flogs while b.jibLuffing; mainsail battens and the J/70 head panel are drawn on the cloth (a DOM texture: skipped in node)
+      for (const id of T3) {
+        const v = modules[id].build(null, { boat: mkBoat(id), isPlayer: false });
+        const ja = Object.assign(mkBoat(id), { jibAng: 0.5, tack: 'port' }), jb = Object.assign(mkBoat(id), { jibAng: -0.5, tack: 'starboard' });
+        run(v, ja, 0.5, { isPlayer: false }); const xa = cx(v.info.jibMesh);
+        run(v, jb, 0.5, { isPlayer: false }); const xb = cx(v.info.jibMesh);
+        ok(xa > 0.15 && xb < -0.15, id + ' jib: follows the sheet angle b.jibAng (centre x ' + xa.toFixed(2) + ' / ' + xb.toFixed(2) + ')');
+        const jl = Object.assign(mkBoat(id), { jibAng: 0.5, jibLuffing: true, tack: 'port' });
+        run(v, jl, 0.5, { isPlayer: false });
+        ok(Math.abs(cx(v.info.jibMesh)) < Math.abs(xa) * 0.6, id + ' jib: luffing backs it towards the centreline');
+        v.dispose();
+      }
+      // two builds of one class share nothing (ghosting one never touches another), low model, dispose, for the new classes the loop above covers; the lazy file names
+      const R3 = await loadEsm('view3d/boats/registry.js');
+      await R3.preload(['29er', 'hboat', 'j70']);
+      ok(['29er', 'hboat', 'j70'].every(id => R3.has(id) && R3.get(id).dims.length === Boats.get(id).length), 'registry: preload(29er, hboat, j70) loads skiff29.js, hboat.js and j70.js, dims equal KOS.Boats');
+      const mk3 = R3.make(mkBoat('j70'), { isPlayer: false });
+      ok(mk3.info && mk3.info.id === 'j70', 'registry: make() builds the J/70 once it is loaded'); mk3.dispose();
     }
     // two classes built side by side share nothing: ghosting a tera does not touch an ilca
     // Opti head and hand points equal the old createCockpitBody math for 20 random states (the body spec generalisation changed no constant)
@@ -445,7 +604,8 @@ async function partB() {
     ok(r.mode === 'chase' && Math.abs(r.d - 6) < 0.05 && Math.abs(r.near - 0.35) < 1e-9, 'B: the real view in chase sits 6 m behind the Optimist (' + JSON.stringify(r) + ')');
     // later steps add per-mode start, layer counts, camera defaults, suspend, return to 2D and the 2D/3D trace equality here
     // ---- M2a: tera and ilca in free sail and in a race (autopilot, 5 AI) in 3D, no console errors; lazy files requested only when a class needs them
-    for (const cls of ['opti', 'tera', 'ilca', 'zest', 'feva']) {
+    const FILE = { opti: 'opti', tera: 'tera', ilca: 'ilca', zest: 'zest', feva: 'feva', '29er': 'skiff29', hboat: 'hboat', j70: 'j70' };
+    for (const cls of ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70']) {
       const cerrs = [], reqs = [];
       const c2 = await browser.newContext({ viewport: { width: 1280, height: 800 } });
       await c2.addInitScript(() => { window.__KOS_V3D_TEST = true; });
@@ -479,10 +639,44 @@ async function partB() {
       m = await info();
       ok(r.boats >= 6 && r.moved === r.boats && r.active && m.length === r.boats && (cls === 'opti' || m.every(x => x === cls)), 'M2a: ' + cls + ' race (autopilot, the whole fleet) in 3D: every boat moved, models ' + m.join(',') + ' (' + JSON.stringify(r) + ')');
       const lazy = f => reqs.some(u => u.includes('/view3d/boats/' + f));
-      if (cls === 'opti') ok(['tera', 'ilca', 'zest', 'feva', 'kit'].every(o => !lazy(o + '.js')), 'M2a: a player with only Optimists never requests tera.js, ilca.js, zest.js, feva.js or kit.js (network log, ' + reqs.filter(u => u.includes('/view3d/boats/')).map(u => u.split('/').pop()).join(',') + ')');
-      else ok(lazy(cls + '.js') && lazy('kit.js') && ['tera', 'ilca', 'zest', 'feva'].every(o => o === cls || !lazy(o + '.js')) && reqs.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')), 'M2a: ' + cls + '.js and kit.js are requested on demand, the other class file is not, nothing third-party');
+      if (cls === 'opti') ok(['tera', 'ilca', 'zest', 'feva', 'skiff29', 'hboat', 'j70', 'kit'].every(o => !lazy(o + '.js')), 'M2a: a player with only Optimists never requests a class file (tera, ilca, zest, feva, skiff29, hboat, j70) or kit.js (network log, ' + reqs.filter(u => u.includes('/view3d/boats/')).map(u => u.split('/').pop()).join(',') + ')');
+      else ok(lazy(FILE[cls] + '.js') && lazy('kit.js') && ['tera', 'ilca', 'zest', 'feva', 'skiff29', 'hboat', 'j70'].every(o => o === FILE[cls] || !lazy(o + '.js')) && reqs.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')), 'M2a: ' + FILE[cls] + '.js and kit.js are requested on demand, the other class file is not, nothing third-party');
       ok(cerrs.length === 0, 'M2a: ' + cls + ' no page errors' + (cerrs.length ? ': ' + cerrs.slice(0, 3).join(' | ') : ''));
       await c2.close();
+    }
+    // ---- M3: an 11-boat fleet (the player and 10 AI) of each new class stays within 25 percent of the draw calls of the base race scene (the same fleet of Optimists), one frame, main pass + water mirror
+    {
+      const calls = {};
+      for (const cls of ['opti', '29er', 'hboat', 'j70']) {
+        const cerrs = [];
+        const c3 = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+        await c3.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+        const pg = await c3.newPage();
+        pg.on('pageerror', e => cerrs.push('pageerror: ' + e.message));
+        pg.on('console', m => { if (m.type() === 'error') cerrs.push('console.error: ' + m.text()); });
+        await pg.goto(BASE);
+        await pg.waitForFunction(() => window.KOS && KOS.App && KOS.Perf && KOS.View3D, null, { timeout: 20000 });
+        const r = await pg.evaluate(async cls => {
+          KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true });
+          const id = 'race.' + cls + '.1'; KOS.Activities.get(id).params.fleet = 10;
+          KOS.App.play(id, { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro();
+          await new Promise(q => setTimeout(q, 500));
+          KOS.View3D.set(true);
+          for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50));
+          for (let k = 0; k < 90; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+          const d = window.__v3dView.debug, info = d.renderer.info, inst = KOS.App.run.inst;
+          const models = []; for (const [, e] of d.views) models.push(e.model.info ? e.model.info.id : 'generic');
+          info.autoReset = false; info.reset(); d.renderer.render(d.scene, d.camera);
+          const out = { boats: inst.boats.length, calls: info.render.calls, tris: info.render.triangles, models, quality: d.quality && d.quality.id };
+          info.autoReset = true; return out;
+        }, cls);
+        calls[cls] = r;
+        ok(r.boats === 11 && r.models.length === 11 && r.models.every(m => cls === 'opti' || m === cls), 'M3: ' + cls + ' fleet of ' + r.boats + ' boats, every one drawn with its own model (' + [...new Set(r.models)].join(',') + ')');
+        ok(cerrs.length === 0, 'M3: ' + cls + ' fleet: no page errors' + (cerrs.length ? ': ' + cerrs.slice(0, 3).join(' | ') : ''));
+        await c3.close();
+      }
+      const base = calls.opti.calls;
+      for (const cls of ['29er', 'hboat', 'j70']) ok(calls[cls].calls <= base * 1.25, 'M3: 11-boat ' + cls + ' fleet draws ' + calls[cls].calls + ' calls / ' + calls[cls].tris + ' triangles, within 25% of the base race scene (Optimists: ' + base + ' calls / ' + calls.opti.tris + ' triangles, limit ' + Math.round(base * 1.25) + ')');
     }
     ok(errs.length === 0, 'B: no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
     await ctx.close();

@@ -80,15 +80,15 @@ async function partA() {
 
   // eligibility: Optimist free sail only
   const el = ctx.KOS.View3D.eligible;
-  ok(el({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }) && !el({ boat: '29er' }, { mode: 'sail', params: { kind: 'free' } }) && !el({ boat: 'opti' }, { mode: 'sail', params: { kind: 'rings' } }) && !el({ boat: 'opti' }, { mode: 'rings' }), 'eligible(): Optimist free sail');
-  ok(el({ boat: 'opti' }, { mode: 'race', boat: 'opti', params: {} }) && !el({ boat: 'opti' }, { mode: 'race', boat: '29er', params: {} }) && !el({ boat: 'opti', live: {} }, { mode: 'race', boat: 'opti', liveRace: true }) && !el({ boat: 'opti', live: { role: 'watch' } }, { mode: 'race', boat: 'opti' }), 'eligible(): Optimist races, not another class, not a live race, not the watch role');
+  ok(el({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }) && el({ boat: '29er' }, { mode: 'sail', params: { kind: 'free' } }) && !el({ boat: 'rib' }, { mode: 'sail', params: { kind: 'free' } }) && !el({ boat: 'opti' }, { mode: 'sail', params: { kind: 'rings' } }) && !el({ boat: 'opti' }, { mode: 'rings' }), 'eligible(): Optimist free sail');
+  ok(el({ boat: 'opti' }, { mode: 'race', boat: 'opti', params: {} }) && el({ boat: 'opti' }, { mode: 'race', boat: '29er', params: {} }) && !el({ boat: 'opti' }, { mode: 'race', boat: 'rib', params: {} }) && !el({ boat: 'opti', live: {} }, { mode: 'race', boat: 'opti', liveRace: true }) && !el({ boat: 'opti', live: { role: 'watch' } }, { mode: 'race', boat: 'opti' }), 'eligible(): races of a class with a model (Optimist, 29er), not the RIB, not a live race, not the watch role');
 
   // M1b: eligible() truth table (modes x kinds x classes x live x families), hasModel is static
   {
     const V = ctx.KOS.View3D, CLASSES = ['opti', 'tera', 'feva', 'zest', 'ilca', '29er', 'hboat', 'j70', 'rib', undefined];
     const MODES = ['sail', 'race', 'school', 'dock', 'rib', 'nav', 'soslag', 'halloween', 'rowschool', 'capsize', 'knots', 'quiz', 'rigging', 'shed', 'rings'];
     const KINDS = ['free', 'rings', 'cleanup', 'timetrial', undefined];
-    const MODELED = ['opti', 'tera', 'ilca', 'zest', 'feva']; // classes with a 3D model after M2b
+    const MODELED = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70']; // classes with a 3D model after M3 (all eight sailing classes)
     let bad = [], n = 0;
     for (const mode of MODES) for (const kind of KINDS) for (const boat of CLASSES) for (const live of [0, 1, 2]) for (const fam of [mode, 'sail', 'race', 'school', undefined]) {
       const host = { boat }, a = { mode, params: kind ? { kind } : {} };
@@ -101,7 +101,7 @@ async function partA() {
     }
     ok(bad.length === 0, 'eligible() truth table, ' + n + ' rows (mode x kind x class x live x family)' + (bad.length ? ': ' + bad.slice(0, 5).join(', ') : ''));
     ok(!V.eligible({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, 'race') && !V.eligible({ boat: 'opti' }, { mode: 'race' }, 'sail') && !V.eligible({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, 'constructor') && !V.eligible({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, '__proto__'), 'eligible(): the family must match the mode, unknown family names are false');
-  ok(V.hasModel('opti') && V.hasModel('tera') && V.hasModel('ilca') && V.hasModel('zest') && V.hasModel('feva') && !V.hasModel('29er') && !V.hasModel(undefined) && !V.hasModel('generic'), 'hasModel(): a static build-time list (opti, tera, ilca, zest, feva after M2b)');
+  ok(V.hasModel('opti') && V.hasModel('tera') && V.hasModel('ilca') && V.hasModel('zest') && V.hasModel('feva') && V.hasModel('29er') && V.hasModel('hboat') && V.hasModel('j70') && !V.hasModel('rib') && !V.hasModel(undefined) && !V.hasModel('generic'), 'hasModel(): a static build-time list (opti, tera, ilca, zest, feva after M2b; 29er, hboat, j70 after M3; not the RIB)');
     ok(!V.eligible({ boat: 'opti' }, { mode: 'race', boat: 'opti', liveRace: true }, 'race') && V.eligible({ boat: 'tera' }, { mode: 'race', boat: 'opti' }, 'race'), 'eligible(): activity.boat wins over host.boat; liveRace is never eligible');
   }
   // M1b: view3dBy / view3dCamBy normalisation and the legacy seed (js/ui/storage.js), pure in a vm with the in-memory fallback
@@ -133,7 +133,7 @@ async function partA() {
   {
     const R = await loadEsm('view3d/boats/registry.js');
     ok(R.has('opti') && R.has('generic') && R.get('opti').dims.length === 2.31 && R.get('opti').dims.beam === 1.13, 'registry: opti registered, LOA 2.31 m, beam 1.13 m');
-    ok(R.get('hboat') === R.get('generic') && R.get(undefined) === R.get('generic') && R.get('opti') !== R.get('generic'), 'registry: an unregistered class falls back to generic');
+    ok(R.get('nosuchclass') === R.get('generic') && R.get(undefined) === R.get('generic') && R.get('opti') !== R.get('generic'), 'registry: an unregistered class falls back to generic');
     const seen = []; R.register('probe', { build: () => seen.push(1), dims: {} });
     ok(R.get('probe').dims && R.has('probe'), 'registry: register() adds a class without touching any other file');
   }
@@ -1061,9 +1061,8 @@ async function partB() {
       });
       ok(fin.done >= 1 && fin.closer && fin.posed, 'race: finished boats never sail away from the park spot (some head for it) and stay posed (' + fin.done + ' finished, distance to park ' + fin.d0.join(',') + ' -> ' + fin.d1.join(',') + ' m)');
       ok(fin.nm === null, 'race: hud.nextMark() is null once the player has finished');
-      // another class: no button, no 3D
-      await race('race.29er.1');
-      ok(!(await page.$('.kc [data-btn="view3d"]')) && await page.evaluate(() => !KOS.View3D.active && !KOS.App.run.host.menuItems.some(m => m.id === 'view3d')), 'race: a 29er race shows no 3D button and no menu item');
+      // another sailing class (M3: every sailing class has a model)
+      ok(await page.evaluate(() => KOS.View3D.eligible({ boat: '29er' }, { mode: 'race', boat: '29er', params: {} }, 'race') && KOS.View3D.eligible({ boat: 'j70' }, { mode: 'race', boat: 'j70', params: {} }, 'race') && !KOS.View3D.eligible({ boat: 'rib' }, { mode: 'race', boat: 'rib', params: {} }, 'race')), 'race: in the live page a 29er and a J/70 race are eligible for 3D, a RIB is not');
       ok(errs.filter(e => /pageerror|console\.error/.test(e)).length === 0, 'race: no page errors (' + errs.join(' | ') + ')');
       await ctx.close();
     }

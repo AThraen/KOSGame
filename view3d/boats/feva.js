@@ -37,7 +37,7 @@ const CREW = Object.assign({
 }, COMMON);
 
 const M = {
-  id: 'feva', L: 3.64, B: 1.42, row: ROW, body: BODY, crew2: CREW, kiteColor: 0xffd400, hoistZ: 0.9, hoistS: 3.2, numY: 200,
+  id: 'feva', L: 3.64, B: 1.42, row: ROW, body: BODY, crew2: CREW, turtle: true, kiteColor: 0xffd400, hoistZ: 0.9, hoistS: 3.2, numY: 200,
   // plan: a fine bow with a lot of rocker, full amidships, a wide transom for planing
   stations: (L, B) => { const H = B / 2; return [
     { f: 0, half: 0, keel: 0.2, sheer: 0.5 }, { f: 0.05, half: 0.28 * H, keel: 0.13, sheer: 0.46 }, { f: 0.14, half: 0.6 * H, keel: 0.05, sheer: 0.41 },

@@ -1,6 +1,6 @@
 // KØS SEJL 3D - boats/generic.js: a parametric stand-in for any class that has no model of its own (spec 9).
 // Hull from the KOS.Boats class dims (length, beam, hull colour), one mast and one triangular sail that follows the boom.
-// Not reachable in v1: View3D.eligible() offers 3D for the Optimist only. Adding "H-boat in 3D" is boats/hboat.js + register() + the eligible list.
+// Reachable only while a class file is loading (registry.make asks for the lazy class and returns this stand-in): every sailing class has its own model since M3. A new class is boats/<id>.js + declare() + the static MODELS list.
 import * as THREE from '../vendor/three.module.min.js';
 import { hullPose } from '../rig.js';
 
