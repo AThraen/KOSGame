@@ -14,9 +14,9 @@ const TAG = flag('tag', 'club');
 // frame: x east, y south (three Z); clubhouse centre (31.4, 64.4), front faces (-0.23, -0.97) (north, towards the water and the slip)
 const POSES = {
   // clubhouse front from the gravel parking side: eye 2.4 m, 15 m off the facade, looking at the door/window band
-  'clubhouse-front': { x: 33.0, y: 46.0, eye: 2.4, tx: 25.0, ty: 64.0, th: 4.4, fov: 74 },
+  'clubhouse-front': { x: 12.0, y: 46.0, eye: 2.4, tx: 27.0, ty: 66.0, th: 4.6, fov: 78 },
   // dinghy park and the two gear sheds from the asphalt road, the smaller shed (KØS sign) right of centre
-  'dinghy-park-sheds': { x: 14.0, y: 58.0, eye: 5.2, tx: 4.0, ty: 28.0, th: 0.5, fov: 72 },
+  'dinghy-park-sheds': { x: 12.0, y: 50.0, eye: 3.4, tx: 4.0, ty: 28.0, th: 0.8, fov: 70 },
   // slipway looking north-west: slip, jetty, island breakwater beyond, sauna and trolleys on the left
   'slipway-nw': { x: 14.5, y: 20.0, eye: 1.9, tx: -45.0, ty: -8.0, th: 1.0, fov: 76 },
   // from the water in front of the club

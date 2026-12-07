@@ -503,7 +503,7 @@ export function createScenery({ World, venue, roles, baked, preset }) {
       const ts = ring.map(p => p[0] * dx + p[1] * dz), t0 = Math.min(...ts), t1 = Math.max(...ts);
       const b = new Buf(true), conc = own(concreteTexture());
       for (const t of triangulate(ring)) { // concrete slabs (planar uv, 4 m per tile) that darken and green towards the water
-        const v = t.map(i => [ring[i][0], 0.03 + LAND_Y - (LAND_Y + 0.3) * ((ts[i] - t0) / ((t1 - t0) || 1)), ring[i][1]]), cs = t.map(i => { const f = (ts[i] - t0) / ((t1 - t0) || 1), k = 1 - 0.28 * f; return new THREE.Color(k * (1 - 0.1 * f), k, k * (1 - 0.2 * f)); });
+        const v = t.map(i => [ring[i][0], 0.03 + LAND_Y - (LAND_Y + 0.3) * ((ts[i] - t0) / ((t1 - t0) || 1)), ring[i][1]]), cs = t.map(i => { const f = (ts[i] - t0) / ((t1 - t0) || 1), k = 0.78 - 0.26 * f; return new THREE.Color(k * (1 - 0.06 * f), k * 0.97, k * 0.9 * (1 - 0.2 * f)); }); // warm and a little darker than the quay so the ramp reads as its own concrete slope
         b.tri(v[0], v[1], v[2], UP, cs[0], cs[1], cs[2], [ring[t[0]][0] / 4, ring[t[0]][1] / 4], [ring[t[1]][0] / 4, ring[t[1]][1] / 4], [ring[t[2]][0] / 4, ring[t[2]][1] / 4]);
       }
       slipData = { ring, hd };

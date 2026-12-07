@@ -360,6 +360,21 @@ async function sceneryDataTests() {
     ok(ci.houses >= 15 && ci.dinghies >= 40 && ci.rocks >= 800 && ci.lifeRings >= 6 && ci.containers >= 1 && s7.info.clubhouse.chairs >= 8, 'club area content: ' + ci.houses + ' houses with facades, ' + ci.dinghies + ' dinghies on trolleys, ' + ci.rocks + ' revetment/breakwater rocks, ' + ci.lifeRings + ' life rings, ' + ci.containers + ' container(s)');
     const names = ['dinghies', 'dinghy-trolleys', 'dinghy-masts', 'club-fence', 'club-flags', 'club-blades', 'club-sauna', 'club-gravel', 'club-asphalt', 'club-rocks', 'life-rings', 'pier-backrest', 'club-steel', 'club-props', 'shed-walls', 'shed-roof', 'shed-sign', 'house-render', 'house-brick', 'house-roof', 'club-slip-kerbs'.replace('club-slip-kerbs', 'club-yard')];
     ok(names.every(n => s7.group.children.some(c => c.name === n)), 'club meshes exist: dinghy park, fence, flags, sauna, gravel, asphalt, rocks, life rings, pier backrest, sheds, house facades');
+    // C1 review round: cars on the parking gravel, shed clutter and the shore strip exist; hulls are pale; boulders are angular (flat shaded); life rings flank the shed sign
+    {
+      const byName = n => s7.group.children.find(c => c.name === n);
+      ok(['club-cars', 'shed-clutter', 'club-shore-gravel', 'club-shore-grass', 'dinghies-slip', 'club-sauna'].every(n => !!byName(n)), 'review round meshes exist: cars, shed clutter, shore gravel and grass strip, dinghies on trolleys at the slip, sauna');
+      const cars = s7.info.placements.filter(p => p.kind === 'car'), fr2 = CL.clubFrame(lmClub);
+      ok(cars.length >= 3 && cars.every(c => { const [u, v] = fr2.local(c.x, c.z); return u > -6 && u < 28 && v < -3 && v > -22; }), 'parked cars stand on the gravel parking in front of the clubhouse (' + cars.length + ')');
+      const dI = byName('dinghies'), col = new T3.Color(), pale = []; for (let k = 0; k < dI.count; k++) { dI.getColorAt(k, col); pale.push(col.r > 0.55 && col.g > 0.55 && col.b > 0.55); }
+      ok(pale.filter(Boolean).length / pale.length >= 0.8, 'dinghy hulls are mostly white / pale (' + pale.filter(Boolean).length + ' of ' + pale.length + ') with a few coloured accents');
+      const rk = byName('club-rocks').geometry, nn = rk.attributes.normal; let flat = !rk.index && nn.count % 3 === 0;
+      for (let i = 0; i < nn.count && flat; i += 3) flat = Math.abs(nn.getX(i) - nn.getX(i + 1)) < 1e-6 && Math.abs(nn.getY(i) - nn.getY(i + 2)) < 1e-6;
+      ok(flat, 'revetment boulders are angular: non-indexed with one flat normal per face');
+      ok(s7.info.club.lifeRings >= 9, 'life rings: sheds (long wall and flanking the KØS sign), jetties and the pier (' + s7.info.club.lifeRings + ')');
+      const fences = s7.info.placements.filter(p => p.kind === 'fence').length, fenceM = byName('club-fence'), fp = byName('club-props');
+      ok(fences >= 15 && fp && fp.geometry.attributes.position.count > 5000, 'dinghy-park fence has posts and rails: ' + fences + ' bays, props buffer ' + (fp && fp.geometry.attributes.position.count) + ' vertices');
+    }
     // nothing new stands in water except piers, jetties, the slip, the island and the revetment
     const WATER_OK = new Set(['jetty-post', 'ladder', 'pier-slat', 'pier-ladder', 'pier-ring', 'rock']);
     const D4 = [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]], onLand = (x, y) => isL(x, y) || D4.some(d => isL(x + d[0], y + d[1]));
