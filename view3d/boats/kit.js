@@ -7,7 +7,7 @@
 //   numberTexture(text, ...)     the sail-number canvas texture (class letters + number, optional window panel); null when there is no DOM (node tests)
 //   lowModel(spec)               hull box + one sail triangle (13 triangles) for far AI boats
 //   makeMaterials(colors)        one material set per model (so ghosting one boat never touches another)
-//   buildDinghy(opts, M)         the una-rig single-hander builder tera.js and ilca.js share (hull + deck + rig + body); M is the class description
+//   buildDinghy(opts, M)         the dinghy builder tera/ilca (una rig), zest and feva (main + jib, a second crew figure, feva: gennaker on a bowsprit) share; M is the class description
 // Boat-local frame: origin mid-hull on the waterline, -Z = bow, +X = starboard, +Y = up.
 import * as THREE from '../vendor/three.module.min.js';
 import { stretch, hullPose, sailState, createCockpitBody, createBodyPoser } from '../rig.js';
@@ -157,7 +157,8 @@ export function numberTexture(text, trim, back, o) {
   if (o.badge) { g.fillStyle = trim; g.beginPath(); g.moveTo(256, 110); g.lineTo(290, 170); g.lineTo(222, 170); g.closePath(); g.fill(); }
   g.fillStyle = '#16233a'; g.font = 'bold 64px Arial, sans-serif'; g.textAlign = 'center';
   const ny = o.numY == null ? 220 : o.numY;
-  if (back) { g.save(); g.translate(512, 0); g.scale(-1, 1); g.fillText(nat, 262, ny + 80); g.fillText(num, 262, ny + 150); g.restore(); }
+  if (o.plain) { /* a jib carries no sail number */ }
+  else if (back) { g.save(); g.translate(512, 0); g.scale(-1, 1); g.fillText(nat, 262, ny + 80); g.fillText(num, 262, ny + 150); g.restore(); }
   else { g.fillText(nat, 250, ny); g.fillText(num, 250, ny + 70); }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
@@ -200,7 +201,7 @@ export function sail(C, o) {
   const NU = o.low ? 12 : 18, NV = o.low ? 10 : 16;
   const geo = new THREE.PlaneGeometry(1, 1, NU, NV);
   const mk = back => {
-    const map = numberTexture(o.sailNo, o.accent || '#1f5fbf', back, { window: o.window, cloth: o.cloth, badge: o.badge, numY: o.numY });
+    const map = numberTexture(o.sailNo, o.accent || '#1f5fbf', back, { window: o.window, cloth: o.cloth, badge: o.badge, numY: o.numY, plain: o.plain });
     const m = new THREE.MeshStandardMaterial({ map, side: back ? THREE.BackSide : THREE.FrontSide, color: map ? 0xd2d1ca : (o.cloth || 0xf2f2ea), roughness: 0.9, emissive: 0xfff6e0, emissiveIntensity: 0.02 });
     return m;
   };
@@ -269,11 +270,11 @@ export function sail(C, o) {
     for (let i = 0; i < idx.count; i += 3) { a.fromBufferAttribute(pos, idx.getX(i)); b.fromBufferAttribute(pos, idx.getX(i + 1)); c.fromBufferAttribute(pos, idx.getX(i + 2)); s += b.sub(a).cross(c.sub(a)).length() / 2; }
     return s;
   }
-  const api = { meshes: [front, backM], geo, mats, corners: C, area: polyArea(C), update, point, tellMeshes, meshArea, setNumber(text) { mats.forEach((m, i) => { if (m.map) m.map.dispose(); m.map = numberTexture(text, o.accent || '#1f5fbf', i === 1, { window: o.window, cloth: o.cloth, badge: o.badge, numY: o.numY }); m.needsUpdate = true; }); } };
+  const api = { meshes: [front, backM], geo, mats, corners: C, area: polyArea(C), update, point, tellMeshes, meshArea, setNumber(text) { mats.forEach((m, i) => { if (m.map) m.map.dispose(); m.map = numberTexture(text, o.accent || '#1f5fbf', i === 1, { window: o.window, cloth: o.cloth, badge: o.badge, numY: o.numY, plain: o.plain }); m.needsUpdate = true; }); } };
   return api;
 }
 
-/** A jib: the same cloth hanging from the forestay at (0, tackY, stayZ); its sheet angle is b.jibAng (sign by side). Used from M2b. */
+/** A jib: the same cloth hanging from the forestay at (0, tackY, stayZ); its sheet angle is b.jibAng (sign by side). */
 export function jib(C, o) { return sail(C, Object.assign({ tells: false, depth: 0.9 }, o)); }
 
 /** Spinnaker (`sym`) or gennaker (`asym`) cloth: a triangular patch of 14 x 10 vertices. dims(kind, area) -> { foot, luff } sized so the cloth area is areaM2. */
@@ -400,6 +401,31 @@ export function buildDinghy(opts, M) {
   SAIL.meshes.forEach(m => boat.add(m));
   for (const t of SAIL.tellMeshes) boat.add(t.m);
   const streamer = telltaleMesh(0xff4b2b); boat.add(streamer);
+  // sloop rig (M2b): a jib on the forestay with its own sheet, forestay and shrouds
+  let JIB = null, jibSheet = null;
+  const jibSt = { boom: 0, luff: 0, flog: 0, depth: 0.1, side: 1, t: 0, awaLocal: 0, aws: 0, stall: 0 };
+  if (R.jib) {
+    const JR = R.jib;
+    JIB = jib(cornersOf(JR), { mastZ: JR.stayZ, boomY: JR.tackY, rake: JR.rake, plain: true, accent: col.trim, cloth: col.sail && typeof col.sail === 'string' ? col.sail : '#f7f7f2', low: !isPlayer });
+    JIB.meshes.forEach(m => boat.add(m));
+    const wire = (a, b) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 1, 5), mats.alu); stretch(m, a, b); boat.add(m); return m; };
+    wire(new THREE.Vector3(0, JR.tackY - 0.02, JR.stayZ), new THREE.Vector3(0, JR.tackY + JR.luff + 0.2, JR.stayZ + (JR.luff + 0.2) * JR.rake));
+    const hx = hullDef.halfAt(0.42), hy = mastTop * 0.7;
+    for (const side of [-1, 1]) wire(new THREE.Vector3(side * hx, hullDef.sheerAt(0.42) + 0.01, mastZ + 0.12), new THREE.Vector3(0, hy, mastZ));
+    jibSheet = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 1, 5), mats.rope); jibSheet.visible = false; boat.add(jibSheet);
+  }
+  // gennaker on a telescoping bowsprit (M2b): hidden in its bag on the foredeck while b.spinnaker is false
+  let KITE = null, sprit = null, bag = null, kiteSheet = null, kiteState = 'packed', spritExt = 0, kiteSide = -1, kiteAcc = 1, kiteArea = 0;
+  const KR = R.kite, kTack = new THREE.Vector3(), kClew = new THREE.Vector3(), kHead = new THREE.Vector3(), kE1 = new THREE.Vector3(), kE2 = new THREE.Vector3(), kBase = new THREE.Vector3();
+  if (KR) {
+    KITE = kite(KR.kind, KR.area, { color: M.kiteColor || 0xffd400 });
+    KITE.mesh.castShadow = true; boat.add(KITE.mesh);
+    sprit = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1, 8), mats.carbon); sprit.castShadow = true; boat.add(sprit);
+    kBase.set(0, hullDef.sheerAt(0.04) + 0.09, hullDef.zAt(0) + 0.45);
+    bag = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.12, 0.3), new THREE.MeshStandardMaterial({ color: M.kiteColor || 0xffd400, roughness: 0.9 }));
+    bag.position.set(0, hullDef.sheerAt(0.2) + 0.07, hullDef.zAt(0.2)); boat.add(bag);
+    kiteSheet = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 1, 5), mats.rope); kiteSheet.visible = false; boat.add(kiteSheet);
+  }
   const extra = M.details ? M.details({ THREE, boat, mats, hull: hullDef, L, B, col, isPlayer }) : null;
   // crew
   const spec = Object.assign({}, M.body, { vestColor: col.trim, showHead: true });
@@ -407,11 +433,31 @@ export function buildDinghy(opts, M) {
   const cockpit = isPlayer ? createCockpitBody(boat, spec) : null;
   const fig = isPlayer ? null : crewFigure({ vest: col.trim, cap: col.trim });
   if (fig) boat.add(fig.group);
+  // the second crew member (M2b): always a figure; moves across on a tack, crouches during the manoeuvre, goes to the bow to hoist the gennaker
+  const poser2 = M.crew2 ? createBodyPoser(M.crew2) : null;
+  const fig2 = poser2 ? crewFigure({ vest: col.trim, cap: 0xf4f4f0, skin: 0xd9a58a }) : null;
+  if (fig2) boat.add(fig2.group);
+  const cr = { crouch: 0, fwd: 0, hoistT: 0, spi: false };
+  const shiftPose = (p, k, dy, dz) => {
+    const pts = [p.head, p.hip, p.sheetHand, p.tillerHand, p.shF, p.shA, p.vestPos, ...p.hipA, ...p.knee, ...p.foot];
+    for (const v of pts) { v.x *= k; v.y += dy; v.z += dz; }
+    return p;
+  };
+  function crew2Pose(b, dt) {
+    const p = poser2.pose(b, dt);
+    cr.crouch += ((b.maneuverT > 0 ? 1 : 0) - cr.crouch) * (1 - Math.exp(-dt / 0.25));
+    if (KR) {
+      if (b.spinnaker && !cr.spi) cr.hoistT = M.hoistS || 3.2;
+      cr.spi = !!b.spinnaker; cr.hoistT = Math.max(0, cr.hoistT - dt);
+      cr.fwd += ((cr.hoistT > 0 ? 1 : 0) - cr.fwd) * (1 - Math.exp(-dt / 0.4));
+    }
+    return shiftPose(p, 1 - 0.65 * cr.fwd, -0.14 * cr.crouch - 0.05 * cr.fwd, -(M.hoistZ || 0.9) * cr.fwd);
+  }
   const lod = lowModel({ L, B, color: col.hull || '#ffffff', sailH: mastTop - 0.1, sailLen: boomLen * 0.9, mastZ });
   lod.visible = false; root.add(lod);
   const head = new THREE.Vector3(spec.head.x, spec.head.y, spec.head.z);
   const handA = new THREE.Vector3(), handB = new THREE.Vector3(), p1 = new THREE.Vector3(), p2 = new THREE.Vector3(), v3 = new THREE.Vector3();
-  let lastPose = null, ghostOn = false;
+  let lastPose = null, lastPose2 = null, ghostOn = false;
 
   function updateRig(b, t, hand) {
     const st = sailState(b);
@@ -452,13 +498,51 @@ export function buildDinghy(opts, M) {
     stretch(ext, handA, handB);
     p1.copy(handA).lerp(handB, 0.82); stretch(extGrip, p1, handB);
   }
+  function updateCrew2(b, st, t, dt) {
+    let h2 = null;
+    if (poser2) { lastPose2 = crew2Pose(b, dt); fig2.setPose(lastPose2); h2 = lastPose2.sheetHand; }
+    if (JIB || KITE) updateSloop(b, st, t, dt, h2);
+  }
+  /** Jib cloth and sheet, bowsprit and gennaker (AI cloth at 20 Hz). st = sailState(b); hand2 = the second crew's sheet hand or null. */
+  function updateSloop(b, st, t, dt, hand2) {
+    if (JIB) {
+      const lu = !!b.jibLuffing, ja = b.jibAng || 0, sd = Math.abs(ja) > 0.03 ? Math.sign(ja) : st.side;
+      if (lu) Object.assign(jibSt, { boom: -sd * 0.1, luff: 0.9, flog: 0.85, side: -sd, depth: 0.03 }); // backed and flogging
+      else Object.assign(jibSt, { boom: ja, luff: 0, flog: b.capsized ? st.flog : 0, side: sd, depth: st.depth * 0.9 });
+      Object.assign(jibSt, { awaLocal: st.awaLocal, aws: st.aws, stall: b.jibStalled ? 1 : 0 });
+      JIB.update(jibSt, t);
+      if (hand2) { JIB.point(1, 0, v3); stretch(jibSheet, v3, hand2); jibSheet.visible = true; } else jibSheet.visible = false;
+    }
+    if (KITE) {
+      const on = !!b.spinnaker;
+      kiteState = !on ? 'packed' : b.spiCollapsed ? 'collapsing' : 'full';
+      spritExt += ((on ? 1 : 0) - spritExt) * (1 - Math.exp(-dt / 0.45));
+      const want = b.tack === 'starboard' ? -1 : 1; // flies to leeward: wind over the starboard side means the kite is to port (-x)
+      kiteSide += (want - kiteSide) * (1 - Math.exp(-dt / 0.5));
+      bag.visible = !on;
+      kTack.set(0, kBase.y, kBase.z - 0.1 - spritExt * (KR.sprit || 0.9));
+      kHead.set(kiteSide * 0.1, mastTop - 0.25, mastZ - 0.15);
+      stretch(sprit, kBase, kTack);
+      kiteAcc += dt;
+      if (isPlayer || kiteAcc >= 0.05 || kiteState !== 'full') {
+        kiteAcc = 0;
+        kE2.subVectors(kHead, kTack); kE1.set(kiteSide * 2.9, 0.2, 1.0);
+        const a0 = kE1.clone().cross(kE2).length() / 2;
+        if (a0 > 1e-6) kE1.multiplyScalar(Math.min(1.4, KR.area / a0));
+        kClew.copy(kTack).add(kE1);
+        kiteArea = kE1.clone().cross(kE2).length() / 2;
+        KITE.update({ tack: kTack, clew: kClew, head: kHead }, kiteState, t, -(Math.sign(kiteSide) || 1));
+      }
+      if (kiteState !== 'packed') { stretch(kiteSheet, kClew, p1.set(0, 0.3, 0.55)); kiteSheet.visible = true; } else kiteSheet.visible = false;
+    }
+  }
   const view = {
     root, pose: null, head, tiller: tillerEnd, isPlayer, lod: false, ghost: false, slam: 0, info: null,
     setHull(c) { mats.hull.color.set(c); lod.children[0].material.color.set(c); },
     setSailNo(text) { SAIL.setNumber(text); },
     setGhost(on) { if (on === ghostOn) return; ghostOn = on; view.ghost = on; ghostTree(root, on); },
     /** The helm's pose points of the last frame (crewOf(0)), or null. */
-    crewOf(i) { return i === 0 ? lastPose : null; },
+    crewOf(i) { return i === 0 ? lastPose : i === 1 ? lastPose2 : null; },
     update(b, dt, ctx) {
       const st = hullPose(ctx.waves, b, view, dt, ctx.t);
       view.slam = st.slam;
@@ -468,22 +552,24 @@ export function buildDinghy(opts, M) {
       const t = ctx.t;
       if (cockpit) {
         const sp = cockpit.pose(b, dt); head.copy(sp.head); lastPose = sp;
-        updateRig(b, t, { sheet: sp.sheetHand });
+        const st = updateRig(b, t, { sheet: sp.sheetHand });
         updateHelm(b.rudder || 0, { tiller: sp.tillerHand }, sp.sg);
+        updateCrew2(b, st, t, dt);
       } else {
         const sp = poser.pose(b, dt); lastPose = sp; fig.setPose(sp);
-        const rs = updateRig(b, t, { sheet: sp.sheetHand });
+        const st = updateRig(b, t, { sheet: sp.sheetHand });
         updateHelm(b.rudder || 0, { tiller: sp.tillerHand }, sp.sg);
-        void rs;
+        updateCrew2(b, st, t, dt);
       }
       if (extra && extra.update) extra.update(b, t);
     },
-    dispose() { if (cockpit) cockpit.dispose(); if (fig) fig.dispose(); disposeTree(root); },
+    dispose() { if (cockpit) cockpit.dispose(); if (fig) fig.dispose(); if (fig2) fig2.dispose(); disposeTree(root); },
   };
   // measured facts for the tests: hull length and beam from the loft, sail areas from the cloth outline
   hullOut.geometry.computeBoundingBox();
   const bb = hullOut.geometry.boundingBox;
-  view.info = { id: M.id, length: bb.max.z - bb.min.z, beam: bb.max.x - bb.min.x, mainArea: SAIL.area, jibArea: 0, meshArea: () => { SAIL.update(Object.assign(sailState0(), {}), 0); return SAIL.meshArea(); }, mastTop, boomLen, sail: SAIL, board: boardMesh };
+  view.info = { id: M.id, length: bb.max.z - bb.min.z, beam: bb.max.x - bb.min.x, mainArea: SAIL.area, jibArea: JIB ? JIB.area : 0, meshArea: () => { SAIL.update(Object.assign(sailState0(), {}), 0); return SAIL.meshArea(); }, jibMeshArea: () => { if (!JIB) return 0; JIB.update(sailState0(), 0); return JIB.meshArea(); }, mastTop, boomLen, sail: SAIL, jib: JIB, board: boardMesh,
+    crew: R.crew.length, figures: (fig ? 1 : 0) + (fig2 ? 1 : 0), kite: KITE, kiteArea: KR ? KR.area : 0, kiteState: () => kiteState, kiteFlatArea: () => kiteArea, kiteBag: bag, sprit, jibMesh: JIB ? JIB.meshes[0] : null };
   return view;
 }
 // A neutral sail state (boom on the centreline, no wind): the flat cloth, for measuring the modelled area.

@@ -44,6 +44,6 @@ The raw OSM extracts used by `tools/bake-view3d.js` are not committed (`tools/da
 ## Boat models (M2a: tera, ilca; `boats/kit.js`, `boats/classes.json`)
 
 Procedural, built in code from `KOS.Boats` (length, beam, sail area, colours) and the sail number. No photographs, no imagery and no third-party models were used.
-The **mast heights and boom lengths are the builder's own rounded values**, not published class figures: Tera mast 3.4 m / boom 2.1 m, ILCA mast 4.9 m / boom 2.9 m
-(Optimist 2.36 m / 2.0 m, from the earlier model). The sail outlines are fitted so each cloth has the game's own sail area (`cls.sailArea`, within 8 percent, asserted by
+The **mast heights and boom lengths are the builder's own rounded values**, not published class figures: Tera mast 3.4 m / boom 2.1 m, ILCA mast 4.9 m / boom 2.9 m, Zest mast 4.6 m / boom 2.3 m, Feva mast 4.9 m / boom 2.5 m
+(Optimist 2.36 m / 2.0 m, from the earlier model). The sail outlines are fitted so each cloth has the game's own sail area (`cls.sailArea` split by `jibShare` into main and jib, the Feva gennaker 1.0 x `sailArea`; within 8 percent, asserted by
 `tools/test-view3d-modes.js`); the hull stations, deck widths and body poses are likewise the builder's own approximations (the eye points follow the spec table 5.1).
