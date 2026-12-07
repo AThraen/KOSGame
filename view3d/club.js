@@ -99,12 +99,24 @@ export function fenceTexture() {
     }
   });
 }
+/** Notice-board poster: white sheet with a tinted header band, text-like lines and a thin dark frame. */
+export function posterTexture() {
+  return canvasTex(64, 96, (g, w, h) => {
+    const R = mul(23);
+    g.fillStyle = rgb(236, 234, 226); g.fillRect(0, 0, w, h);
+    g.fillStyle = rgb(42, 98, 168); g.fillRect(0, 0, w, 20);
+    g.fillStyle = rgb(255, 255, 255, 0.9); g.fillRect(6, 7, 34, 5);
+    for (let i = 0; i < 9; i++) { g.fillStyle = rgb(60, 62, 70, 0.75); g.fillRect(6, 28 + i * 7, 20 + R() * 34, 2.2); }
+    g.fillStyle = rgb(200, 60, 50, 0.85); g.fillRect(40, 80, 18, 10);
+    g.strokeStyle = rgb(30, 30, 34); g.lineWidth = 3; g.strokeRect(1, 1, w - 2, h - 2);
+  });
+}
 /** Gravel, tile 6 m: mixed grey and tan stones; the vertex colour warms it for the sandy areas. */
 export function gravelTexture() {
   return canvasTex(128, 128, (g, w, h) => {
     const R = mul(77);
-    g.fillStyle = rgb(150, 140, 124); g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 2600; i++) { const v = 80 + R() * 110, wr = R() * 18; g.fillStyle = rgb(v + wr, v, v - wr * 0.8, 0.8); g.fillRect(R() * w, R() * h, 1 + R() * 2.4, 1 + R() * 2); }
+    g.fillStyle = rgb(178, 160, 130); g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 3200; i++) { const v = 95 + R() * 125, wr = 8 + R() * 22; g.fillStyle = rgb(v + wr, v + wr * 0.35, v - wr, 0.95); g.fillRect(Math.floor(R() * w), Math.floor(R() * h), 1 + Math.floor(R() * 2), 1 + Math.floor(R() * 2)); }
     for (let i = 0; i < 30; i++) { g.fillStyle = rgb(60, 58, 52, 0.12); g.beginPath(); g.ellipse(R() * w, R() * h, 4 + R() * 8, 2 + R() * 4, R() * 3, 0, 6.3); g.fill(); }
   });
 }
@@ -112,8 +124,8 @@ export function gravelTexture() {
 export function asphaltTexture() {
   return canvasTex(128, 128, (g, w, h) => {
     const R = mul(61);
-    g.fillStyle = rgb(118, 114, 108); g.fillRect(0, 0, w, h);
-    for (let i = 0; i < 1800; i++) { const v = 85 + R() * 70; g.fillStyle = rgb(v + 6, v, v - 6, 0.5); g.fillRect(R() * w, R() * h, 1 + R() * 1.5, 1 + R() * 1.5); }
+    g.fillStyle = rgb(78, 74, 70); g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 1800; i++) { const v = 60 + R() * 55; g.fillStyle = rgb(v + 6, v, v - 6, 0.5); g.fillRect(R() * w, R() * h, 1 + R() * 1.5, 1 + R() * 1.5); }
     g.strokeStyle = rgb(40, 40, 42, 0.5); g.lineWidth = 1; for (let i = 0; i < 4; i++) { let x = R() * w, y = R() * h; g.beginPath(); g.moveTo(x, y); for (let k = 0; k < 6; k++) { x += (R() - 0.3) * 18; y += (R() - 0.5) * 14; g.lineTo(x, y); } g.stroke(); }
     g.fillStyle = rgb(70, 70, 72, 0.35); g.fillRect(R() * 80, R() * 80, 24 + R() * 16, 14 + R() * 10);
   });
@@ -217,7 +229,7 @@ export function createClub(ctx) {
   const counted = []; // {mesh, total, high, med}: instance count by preset, nearest first
   const tex = {
     boards: own(boardsTexture()), batten: own(battenTexture()), seam: own(seamRoofTexture()), tile: own(tileRoofTexture()), glass: own(glassPaneTexture()), fence: own(fenceTexture()),
-    gravel: own(gravelTexture()), asphalt: own(asphaltTexture()), corr: own(corrugatedTexture()), plank: ctx.plank, concrete: own(concreteTexture()), parasol: own(parasolTexture()),
+    gravel: own(gravelTexture()), asphalt: own(asphaltTexture()), corr: own(corrugatedTexture()), plank: ctx.plank, concrete: own(concreteTexture()), poster: own(posterTexture()), parasol: own(parasolTexture()),
     fac: { render: own(facadeTexture('render')), brick: own(facadeTexture('brick')), timber: own(facadeTexture('timber')), metal: own(facadeTexture('metal')) },
   };
   const M4 = new THREE.Matrix4(), Q4 = new THREE.Quaternion(), E4 = new THREE.Euler(), S4 = new THREE.Vector3(1, 1, 1), P4 = new THREE.Vector3();
@@ -396,7 +408,7 @@ export function createClub(ctx) {
     if (o.sign) {
       const sb = B.signs.find(s => s.name === 'shed'); sb.buf.m = m;
       sb.buf.quad([x0 - 0.03, 2.55, -0.9 + 0.0], [x0 - 0.03, 2.55, 0.9], [x0 - 0.03, 3.05, 0.9], [x0 - 0.03, 3.05, -0.9], [-1, 0, 0], WHITE, [0, 0], [1, 0], [1, 1], [0, 1]);
-      for (let i = 0; i < 3; i++) { const px = x0 + 1.4 + i * 1.3, cols = [0x2a62a8, 0x5c7fb2, 0x2d6fae]; B.posters.quad([px, 1.1, z1 + 0.025], [px + 0.9, 1.1, z1 + 0.025], [px + 0.9, 2.0, z1 + 0.025], [px, 2.0, z1 + 0.025], [0, 0, 1], C(cols[i]), [0, 0], [1, 0], [1, 1], [0, 1]); }
+      for (let i = 0; i < 3; i++) { const px = x0 + 1.4 + i * 1.3, cols = [0x2a62a8, 0x5c7fb2, 0x2d6fae]; B.posters.quad([px, 1.1, z1 + 0.025], [px + 0.9, 1.1, z1 + 0.025], [px + 0.9, 2.0, z1 + 0.025], [px, 2.0, z1 + 0.025], [0, 0, 1], C([0xffffff, 0xe8eef8, 0xf4f0e6][i]), [0, 0], [1, 0], [1, 1], [0, 1]); }
       for (let i = 0; i < 2; i++) o.rings.push({ x: x1 - 1.0 - i * 0.7, y: 1.5, z: z1 + 0.05, m, rot: 0 });
     }
     // downpipe at the -x end of the long wall
@@ -500,7 +512,7 @@ export function createClub(ctx) {
   const batM = stdMat({ map: tex.batten, roughness: 0.95 }); batM.side = THREE.DoubleSide;
   mkBuf(B.batten, batM, 'shed-walls'); mkBuf(B.seamRoof, seamM, 'shed-roof');
   const shedSign = mkBuf(B.signs[0].buf, (() => { const s = stdMat({ map: own(clubSign('KØS Sejlsport', '#14161a', '#f1f3f5')), roughness: 0.6 }); s.side = THREE.DoubleSide; return s; })(), 'shed-sign');
-  mkBuf(B.posters, (() => { const s = stdMat({ roughness: 0.7 }); s.side = THREE.DoubleSide; return s; })(), 'shed-posters', 'fine');
+  mkBuf(B.posters, (() => { const s = stdMat({ map: tex.poster, roughness: 0.7 }); s.side = THREE.DoubleSide; return s; })(), 'shed-posters', 'fine');
   for (const k of ['render', 'brick', 'timber', 'metal']) { const mt = stdMat({ map: tex.fac[k], roughness: 0.92 }); mt.side = THREE.DoubleSide; mkBuf(B.fac[k], mt, 'house-' + k); }
   { const mt = stdMat({ map: tex.corr, roughness: 0.6, metalness: 0.35 }); mt.side = THREE.DoubleSide; mkBuf(cornB, mt, 'club-containers'); }
   { const mt = stdMat({ map: tex.tile, roughness: 0.85 }); mt.side = THREE.DoubleSide; mkBuf(B.tileRoof, mt, 'house-roof'); }
@@ -523,9 +535,9 @@ export function createClub(ctx) {
     };
     const halfD = depthOf(club) / 2;
     { // darker asphalt over the paved apron around the club: 3 m cells in the club frame that lie wholly on land (the pavement edge keeps its light kerb strip)
-      const ab = new Buf(true), at8 = 8, cs = 3, y1 = LAND_Y + 0.012;
+      const ab = new Buf(true), at8 = 8, cs = 1.5, y1 = LAND_Y + 0.012;
       for (let u = -66; u < 78; u += cs) for (let v = -52; v < -3; v += cs) {
-        const c = [[u, v], [u + cs, v], [u + cs, v + cs], [u, v + cs]].map(p => F.world(p[0], p[1])); if (!c.every(p => landR(p[0], p[1], 1.4))) continue;
+        const c = [[u, v], [u + cs, v], [u + cs, v + cs], [u, v + cs]].map(p => F.world(p[0], p[1])); if (!c.every(p => landR(p[0], p[1], 0.9))) continue;
         const cc = tint(0xffffff, 0.97 + 0.03 * hash2(u, v));
         ab.quad([c[0][0], y1, c[0][1]], [c[1][0], y1, c[1][1]], [c[2][0], y1, c[2][1]], [c[3][0], y1, c[3][1]], UP, cc, [c[0][0] / at8, c[0][1] / at8], [c[1][0] / at8, c[1][1] / at8], [c[2][0] / at8, c[2][1] / at8], [c[3][0] / at8, c[3][1] / at8]);
       }
@@ -771,9 +783,9 @@ export function createClub(ctx) {
       for (let i = 0; i < ring.length; i++) {
         const a = ring[i], b = ring[(i + 1) % ring.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 1) continue;
         const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; if (Math.hypot(mx - center[0], my - center[1]) > 230 + L / 2 || isQuay(mx, my)) continue;
-        const n = ctx.outward(ring, a, b, sgn), steps = Math.max(1, Math.floor(L / 2.3));
+        const n = ctx.outward(ring, a, b, sgn), steps = Math.max(1, Math.floor(L / 3.2));
         for (let s = 0; s < steps; s++) for (const d of [0.1, 0.8]) {
-          const t = (s + R()) / steps, px = a[0] + (b[0] - a[0]) * t + n[0] * d, pz = a[1] + (b[1] - a[1]) * t + n[1] * d, sz = 0.45 + R() * 0.55 + (d < 0.5 ? 0.15 : 0);
+          const t = (s + R()) / steps, px = a[0] + (b[0] - a[0]) * t + n[0] * d, pz = a[1] + (b[1] - a[1]) * t + n[1] * d, sz = 0.7 + R() * 0.6 + (d < 0.5 ? 0.1 : 0);
           if (Math.hypot(px - center[0], pz - center[1]) > 230 || ![[2, 0], [-2, 0], [0, 2], [0, -2], [1.4, 1.4], [-1.4, 1.4], [1.4, -1.4], [-1.4, -1.4]].some(q => isLand(px + q[0], pz + q[1]))) continue;
           stones.push({ x: px, z: pz, y: LAND_Y - (LAND_Y + 0.6) * Math.min(1, d / 1.1) + sz * 0.25, s: sz, r: R() * 6.28, dc: Math.hypot(px - center[0], pz - center[1]) });
         }
@@ -791,14 +803,14 @@ export function createClub(ctx) {
     stones.sort((p, q) => p.dc - q.dc);
     const rockGeo = detail => { // a lumpy boulder: perturbed icosahedron, darker towards the foot (vertex colour)
       const geo = new THREE.IcosahedronGeometry(1, detail), pa = geo.attributes.position, RR = mul(99 + detail), cs = [];
-      for (let i = 0; i < pa.count; i++) { const k = 0.8 + RR() * 0.4; pa.setXYZ(i, pa.getX(i) * k, pa.getY(i) * k * 0.8, pa.getZ(i) * k); const t = 0.55 + 0.45 * (pa.getY(i) + 1) / 2; cs.push(t, t, t); }
-      geo.setAttribute('color', new THREE.Float32BufferAttribute(cs, 3)); geo.computeVertexNormals(); return own(geo);
+      for (let i = 0; i < pa.count; i++) { const x0 = pa.getX(i), y0 = pa.getY(i), z0 = pa.getZ(i), k = 0.92 + 0.16 * Math.sin(x0 * 2.1 + z0 * 1.3 + detail) * Math.cos(y0 * 1.7 + x0); pa.setXYZ(i, x0 * k, y0 * k * 0.62, z0 * k); const t = y0 < -0.35 ? 0.42 : 0.85 + 0.15 * (y0 + 1) / 2; cs.push(t, t, t); }
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(cs, 3)); geo.computeVertexNormals(); { const na = geo.attributes.normal; for (let i = 0; i < pa.count; i++) { const v = new THREE.Vector3(pa.getX(i), pa.getY(i) / 0.62, pa.getZ(i)).normalize(); na.setXYZ(i, v.x, v.y, v.z); } } return own(geo);
     };
     const isNear = s => s.isle ? !s.inner : s.dc < 80, near = stones.filter(isNear), far = stones.filter(s => !isNear(s));
     for (const [list, det, name] of [[near, 1, 'club-rocks'], [far, 0, 'club-rocks-far']]) {
       if (!list.length) continue;
-      const im = new THREE.InstancedMesh(rockGeo(det), matStd({ vertexColors: true, roughness: 1, flatShading: true }), list.length); im.name = name; im.userData.cull = true;
-      list.forEach((s, k) => { E4.set(s.r * 0.3, s.r, s.r * 0.2); Q4.setFromEuler(E4); P4.set(s.x, s.y, s.z); S4.set(s.s * 1.15, s.s * 0.8, s.s); M4.compose(P4, Q4, S4); im.setMatrixAt(k, M4); im.setColorAt(k, tint(s.isle ? 0x6a665e : 0x5e5a53, 0.65 + 0.6 * hash2(s.x, s.z))); placements.push({ kind: 'rock', x: s.x, z: s.z, water: true }); });
+      const im = new THREE.InstancedMesh(rockGeo(det), matStd({ vertexColors: true, roughness: 0.95 }), list.length); im.name = name; im.userData.cull = true;
+      list.forEach((s, k) => { E4.set(s.r * 0.3, s.r, s.r * 0.2); Q4.setFromEuler(E4); P4.set(s.x, s.y, s.z); S4.set(s.s * 1.15, s.s * 0.8, s.s); M4.compose(P4, Q4, S4); im.setMatrixAt(k, M4); im.setColorAt(k, tint(hash2(s.z, s.x) > 0.72 ? 0xa3a58f : (s.isle ? 0xb3aca0 : 0xbdb5a6), 0.82 + 0.38 * hash2(s.x, s.z))); placements.push({ kind: 'rock', x: s.x, z: s.z, water: true }); });
       im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; group.add(im); own(im.material);
       tiered.push({ obj: im, tier: 'prop' }); counted.push({ mesh: im, total: list.length, high: 1, med: name === 'club-rocks' ? 0.6 : 0.4 });
       info.rocks += list.length;
