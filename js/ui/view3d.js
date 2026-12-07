@@ -151,7 +151,7 @@
   // The whole eligibility table (view3d modes spec 10), pure: per family AND kind. A family is false until the step that draws its items; live is false
   // until M12. hasModel is static (a build-time list, never the lazy registry whose has() means "loaded"): every class step adds its id here with its model file (M2a: tera, ilca; M2b: zest, feva; M3: 29er, hboat, j70; M4: rib).
   const MODELS = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70', 'rib'];
-  const FAMILY = { sail: { modes: ['sail'], kinds: ['free', 'rings', 'cleanup', 'timetrial'] }, race: { modes: ['race'] }, school: { modes: ['school'] } };
+  const FAMILY = { sail: { modes: ['sail'], kinds: ['free', 'rings', 'cleanup', 'timetrial'] }, race: { modes: ['race'] }, school: { modes: ['school'] }, dock: { modes: ['dock'] } };
   V.hasModel = id => MODELS.indexOf(id) >= 0;
   V.eligible = function (host, activity, family) {
     const a = activity || (host && host.activity) || {};
@@ -160,7 +160,7 @@
     if (!f || f.modes.indexOf(a.mode) < 0) return false;
     if (f.kinds && f.kinds.indexOf((a.params || {}).kind) < 0) return false;
     const id = a.boat || host.boat;
-    if (id === 'rib' && key !== 'sail') return false; // M4: the RIB model is shown in sail free-sail only; M6 (dock) and M7 (rib mode) open it for their families
+    if (id === 'rib' && key !== 'sail' && key !== 'dock') return false; // M4: the RIB model is shown in sail free-sail; M6 opens it for dock; M7 (rib mode) opens it for its family
     return V.hasModel(id);
   };
   const settings = () => { try { return KOS.Storage.settings(); } catch (e) { return {}; } };

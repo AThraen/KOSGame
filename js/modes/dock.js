@@ -282,8 +282,13 @@
     scene.addOverlay(drawScreen, { screen: true });
     let moored = [], poles = [];
 
+    // ---- 3D view: the offer (button, portrait-menu item, binding) comes from KOS.View3D.offer(); on only where the family table says so
+    const o3d = KOS.View3D ? KOS.View3D.offer(host, activity, 'dock') : null;
+    const v3d = !!(o3d && o3d.on);
+
     // ---- controls: sail or RIB layout. Our own big action button sits bottom-centre.
-    const ctrl = KOS.Input.attach(host.layer, { layout: isRib ? 'rib' : 'sail', spinnaker: false, hike: false, autoTrim: controls.autoTrim, pauseButton: false, letFly: !isRib });
+    const ctrl = KOS.Input.attach(host.layer, { layout: isRib ? 'rib' : 'sail', spinnaker: false, hike: false, autoTrim: controls.autoTrim, pauseButton: false, letFly: !isRib, extraButtons: v3d ? [o3d.extraButton] : [] });
+    if (v3d) { o3d.bind(ctrl); host.menuItems = (host.menuItems || []).concat(o3d.menuItem); }
     const hud = KOS.UI.hud(host.layer, ['wind', 'speed', 'timer'].concat(P.stages.length > 1 ? [{ id: 'stage', icon: 'anchor', labelKey: 'dock.hud.stage' }] : []));
     const ui = buildUi();
 
@@ -435,6 +440,7 @@
       });
       poles = (sg.poles || []).map((p, k) => ({ x: p.x, y: p.y, r: 0.2, id: 'pole' + k }));
       scene.boats = [boat].concat(moored);
+      build3d(sg, i);
       if (first && sg.start) {
         boat.x = sg.start.x; boat.y = sg.start.y; boat.heading = sg.start.heading; boat.speed = sg.start.speed;
         const f = vec(boat.heading); boat.vx = f.x * boat.speed; boat.vy = f.y * boat.speed; boat.yawRate = 0;
@@ -504,7 +510,7 @@
 
     // ==================================================================== helpers
     function sfx(name, o) { try { KOS.Audio && KOS.Audio.play(name, o); } catch (e) { /* audio optional */ } }
-    function floatText(str, color, x, y, size) { if (scene.effects) scene.effects.text(x != null ? x : boat.x, y != null ? y : boat.y - 1.5, str, { color: color || '#fff', size: size || 22 }); }
+    function floatText(str, color, x, y, size) { if (scene.effects) scene.effects.text(x != null ? x : boat.x, y != null ? y : boat.y - 1.5, str, { color: color || '#fff', size: size || 22 }); if (KOS.View3D && KOS.View3D.active) KOS.View3D.text(str, color, x != null ? x : boat.x, y != null ? y : boat.y - 1.5); }
     function tip(key, force) {
       if (S.tips[key] && !force) return;
       if (S.time - S.tipT < 4.5 && !force) return;
@@ -1239,9 +1245,174 @@
       }
     }
 
-    function render(alpha) { scene.render(alpha); }
+    function render(alpha) { if (!KOS.View3D || !KOS.View3D.frame(alpha)) scene.render(alpha); }
+
+    // ==================================================================== the 3D view's feed (view-3d modes spec 9.4)
+    // Read-only: live references and a few scratch objects, rebuilt once per sim tick (r3dT) and once per stage (build3d), nothing allocated per call. The layers:
+    //   fixed   the box berth's poles, the cleats ashore, the mooring buoy, and the fenders on the player (they follow the boat) and on the moored hulls (not on RIBs, as in 2D)
+    //   ropes   the moored boats' lines (2D drawUnder rope()) and the player's S.rope / S.rope2: ropeShape(r) says where the free end is, 3D lifts it by the flight height
+    //   zones   targetZones(sg): the tolerance box, the hull outline and the bow wedge (a berth) or the two rings (the buoy); a splash ring where a crash bumped (S.splats, read-only)
+    //   lines   the gate of an undocking stage; the easy-assist approach path (ghostPath) as a dotted polyline
+    //   people  the coach on the slipway (S.coach: wait / walk / aboard)
+    // Heights: the club jetties A and C are decks 0.7 m above the water, the marina pontoon (M5) 0.35 m (view3d/scenery.js JETTY_DECK and PONTOON_TOP; a test keeps them equal).
+    const sinp = Math.sin, cosp = Math.cos;
+    const lxOf = (b, lx, ly) => b.x + sinp(b.heading + Math.PI / 2) * lx - sinp(b.heading) * ly;   // boat-local (lx starboard, ly aft) -> world, the numbers of local() without the object
+    const lyOf = (b, lx, ly) => b.y + sinp(b.heading) * lx + cosp(b.heading) * ly;
+    const hullZ = id => (id === 'rib' ? 0.6 : id === 'hboat' || id === 'j70' ? 0.75 : 0.45);   // gunwale height a line is made fast to
+    const deckZ = sg => (sg.face && sg.face.jetty && sg.face.jetty.box ? 0.35 : 0.7);
+    const classes3d = [clsId];
+    for (const sg of stages) for (const m of sg.moor) if (classes3d.indexOf(m.cls) < 0) classes3d.push(m.cls);
+    let boats3d = [boat], r3dT = -1, stage3d = -1;
+    const fixed3d = [], ropes3d = [], zones3d = [], lines3d = [], people3d = [];
+    let moorRopes = [], berthEls = [], fixedStatic = [], ghost3d = null, gate3d = null, hullPts = null;
+    const mapWin3d = { cx: 0, cy: 0, half: 70 };
+    const aim3d = { x: 0, y: 0 };
+    const pr = [mkRope(), mkRope()], coachEl = { x: 0, y: 0, kind: 'coach', heading: 0, cap: 0x2b3f6b, ph: 0, state: 'wave', z: 0 };
+    const fenderP = [mkFender(), mkFender()];
+    let splatSeen = 0; const splashEls = [];
+    const fenderEl = (x, y) => ({ x, y, kind: 'fender', heading: 0, z: 0.3 });
+    function mkFender() { return { x: 0, y: 0, kind: 'fender', heading: 0, z: 0.3 }; }
+    function mkRope() { return { a: { x: 0, y: 0, z: 0.5 }, b: { x: 0, y: 0, z: 0.5 }, slack: 0.25, coil: 0 }; }
+    const zcol = q => (q >= 2 ? '#3ee08f' : q >= 1 ? '#ffd25e' : '#ffffff');
+
+    // everything that only changes with the stage: the moored hulls' lines and fenders, poles, cleats, the buoy, the berth decals, the gate, the minimap window
+    function build3d(sg, i) {
+      stage3d = i; r3dT = -1;
+      boats3d = [boat].concat(moored);
+      const dz = deckZ(sg), tg = sg.target;
+      fixedStatic = []; moorRopes = []; berthEls = []; ghost3d = null; gate3d = null;
+      for (const p of poles) fixedStatic.push({ x: p.x, y: p.y, kind: 'pole', heading: 0 });
+      if (sg.cleat) fixedStatic.push({ x: sg.cleat.x, y: sg.cleat.y, kind: 'cleat', z: dz, heading: Math.atan2(sg.face.dir.x, -sg.face.dir.y) });
+      if (sg.kind === 'leave' && sg.cleat2) fixedStatic.push({ x: sg.cleat2.x, y: sg.cleat2.y, kind: 'cleat', z: dz, heading: Math.atan2(sg.face.dir.x, -sg.face.dir.y) });
+      if (sg.buoy) fixedStatic.push({ x: sg.buoy.x, y: sg.buoy.y, kind: 'mooringBuoy', heading: 0 });
+      const lineTo = (b, lx, ly, c, sag) => moorRopes.push({ a: { x: lxOf(b, lx, ly), y: lyOf(b, lx, ly), z: hullZ(b.cls.id) }, b: { x: c.x, y: c.y, z: dz + 0.1 }, slack: sag });
+      moored.forEach((b, k) => {
+        const nb = sg.moor[k], bl = b.cls.length, bb = b.cls.beam;
+        const s0 = (nb.pose.x - sg.face.p0.x) * sg.face.dir.x + (nb.pose.y - sg.face.p0.y) * sg.face.dir.y;
+        if (sg.kind === 'dock' || sg.kind === 'leave') {
+          const side = sg.target.side;
+          lineTo(b, side * bb * 0.42, -bl * 0.3, facePt(sg.face, s0 + sg.bowS * bl * 0.45, -0.45), 0.3);
+          lineTo(b, side * bb * 0.42, bl * 0.32, facePt(sg.face, s0 - sg.bowS * bl * 0.45, -0.45), 0.3);
+          if (nb.cls !== 'rib') for (const ly of [-bl * 0.18, bl * 0.12]) fixedStatic.push(fenderEl(lxOf(b, side * (bb / 2 + 0.06), ly), lyOf(b, side * (bb / 2 + 0.06), ly)));
+        } else lineTo(b, 0, sg.kind === 'stern' ? bl / 2 : -bl / 2, facePt(sg.face, s0, -0.45), 0.2);
+      });
+      if (!isRib && (sg.kind === 'dock' || sg.kind === 'leave')) { fixedStatic.push(fenderP[0], fenderP[1]); }
+      else if (!isRib && sg.kind === 'box') fixedStatic.push(fenderP[0]);
+      // the berth decals (targetZones numbers, rotated into the world)
+      if (sg.kind !== 'leave') {
+        const z = targetZones(sg, 0);
+        if (z.kind === 'buoy') {
+          berthEls.push({ type: 'disc', x: z.x, y: z.y, r: z.fillR, color: '#ffffff', dash: false, fill: 0.12, active: false });
+          berthEls.push({ type: 'ring', x: z.x, y: z.y, r: z.rimR, color: '#ffffff', dash: true, fill: false, active: false });
+        } else {
+          const h = z.heading, ch = cosp(h), sh = sinp(h);
+          berthEls.push({ type: 'box', x: z.x, y: z.y, w: z.rect.w, h: z.rect.h, rot: h, color: '#ffffff', dash: false, fill: 0.1, active: false });
+          // the hull outline: the 2D hullPath (two bezier flanks, a flat stern) sampled and turned into the world
+          const pts = [], put = (x, y) => pts.push({ x: z.x + x * ch - y * sh, y: z.y + x * sh + y * ch });
+          const bez = (x0, y0, x1, y1, x2, y2, x3, y3) => { for (let k = 0; k < 10; k++) { const t = k / 10, u = 1 - t; put(u * u * u * x0 + 3 * u * u * t * x1 + 3 * u * t * t * x2 + t * t * t * x3, u * u * u * y0 + 3 * u * u * t * y1 + 3 * u * t * t * y2 + t * t * t * y3); } };
+          bez(0, -L / 2, B * 0.45, -L * 0.38, B / 2, -L * 0.1, B * 0.47, L * 0.42); put(B * 0.4, L / 2); put(-B * 0.4, L / 2); bez(-B * 0.47, L * 0.42, -B / 2, -L * 0.1, -B * 0.45, -L * 0.38, 0, -L / 2);
+          berthEls.push({ type: 'poly', pts, color: '#ffffff', dash: true, fill: false, active: false });
+          const hd = tg.heading + Math.PI / 2;
+          berthEls.push({ type: 'sector', x: z.x, y: z.y, r: z.wedge.r, h1: z.wedge.a0 + hd, h2: z.wedge.a1 + hd, color: '#ffffff', fill: 0.14, active: false });
+        }
+      }
+      if (sg.kind === 'leave') gate3d = { kind: 'gate', a: sg.gateLine.a, b: sg.gateLine.b };
+      if (assist === 'easy' && sg.kind !== 'leave') { ghost3d = { kind: 'path', pts: [] }; for (let k = 0; k < 12; k++) ghost3d.pts.push({ x: 0, y: 0 }); }
+      mapWin3d.cx = tg.x; mapWin3d.cy = tg.y;
+    }
+
+    // the easy-assist approach path, the 2D ghostPath as 12 points: boat -> (control) -> target, a stern berth drives past first. false when 2D would not draw it
+    function ghostPts(sg) {
+      const g = ghost3d, pts = g.pts, tg = sg.target, n = pts.length;
+      if (S.phase !== 'go') return false;
+      if (tg.type === 'stern') {
+        const out = add(tg, vec(tg.heading), L * 1.8), cx = out.x + (boat.x - out.x) * 0.2, cy = out.y + (boat.y - out.y) * 0.2;
+        for (let k = 0; k < n - 1; k++) { const t = k / (n - 2), u = 1 - t; pts[k].x = u * u * boat.x + 2 * u * t * cx + t * t * out.x; pts[k].y = u * u * boat.y + 2 * u * t * cy + t * t * out.y; }
+        pts[n - 1].x = tg.x; pts[n - 1].y = tg.y;
+        return true;
+      }
+      if (S.pull) return false;
+      const backK = sg.kind === 'buoy' || sg.kind === 'slip' ? 1.2 : 1.6, c = add(tg, vec(tg.heading), -(L * backK + 3));
+      if (errors().d < L * 0.6) return false;
+      if (!KOS.World.clearPath(venue, { x: boat.x, y: boat.y }, c, 1.2)) return false;
+      for (let k = 0; k < n; k++) { const t = k / (n - 1), u = 1 - t; pts[k].x = u * u * boat.x + 2 * u * t * c.x + t * t * tg.x; pts[k].y = u * u * boat.y + 2 * u * t * c.y + t * t * tg.y; }
+      return true;
+    }
+
+    // one pass per sim tick: the player's lines, fenders, decal state, the ghost path, the coach, the splash rings; then the layer arrays are filled
+    function refresh3d() {
+      if (r3dT === env.t && stage3d === S.si) return;
+      r3dT = env.t;
+      const sg = stage(); if (!sg) return;
+      const dz = deckZ(sg), hz = hullZ(clsId);
+      // the player's fenders hang on the hull side(s) in 2D; here they follow the boat
+      const side = sg.kind === 'box' ? 0 : sg.target.side, bl = L, bb = B;
+      if (side) { fenderP[0].x = lxOf(boat, side * (bb / 2 + 0.06), -bl * 0.18); fenderP[0].y = lyOf(boat, side * (bb / 2 + 0.06), -bl * 0.18); fenderP[1].x = lxOf(boat, side * (bb / 2 + 0.06), bl * 0.12); fenderP[1].y = lyOf(boat, side * (bb / 2 + 0.06), bl * 0.12); }
+      else { fenderP[0].x = lxOf(boat, 0, -bl / 2 - 0.1); fenderP[0].y = lyOf(boat, 0, -bl / 2 - 0.1); }
+      fixed3d.length = 0; for (const e of fixedStatic) fixed3d.push(e);
+      // the player's lines
+      ropes3d.length = 0; for (const e of moorRopes) ropes3d.push(e);
+      for (let k = 0; k < 2; k++) {
+        const r = k ? S.rope2 : S.rope; if (!r) continue;
+        const s = ropeShape(r), el = pr[k]; if (s.mode === 'gone') continue;
+        const endZ = sg.kind === 'buoy' ? 0.45 : dz + 0.1;
+        el.a.x = s.a.x; el.a.y = s.a.y; el.a.z = hz; el.coil = 0;
+        if (s.mode === 'made') { el.b.x = s.tip.x; el.b.y = s.tip.y; el.b.z = endZ; el.slack = s.sag; }
+        else if (s.mode === 'retract') { el.b.x = s.tip.x; el.b.y = s.tip.y; el.b.z = endZ + (hz - endZ) * s.k; el.slack = s.sag; }
+        else if (s.mode === 'float') { el.b.x = s.tip.x; el.b.y = s.tip.y; el.b.z = 0.04; el.slack = 0.08; el.coil = 0.15; }
+        else { const e = easeOut(s.k), tz = r.state === 'miss' ? 0.04 : endZ; el.b.x = s.tip.x; el.b.y = s.tip.y; el.b.z = hz + (tz - hz) * e + s.hgt; el.slack = 0.25; el.coil = 0.18; }
+        ropes3d.push(el);
+      }
+      // berth decals: shown as in 2D (not between stages, not while hauled in), coloured by how good the lie is
+      const show = S.phase !== 'done' && S.phase !== 'between' && !S.pull && sg.kind !== 'leave', col = zcol(S.lineQ);
+      zones3d.length = 0;
+      for (const e of berthEls) { e.active = show; e.color = col; zones3d.push(e); }
+      // splash rings where a crash bumped (S.splats is read-only: new entries start a ring that lives 1.1 s)
+      while (splatSeen < S.splats.length) { const sp = S.splats[splatSeen++]; splashEls.push({ type: 'ring', x: sp.x, y: sp.y, r: 0.6, color: '#ffffff', dash: false, fill: false, active: true, born: env.t }); }
+      for (let k = splashEls.length - 1; k >= 0; k--) { const e = splashEls[k], age = env.t - e.born; if (age > 1.1) splashEls.splice(k, 1); else e.r = 0.6 + age * 3.4; }
+      for (const e of splashEls) zones3d.push(e);
+      // lines
+      lines3d.length = 0;
+      if (gate3d) lines3d.push(gate3d);
+      if (ghost3d && ghostPts(sg)) lines3d.push(ghost3d);
+      // the coach: waits and waves on the slipway, wades to the bow, then stands in the boat (the 2D coachFig positions)
+      people3d.length = 0;
+      const c = S.coach;
+      if (c && (sg.kind === 'slip' || c.state !== 'aboard')) {
+        coachEl.x = c.x; coachEl.y = c.y; coachEl.z = 0; coachEl.state = c.state === 'wait' ? 'wave' : 'catch';
+        coachEl.heading = Math.atan2(boat.x - c.x, -(boat.y - c.y)); coachEl.ph = 0;
+        people3d.push(coachEl);
+      } else if (c && c.state === 'aboard') {
+        coachEl.x = lxOf(boat, 0, L * 0.05); coachEl.y = lyOf(boat, 0, L * 0.05); coachEl.z = 0.5; coachEl.state = 'wave'; coachEl.heading = boat.heading;
+        people3d.push(coachEl);
+      }
+    }
+    const layers3d = [
+      { key: 'fixed', type: 'fixed', get list() { refresh3d(); return fixed3d; } },
+      { key: 'ropes', type: 'ropes', get list() { refresh3d(); return ropes3d; } },
+      { key: 'zones', type: 'zones', get list() { refresh3d(); return zones3d; } },
+      { key: 'lines', type: 'lines', get list() { refresh3d(); return lines3d; } },
+      { key: 'people', type: 'people', get list() { refresh3d(); return people3d; } },
+    ];
+    // the next target for the ribbon tick and the edge arrow: the berth (the buoy itself, the gate when leaving); one scratch object
+    const next3d = { x: 0, y: 0, kind: 'target', label: null, color: '#ffb547' };
+    function nextMark3d() {
+      const sg = stage(); if (!sg || S.phase === 'done') return null;
+      const p = sg.kind === 'leave' ? sg.gateLine.c : sg.kind === 'buoy' ? sg.buoy : sg.target;
+      next3d.x = p.x; next3d.y = p.y; return next3d;
+    }
+    const cam3d = { default: 'chase', frame() { const sg = stage(); if (!sg) return null; const p = sg.kind === 'leave' ? sg.gateLine.c : sg.target; aim3d.x = p.x; aim3d.y = p.y; return aim3d; } };
+    const feed3d = {
+      venue, wind, get boats() { return boats3d; }, me: boat, course: null, marks: [], layers: layers3d, state: S, assist, clsId, family: 'dock', classes: classes3d, cam: cam3d,
+      get mapWindow() { return mapWin3d; }, get t() { return env.t; },
+      hud: { nextMark: nextMark3d, place() { return 0; }, raceT() { return S.time; }, noGo() { return false; }, laylines() { return null; } },
+    };
+    function view3dFeed() { return feed3d; }
+    // back to 2D: the 2D camera follows the cam proxy (frames boat and target), not the boat; snap it there, size the canvas, draw one frame
+    function view3dReturn2D() { scene.follow(cam); camera(true); onResize(); scene.render(0); }
 
     function destroy() {
+      if (KOS.View3D) KOS.View3D.detach();
       for (const k in handlers) KOS.Events.off(k, handlers[k]);
       offAction && offAction();
       window.removeEventListener('keydown', onKey);
@@ -1256,7 +1427,7 @@
     }
     function pause() { try { KOS.Audio.ambient(null); KOS.Audio.engine(null); } catch (e) { /* optional */ } }
     function resume() { ambient(); if (isRib) { try { KOS.Audio.engine(boat.throttle); } catch (e) { /* optional */ } } }
-    function onResize() { scene.resize(); camera(false); }
+    function onResize() { scene.resize(); camera(false); if (KOS.View3D) KOS.View3D.resize(); }
 
     // ---- debug: where every stage of this activity ends, without playing it (tools: the 3D berth-on-deck test, the dock target golden). tm = the overlay clock (moves the chevron only)
     function stageTargets(tm) {
@@ -1309,7 +1480,9 @@
     }
     function skipIntro() { if (introCd) { introCd.cancel(); introCd = null; } if (S.phase === 'intro') { S.phase = 'go'; paintAction(true); } }
 
-    return { start, update, render, destroy, pause, resume, onResize, boat, scene, state: S, ctrl, stages, setAutopilot, skipIntro, get controls() { return controls; },
+    const inst = { start, update, render, destroy, pause, resume, onResize, boat, scene, state: S, ctrl, stages, setAutopilot, skipIntro, view3dFeed, view3dReturn2D, get controls() { return controls; },
       debug: { get unsafeStarts() { return stages.filter(g => g.unsafeStart).length; }, errors, tolPos, tolAng, vPerfect, vOk, throwLine, onAction, snapCamera: () => camera(true), stageTargets, targetZones, ropeShape } };
+    if (v3d) KOS.View3D.attach(inst, host);
+    return inst;
   }
 })(typeof window !== 'undefined' ? window : globalThis);
