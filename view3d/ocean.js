@@ -1,8 +1,8 @@
 // KØS SEJL 3D - ocean.js
 // Sky (Preetham, baked once into a cube map), a sum of gentle directional waves evaluated identically in JS (to rock the boats) and in
 // the water shaders, and three water renderers picked by the quality preset (spec 13.2):
-//   'reflect'  three.js Water.js (planar reflection pass, normal map) with the wave sum on top        (high)
-//   'shader'   our own water shader, wave displacement + sky-gradient fresnel + sun glitter, no pass  (med)
+//   'reflect'  three.js Water.js (planar reflection pass, normal map) with the wave sum on top        (high 1024 px mirror, med 256 px)
+//   'shader'   our own water shader, wave displacement + sky-gradient fresnel + sun glitter, no pass  (kept for tests; no preset uses it since Q1)
 //   'flat'     the same shader on a coarse grid with a flat normal: animated colour only              (low)
 // Game frame: x east, y south; 3D: X = x, Z = y, Y up. Cleaned up from the prototype (proto/3d/js/ocean.js, world.js).
 import * as THREE from './vendor/three.module.min.js';
@@ -51,7 +51,7 @@ export class Waves {
 
 // ---------------------------------------------------------------- sky
 /** The sky is baked once into a cube map used as the scene background: rendering the Sky box directly breaks in the water mirror pass. */
-export function createSky(renderer, scene, sunDir, cubeSize) {
+export function createSky(renderer, scene, sunDir, cubeSize, envIntensity) {
   const sky = new Sky();
   sky.scale.setScalar(1000);
   const u = sky.material.uniforms;
@@ -67,7 +67,22 @@ export function createSky(renderer, scene, sunDir, cubeSize) {
   const cam = new THREE.CubeCamera(1, 5000, rt);
   cam.update(renderer, bgScene);
   scene.background = rt.texture;
-  return { dispose() { rt.dispose(); sky.geometry.dispose(); sky.material.dispose(); } };
+  // environment light from the sky without the scene in it (the prototype's PMREM, spike world.js): white sails and hulls read as white, not grey
+  let envRt = null;
+  if (envIntensity > 0) {
+    const pmrem = new THREE.PMREMGenerator(renderer), envScene = new THREE.Scene(), sky2 = new Sky();
+    sky2.scale.setScalar(1000);
+    for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) sky2.material.uniforms[k].value = u[k].value;
+    sky2.material.uniforms.sunPosition.value.copy(sunDir);
+    envScene.add(sky2);
+    const seaGeo = new THREE.SphereGeometry(500, 32, 16, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), seaMat = new THREE.MeshBasicMaterial({ color: 0x1d3a44, side: THREE.BackSide });
+    envScene.add(new THREE.Mesh(seaGeo, seaMat)); // a dark-blue sea below the horizon: hull undersides are not lit by sky from below
+    envRt = pmrem.fromScene(envScene, 0.02);
+    scene.environment = envRt.texture;
+    scene.environmentIntensity = envIntensity;
+    pmrem.dispose(); sky2.geometry.dispose(); sky2.material.dispose(); seaGeo.dispose(); seaMat.dispose();
+  }
+  return { dispose() { rt.dispose(); if (envRt) envRt.dispose(); sky.geometry.dispose(); sky.material.dispose(); } };
 }
 
 // ---------------------------------------------------------------- water
@@ -121,6 +136,27 @@ function ripples() {
   return t;
 }
 
+// The prototype's water normal map (three.js examples/textures/waternormals.jpg, MIT; view3d/CREDITS.md). It loads once per page; waters built
+// before it arrives (or when it cannot be fetched offline) start on the procedural ripples above and are swapped over when it lands.
+let jpgNormals = null, jpgTried = false, ripple = null;
+const waiting = new Set();
+function loadNormalsJpg() {
+  if (jpgTried) return;
+  jpgTried = true;
+  new THREE.TextureLoader().load(new URL('./vendor/waternormals.jpg', import.meta.url).href, t => {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.NoColorSpace; t.needsUpdate = true;
+    jpgNormals = t;
+    for (const swap of waiting) swap(t);
+    waiting.clear();
+  }, undefined, () => { jpgTried = false; waiting.clear(); }); // offline and not cached: stay on the ripples, try again at the next water
+}
+/** The normal map for a new reflection water: the jpg once it has landed, the ripples until then. */
+function waterNormals() {
+  loadNormalsJpg();
+  if (jpgNormals) return jpgNormals;
+  return ripple || (ripple = ripples());
+}
+
 const WAVE_GLSL = /* glsl */`
   uniform vec4 waveA[${N}];
   uniform vec4 waveB[${N}];
@@ -142,7 +178,7 @@ const WAVE_GLSL = /* glsl */`
   }
 `;
 
-function reflectWater(waves, sunDir, normals, textureSize) {
+function reflectWater(waves, sunDir, normals, textureSize, wantJpg) {
   const geo = polarGrid(190, 256, 0.25, 16000);
   const water = new Water(geo, {
     textureWidth: textureSize, textureHeight: textureSize,
@@ -189,6 +225,8 @@ function reflectWater(waves, sunDir, normals, textureSize) {
         scatter += waterColor * vec3(0.25, 0.55, 0.45) * crest * max(0.0, dot(normalize(vec3(-sunDirection.x, 0.4, -sunDirection.z)), eyeDirection) * -1.0 + 0.6);`
     );
   m.needsUpdate = true;
+  const swapNormals = t => { m.uniforms.normalSampler.value = t; };
+  if (wantJpg && !jpgNormals) wantJpg(swapNormals);
   water.update = (t, cam, centre) => {
     m.uniforms.time.value = t * 0.55;
     m.uniforms.wTime.value = t;
@@ -196,7 +234,7 @@ function reflectWater(waves, sunDir, normals, textureSize) {
     water.position.x = Math.round(centre.x / 0.5) * 0.5; // the grid follows the boat (snapped so the far rings do not swim)
     water.position.z = Math.round(centre.z / 0.5) * 0.5;
   };
-  water.dispose = () => { geo.dispose(); if (water.mirrorTarget) water.mirrorTarget.dispose(); const n = m.uniforms.normalSampler.value; if (n && n.dispose) n.dispose(); m.dispose(); };
+  water.dispose = () => { waiting.delete(swapNormals); geo.dispose(); if (water.mirrorTarget) water.mirrorTarget.dispose(); const n = m.uniforms.normalSampler.value; if (n && n !== jpgNormals && n !== ripple && n.dispose) n.dispose(); m.dispose(); };
   return water;
 }
 
@@ -265,7 +303,7 @@ function shaderWater(waves, sunDir, flat, fog) {
 /** opts: {waves, sunDir, preset, fog: THREE.FogExp2}. Returns an object3D with update(t, camPos, centre) and dispose(). */
 export function createOcean({ waves, sunDir, preset, fog, normals }) {
   const w = preset.water === 'reflect'
-    ? reflectWater(waves, sunDir, normals || ripples(), 1024 * (preset.reflectRes || 0.5) | 0 || 512)
+    ? reflectWater(waves, sunDir, normals || waterNormals(), Math.max(128, 1024 * (preset.reflectRes || 0.5) | 0), normals ? null : fn => { waiting.add(fn); })
     : shaderWater(waves, sunDir, preset.water === 'flat', fog);
   w.renderOrder = 2;
   return w;

@@ -3,13 +3,14 @@
 //     host   the mode's host (read only; not used for drawing)
 //     feed   function returning the mode's view feed ({boats, me, wind, t, clsId, ...}); read every frame, never written
 //     opts   { canvas, preset: 'high'|'med'|'low', onGiveUp(reason), onQuality(id) (the FPS governor stepped down), govern (default true),
-//              preserveDrawingBuffer (tests only) }
+//              preserveDrawingBuffer (tests only), probe (true: the GPU probe, see quality.js: the first PROBE.frames frames decide the preset,
+//              the governor sleeps meanwhile), onProbe(id) (the probe decided; the preset has been applied) }
 // quality.js owns frame-cost control (spec 13.3): frame() feeds its governor. Scenery registers with parts.add({ setPreset(preset) }).
 // The bundle holds no simulation state. S4 draws sky and water; S6/S7 the scenery (scenery.js; its data is fetched lazily from ./data/, same origin);
 // S8 the boats (boats/registry.js models posed by rig.js, wake and spray from effects.js) and, in a race, the marks, lines and committee boats
 // (marks3d.js, read straight from feed.course); cameras, input and the 3D HUD come later.
 import * as THREE from './vendor/three.module.min.js';
-import { PRESETS, setPreset, createGovernor, createParts } from './quality.js';
+import { PRESETS, setPreset, createGovernor, createParts, createProbe } from './quality.js';
 import { Waves, createOcean, createSky, sunDirection } from './ocean.js';
 import { createScenery } from './scenery.js';
 import { make as makeBoat } from './boats/registry.js';
@@ -32,6 +33,9 @@ function loadSceneryData() {
 let mapOn = true; // the minimap's M toggle, kept for the rest of the session
 const HAZE = 0xb7c9d6;
 const SUN_AZ = 245, SUN_EL = 33;
+// lighting (Q1): high and med light the boats like the prototype, with the sky's PMREM as environment (white sails stay white) and gentle direct light;
+// low skips the PMREM and keeps the older strong sun + hemisphere. Chosen when the scene is built; a later step down keeps its lights.
+const LIGHT = { env: { env: 0.7, sun: 2.4, hemi: 0.5 }, plain: { env: 0, sun: 3.4, hemi: 2.6 } };
 
 export function create(host, feed, opts) {
   opts = opts || {};
@@ -50,7 +54,8 @@ export function create(host, feed, opts) {
     onStep: id => { pending = () => { setQuality(id); if (opts.onQuality) opts.onQuality(id); }; },
     onGiveUp: () => { pending = () => { if (opts.onGiveUp) opts.onGiveUp('slow'); }; },
   });
-  const onVis = () => { if (gov) gov.reset(); lastWall = 0; };
+  let probe = opts.probe ? createProbe(preset.id) : null;
+  const onVis = () => { if (gov) gov.reset(); if (probe) probe.reset(); lastWall = 0; };
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVis);
 
   const sunDir = sunDirection(SUN_AZ, SUN_EL);
@@ -60,17 +65,28 @@ export function create(host, feed, opts) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.5;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.shadowMap.enabled = preset.shadows > 0; // high only: the sun's shadow of the player's boat on itself (like the prototype's ?q=high); decided at creation
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.setClearColor(new THREE.Color(0xc4d3de), 1); // the water mirror's clip plane cuts the dome below the horizon: clear to haze, not black
 
   function buildScene() {
     scene = new THREE.Scene();
     scene.fog = new THREE.FogExp2(HAZE, 0.00034);
     camera = new THREE.PerspectiveCamera(76, 1, 0.05, preset.far);
-    sky = createSky(renderer, scene, sunDir, preset.skyCube);
-    sun = new THREE.DirectionalLight(0xfff0dd, 3.4);
+    const L = preset.id === 'low' ? LIGHT.plain : LIGHT.env;
+    sky = createSky(renderer, scene, sunDir, preset.skyCube, L.env);
+    sun = new THREE.DirectionalLight(0xfff0dd, L.sun);
     sun.position.copy(sunDir).multiplyScalar(30);
-    hemi = new THREE.HemisphereLight(0xcfe0f2, 0x7a838a, 2.6);
-    scene.add(sun, hemi);
+    hemi = new THREE.HemisphereLight(0xcfe0f2, 0x7a838a, L.hemi);
+    if (preset.shadows > 0) { // a small shadow box around the player's boat (the prototype's numbers); layer 1 (vest, arms) casts too
+      sun.castShadow = true;
+      const sh = sun.shadow;
+      sh.mapSize.set(preset.shadows * 2, preset.shadows * 2);
+      sh.camera.left = -4; sh.camera.right = 4; sh.camera.top = 4; sh.camera.bottom = -4; sh.camera.near = 1; sh.camera.far = 70;
+      sh.bias = -0.0004; sh.normalBias = 0.02; sh.radius = 3;
+      sh.camera.layers.enable(1);
+    }
+    scene.add(sun, sun.target, hemi);
     const f = feed();
     waves = new Waves(f.wind.base.dir, f.wind.base.speed);
     windKey = f.wind.base.dir + ':' + f.wind.base.speed;
@@ -138,6 +154,7 @@ export function create(host, feed, opts) {
     let v = views.get(b);
     if (!v) {
       v = { model: makeBoat(b, { isPlayer: isMe, index: views.size }), wake: null, spray: null };
+      if (renderer.shadowMap.enabled) v.model.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
       scene.add(v.model.root);
       views.set(b, v);
     }
@@ -167,7 +184,10 @@ export function create(host, feed, opts) {
     const dt = Math.min(0.1, Math.max(0.001, lastT ? now - lastT : 0.016));
     lastT = now;
     const wall = performance.now();
-    if (gov && lastWall) gov.tick(wall - lastWall);
+    if (probe) {
+      const pick = lastWall ? probe.add(wall - lastWall) : null;
+      if (pick) { probe = null; pending = () => { setQuality(pick); if (opts.onProbe) opts.onProbe(pick); }; }
+    } else if (gov && lastWall) gov.tick(wall - lastWall);
     lastWall = wall;
     const t = f.t || 0;
     const wk = f.wind.base.dir + ':' + f.wind.base.speed;
@@ -201,6 +221,7 @@ export function create(host, feed, opts) {
     if (hud) hud.update(f, dt, camera);
     if (minimap) minimap.update(f, dt);
     centre.set(me.x, 0, me.y);
+    if (sun.castShadow) { sun.target.position.set(me.x, 0, me.y); sun.position.copy(sunDir).multiplyScalar(30).add(sun.target.position); } // the shadow box follows the player
     if (scenery) scenery.update(camera.position, now);
     ocean.update(t, camera.position, centre);
     renderer.render(scene, camera);
@@ -232,6 +253,7 @@ export function create(host, feed, opts) {
     preset = next;
     if (gov && gov.preset !== next.id) gov.preset = next.id; // a step from outside (a Perf.level drop) restarts the window
     parts.apply(next);
+    if (sun) sun.castShadow = next.shadows > 0 && renderer.shadowMap.enabled;
     if (scene) {
       scene.remove(ocean);
       if (ocean.dispose) ocean.dispose();
@@ -305,6 +327,7 @@ export function create(host, feed, opts) {
     text(str, color, x, y) { const me = feedMe; if (hud && (x == null || !me || Math.hypot(x - me.x, y - me.y) < 25)) hud.text(str, color); },
     toggleMap() { if (!minimap) return null; mapOn = minimap.toggle(); return mapOn; },
     get preset() { return preset.id; },
+    get probing() { return !!probe; },
     debug: {
       get renderer() { return renderer; }, get scenery() { return scenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get views() { return views; }, get cam() { return cams; }, get hud() { return hud; }, get minimap() { return minimap; }, get waves() { return waves; },
       // fixed camera pose for tests and reference shots: {x, y, eye, tx, ty, th, fov} in game metres (y south), or null to release it

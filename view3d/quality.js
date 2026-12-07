@@ -6,12 +6,12 @@
 export const ORDER = ['high', 'med', 'low'];
 
 export const PRESETS = {
-  high: { id: 'high', dprCap: 2, water: 'reflect', reflectRes: 0.5, shadows: 1024, far: 12000, buildingsKm: 4, trees: 1500, skyline: 'animated', wake: 'ribbon+sprites', aiDetail: 'full', aiMax: 99, antialias: true, skyCube: 1024, fps: 60 },
-  med: { id: 'med', dprCap: 1.5, water: 'shader', reflectRes: 0, shadows: 0, far: 6000, buildingsKm: 2.5, trees: 600, skyline: 'static', wake: 'ribbon', aiDetail: 'lod120', aiMax: 99, antialias: false, skyCube: 512, fps: 45 },
+  high: { id: 'high', dprCap: 2, water: 'reflect', reflectRes: 1, shadows: 1024, far: 12000, buildingsKm: 4, trees: 1500, skyline: 'animated', wake: 'ribbon+sprites', aiDetail: 'full', aiMax: 99, antialias: true, skyCube: 1024, fps: 60 },
+  med: { id: 'med', dprCap: 1.25, water: 'reflect', reflectRes: 0.25, shadows: 0, far: 6000, buildingsKm: 2.5, trees: 600, skyline: 'static', wake: 'ribbon', aiDetail: 'lod120', aiMax: 99, antialias: false, skyCube: 512, fps: 45 },
   low: { id: 'low', dprCap: 1, water: 'flat', reflectRes: 0, shadows: 0, far: 2500, buildingsKm: 1, trees: 0, skyline: 'ring', wake: 'none', aiDetail: 'low', aiMax: 6, antialias: false, skyCube: 256, fps: 30 },
 };
 
-/** KOS.Perf.level 3/2/1 -> high/med/low; 0 (and anything else) has no 3D. */
+/** KOS.Perf.level 3/2/1 -> high/med/low; 0 (and anything else) has no 3D. Since Q1 only phones use this as a cap (js/ui/view3d.js plan()); desktops are capped by level 0 and lowFx alone. */
 export function presetForLevel(level) {
   return level >= 3 ? 'high' : level === 2 ? 'med' : level === 1 ? 'low' : null;
 }
@@ -26,13 +26,44 @@ export function setPreset(id) {
   return PRESETS[id] || PRESETS.low;
 }
 
-/** A stored per-device preset id ('high'|'med'|'low') or null; 'off' and junk are not presets. */
-export function storedPreset(v) { return v === 'high' || v === 'med' || v === 'low' ? v : null; }
+// ---------------------------------------------------------------- the GPU probe (Q1)
+// The first 3D open (and a remembered probe older than PROBE.maxAgeDays, and a pick of Auto in Settings) renders the real scene at the
+// highest allowed preset for PROBE.frames frames behind the Loading chip and picks the preset from the frame intervals.
+export const PROBE = { skip: 6, frames: 45, maxMs: 5000, minFrames: 10, maxAgeDays: 14, okMean: 1.25, okP90: 1.8 };
+// rough cost of each preset relative to high (reflection pass + shadows + dpr): the probe measures one preset and scales to the cheaper ones
+export const COST = { high: 1, med: 0.6, low: 0.3 };
 
-/** The preset a session starts at: the Perf-level mapping, lowered to what an earlier session remembered (spec 13.3). */
-export function startPreset(level, stored) {
-  const base = presetForLevel(level) || 'low', s = storedPreset(stored);
-  return s ? lowerOf(base, s) : base;
+/** median and 90th percentile of a list of frame intervals (ms). */
+export function stats(ms) {
+  const s = ms.slice().sort((a, b) => a - b);
+  return { n: s.length, med: s.length ? s[s.length >> 1] : 0, p90: s.length ? s[Math.min(s.length - 1, Math.floor(s.length * 0.9))] : 0 };
+}
+
+/** The best preset (at or below probed) whose scaled median and p90 fit its fps budget; 'low' when none does. */
+export function decideProbe(ms, probed) {
+  const st = stats(ms), from = ORDER.indexOf(probed) >= 0 ? probed : 'high';
+  if (!st.n) return from;
+  for (let i = ORDER.indexOf(from); i < ORDER.length; i++) {
+    const id = ORDER[i], k = COST[id] / COST[from], b = 1000 / PRESETS[id].fps;
+    if (st.med * k <= b * PROBE.okMean && st.p90 * k <= b * PROBE.okP90) return id;
+  }
+  return 'low';
+}
+
+/** Feeds frame intervals; add(ms) returns the decided preset id once enough frames were seen (and null before). reset() = hidden tab. */
+export function createProbe(probed, cfg) {
+  const C = Object.assign({}, PROBE, cfg || {});
+  let seen = 0, T = 0, buf = [], done = false;
+  const reset = () => { seen = 0; T = 0; buf = []; };
+  function add(ms) {
+    if (done || !(ms > 0)) return null;
+    if (ms >= GOV.gapMs) { reset(); return null; }
+    seen++; T += ms;
+    if (seen > C.skip) buf.push(ms); // the first frames pay for shader compiles and texture uploads
+    if (buf.length >= C.frames || (T >= C.maxMs && buf.length >= C.minFrames)) { done = true; return decideProbe(buf, probed); }
+    return null;
+  }
+  return { add, reset, get done() { return done; } };
 }
 
 /** The next cheaper preset id, or null at the bottom. */

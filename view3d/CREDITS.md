@@ -18,6 +18,8 @@ is the specifier in `three.module.js` (`./three.core.js` -> `./three.core.min.js
 Both addons import `from '../three.module.min.js'` instead of `from 'three'` (there is no import map): `[KOS patch]`, checked by
 `tools/test-view3d.js` (no bare import specifiers anywhere under view3d/).
 
+`vendor/waternormals.jpg`: three.js repository `examples/textures/waternormals.jpg` (r187 tag), MIT, the same file the 3D spike used. The water normal map of the reflection water (high and med).
+
 ## OpenStreetMap (ODbL)
 
 Map and building data baked into `data/` is (c) OpenStreetMap contributors, Open Database Licence.
