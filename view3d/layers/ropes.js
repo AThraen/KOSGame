@@ -1,7 +1,8 @@
 // KØS SEJL 3D - layers/ropes.js: the `ropes` layer (modes spec 3.2): a sagging line between two points: dock lines, the thrown line, later the RIB's towline.
-//   element { a: {x, y, z?}, b: {x, y, z?}, slack, tension?, color?, coil? }   live: the mode moves a, b and slack every tick (game metres; z = height above the water, default 0.5)
+//   element { a: {x, y, z?}, b: {x, y, z?}, slack, mid?: {x, y}, tension?, color?, coil? }   live: the mode moves a, b and slack every tick (game metres; z = height above the water, default 0.5)
 //   slack   the sag in metres: a quadratic curve whose control point sits `slack` below the middle of the chord (the same formula the 2D code draws with: a control offset
 //           from the midpoint, so the lowest point is slack / 2 below the chord). Negative slack arches up (a line thrown through the air).
+//   mid     optional: the control point in the water plane (the 2D code's sideways bulge: the RIB's slack towline curves on the water); default the middle of the chord.
 //   tension 0..1 optional: warms the colour from rope-cream towards a straining red-brown (the RIB's tow). color: number, overrides the cream.
 //   coil    optional: a small coil of rope at b (the end of a thrown line), the value is its radius in metres.
 // One ribbon of rope per element: a tube of 8 segments and 4 sides rewritten in place whenever an end or the slack moves. Keyed by element identity (host.syncList).
@@ -13,8 +14,8 @@ const SEG = 8, SIDES = 4, R = 0.03, CREAM = 0xf2e3b8, STRAIN = 0x9a4a2e;
 const up = new THREE.Vector3(0, 1, 0);
 
 /** The points of the rope: SEG + 1 samples of the quadratic curve from a to b with the control point `slack` below the middle. out = Float32Array(3 * (SEG + 1)) (x, y up, z = game y). */
-export function ropePoints(out, ax, ay, az, bx, by, bz, slack) {
-  const cx = (ax + bx) / 2, cy = (ay + by) / 2, cz = (az + bz) / 2 - slack;
+export function ropePoints(out, ax, ay, az, bx, by, bz, slack, mx, my) {
+  const cx = mx != null ? mx : (ax + bx) / 2, cy = my != null ? my : (ay + by) / 2, cz = (az + bz) / 2 - slack;
   for (let i = 0; i <= SEG; i++) {
     const t = i / SEG, u = 1 - t, w0 = u * u, w1 = 2 * u * t, w2 = t * t;
     out[i * 3] = w0 * ax + w1 * cx + w2 * bx;
@@ -51,8 +52,8 @@ export function create(_THREE, ctx) {
   }
   const drop = o => { removeFrom(o.mesh); o.geo.dispose(); o.mat.dispose(); };
 
-  function rebuild(o, a, b, az, bz, slack) {
-    ropePoints(pts, a.x, a.y, az, b.x, b.y, bz, slack);
+  function rebuild(o, a, b, az, bz, slack, m) {
+    ropePoints(pts, a.x, a.y, az, b.x, b.y, bz, slack, m ? m.x : null, m ? m.y : null);
     const pos = o.geo.attributes.position;
     for (let i = 0; i <= SEG; i++) {
       const i0 = Math.max(0, i - 1), i1 = Math.min(SEG, i + 1);
@@ -75,11 +76,11 @@ export function create(_THREE, ctx) {
       syncList(list, state, make, drop);
       for (const o of state.live) {
         const el = o.el, a = el.a, b = el.b, az = a.z != null ? a.z : 0.5, bz = b.z != null ? b.z : 0.5, sl = el.slack || 0;
-        const l = o.last;
-        if (!l || l[0] !== a.x || l[1] !== a.y || l[2] !== az || l[3] !== b.x || l[4] !== b.y || l[5] !== bz || l[6] !== sl) {
-          rebuild(o, a, b, az, bz, sl);
-          if (!l) o.last = [0, 0, 0, 0, 0, 0, 0];
-          const L = o.last; L[0] = a.x; L[1] = a.y; L[2] = az; L[3] = b.x; L[4] = b.y; L[5] = bz; L[6] = sl;
+        const l = o.last, m = el.mid || null, mx = m ? m.x : -1e30, my = m ? m.y : -1e30;
+        if (!l || l[0] !== a.x || l[1] !== a.y || l[2] !== az || l[3] !== b.x || l[4] !== b.y || l[5] !== bz || l[6] !== sl || l[7] !== mx || l[8] !== my) {
+          rebuild(o, a, b, az, bz, sl, m);
+          if (!l) o.last = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+          const L = o.last; L[0] = a.x; L[1] = a.y; L[2] = az; L[3] = b.x; L[4] = b.y; L[5] = bz; L[6] = sl; L[7] = mx; L[8] = my;
         }
         const col = el.color != null ? el.color : -2 - Math.round((el.tension || 0) * 20);
         if (col !== o.col) { o.col = col; if (el.color != null) o.mat.color.set(el.color); else o.mat.color.copy(colA).lerp(colB, Math.max(0, Math.min(1, el.tension || 0))); }

@@ -1,7 +1,8 @@
 // KØS SEJL 3D - layers/marks.js: the `marks` layer (modes spec 3.2 / 7.2): marks a mode lays itself (sail time trial, school; later nav and rib marks).
-//   element { x, y, kind, label?, light?, scale?, heading?, r?, taken? }   live objects of the mode (S.marks); game metres, heading radians
+//   element { x, y, kind, label?, light?, scale?, heading?, r?, taken?, drop? }   live objects of the mode (S.marks); game metres, heading radians
 //   kinds: orange yellow pin committee finish (the race look, built by the very same code as a race: marks3d.js), port (red can) stbd (green cone) safe (red/white sphere)
 //   cardN cardE cardS cardW (black/yellow bands, topmark of two cones) special (yellow, X topmark) isolated (black with red band, two spheres) swim (small yellow float)
+//   drop: metres above its place (a mark dropped from a RIB's stern falls to 0), default 0.
 //   scale: 1.6 is full size (the school pops a new mark in from 0 to 1.6); taken: hidden. label: a round white sprite on top (like a race mark). light: 'Fl W 3s' style text,
 //   a lamp that blinks per lights.js parseLight while feed.night() is above 0.3 (by day the lamp is just a dim cap).
 // One group per element, keyed by element identity (host.syncList): added and removed at runtime as the mode drops marks. Committee boats lie as heading says.
@@ -105,7 +106,7 @@ export function create(_THREE, ctx) {
         if (o.kind === 'committee') {
           ob.position.set(el.x, y - 0.2, el.y); ob.rotation.set(Math.cos(t * 0.7 + o.phase) * 0.03, -(el.heading || 0), Math.sin(t * 0.9 + o.phase) * 0.03, 'YXZ');
         } else {
-          ob.position.set(el.x, y - 0.35 * sc, el.y); ob.rotation.set(Math.cos(t * 1.1 + o.phase) * 0.07, 0, Math.sin(t * 1.3 + o.phase) * 0.07);
+          ob.position.set(el.x, y - 0.35 * sc + (el.drop || 0), el.y); ob.rotation.set(Math.cos(t * 1.1 + o.phase) * 0.07, 0, Math.sin(t * 1.3 + o.phase) * 0.07);
         }
         for (const f of o.flags) f.rotation.y = -Math.PI / 2 - wd - ob.rotation.y + Math.sin(t * 6 + o.phase) * 0.12; // streams downwind
         if (o.lamp) {

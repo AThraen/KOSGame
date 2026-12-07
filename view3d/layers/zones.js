@@ -2,7 +2,7 @@
 //   element { type: 'ring'|'disc'|'sector'|'box'|'poly', x, y, r | w, h, rot, color, dash?, fill?, active?, pulse?, h1?, h2?, pts? }   live objects of the mode; game metres, radians
 //   ring: a rim of radius r (dash: broken); disc: a filled disc (rim too); sector: a fan from heading h1 to h2 (shorter way round) of radius r;
 //   box: w x h rectangle turned by rot (rim, dashed when dash, and fill when fill): a berth tolerance box and a hull-shaped outline in dock; poly: pts [{x, y}] (rim, dashed when dash, and fill when fill).
-//   color: '#rrggbb' or a number; fill: opacity of the fill 0..1 (disc default 0.3); pulse: the zone breathes (+-6 percent at 5 rad/s); active === false hides it.
+//   color: '#rrggbb' or a number; fill: opacity of the fill 0..1 (disc default 0.3); pulse: the zone breathes (+-6 percent at 5 rad/s); grow: 0..1 scales the whole shape (a progress ring that fills up, no rebuild); active === false hides it.
 // The decals follow the waves vertex by vertex (the water is displaced), sit just above the surface and never write depth (polygonOffset, depthWrite false), so a boat is drawn over them.
 // A change in shape (r, w, h, dash, fill, points) rebuilds the geometry; a moved zone only rewrites vertex heights. Keyed by element identity (host.syncList).
 import * as THREE from '../vendor/three.module.min.js';
@@ -103,7 +103,7 @@ export function create(_THREE, ctx) {
         const el = o.el;
         if (keyOf(el) !== o.key) build(o);
         const on = el.active !== false;
-        const k = el.pulse ? 1 + 0.06 * Math.sin(t * 5) : 1, ox = el.type === 'poly' ? 0 : el.x, oy = el.type === 'poly' ? 0 : el.y;
+        const k = (el.pulse ? 1 + 0.06 * Math.sin(t * 5) : 1) * (el.grow != null ? Math.max(0.01, el.grow) : 1), ox = el.type === 'poly' ? 0 : el.x, oy = el.type === 'poly' ? 0 : el.y;
         const rot = el.type === 'box' ? (el.rot || 0) : 0; // a turn from +x (east) towards +z (south): the game's clockwise heading sense
         for (const m of o.meshes) {
           m.visible = on;

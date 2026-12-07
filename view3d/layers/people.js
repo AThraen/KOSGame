@@ -1,6 +1,7 @@
 // KØS SEJL 3D - layers/people.js: the `people` layer (modes spec 3.2 / 6.5). One low-poly figure per element of layer.list, keyed by element identity (host.syncList).
 //   element { x, y, kind: 'swimmer'|'coach'|'mob'|'sup'|'flamingo'|'dockhand', heading, cap?, ph, state?, z? }   x, y game metres, heading radians, cap = colour (cap, shirt or float),
-//   ph = phase (seconds) for the bob and the strokes, state = 'swim'|'tread'|'paddle'|'wave'|'catch'..., z = standing height of coach and dockhand (default 0.9, the quay top)
+//   ph = phase (seconds) for the bob and the strokes, state = 'swim'|'tread'|'paddle'|'wave'|'catch'..., z = standing height of coach and dockhand (default 0.9, the quay top),
+//   lift = metres a floating figure is raised out of the water (the rescue's sailor climbing the board), default 0
 // Floating kinds ride the waves at their own x, y; standing kinds do not. The figures follow their live element every frame (position, heading, cap). Nothing is copied.
 import * as THREE from '../vendor/three.module.min.js';
 import { buildPerson } from '../boats/kit.js';
@@ -33,7 +34,7 @@ export function create(_THREE, ctx) {
           ride(o.st, waves, el.x, el.y, hd, t, fl[0], fl[1]);
           if (el.kind === 'swimmer') { o.st.pitch *= 0.3; o.st.roll *= 0.3; }
           if (!o.init) { g.position.y = o.st.y; g.rotation.set(o.st.pitch, -hd, o.st.roll, 'YXZ'); o.init = true; }
-          applyRide(g, o.st, el.x, el.y, hd, DRAFT[el.kind] + (el.kind === 'swimmer' ? Math.sin(t * 1.8 + (el.ph || 0)) * 0.025 : 0), k);
+          applyRide(g, o.st, el.x, el.y, hd, DRAFT[el.kind] + (el.lift || 0) + (el.kind === 'swimmer' ? Math.sin(t * 1.8 + (el.ph || 0)) * 0.025 : 0), k);
         } else { g.position.set(el.x, el.z != null ? el.z : 0.9, el.y); g.rotation.set(0, -hd, 0); }
         o.fig.update(el, t);
       }
