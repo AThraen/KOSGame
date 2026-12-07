@@ -394,12 +394,15 @@ An optional first-person 3D view of the SAME sailing, behind the same mode insta
 - **Where.** Optimist free sailing and Optimist races (single-player and vs AI). Never a live race or the watch role, never other classes (v1).
   Needs http(s), the true-scale map (`KOS.World.variant === 'true'`), WebGL2, `KOS.Perf.level >= 1`, device memory above 2 GB, and Settings "3D view available" on.
   From `file://` the button is absent: the game is 2D only there.
-- **Button.** A round "3D"/"2D" button (key `V`; item in the portrait menu). The choice is remembered (`settings.view3d`); a remembered 3D race starts
-  straight in 3D (the 2D scene is never drawn first). Toggling is allowed at any moment (countdown, start gun, marks, penalty turns, after the finish);
+- **Button.** A round "3D"/"2D" button (key `V`; item in the portrait menu). The choice is remembered **per family** (`settings.view3dBy` = `{sail, race, school, dock, rib, rowschool, nav, soslag, halloween: boolean}`, camera per family in
+  `settings.view3dCamBy`; both synced with the other settings, unknown keys and wrong types dropped on load). Absent `view3dBy` is seeded in memory from the legacy boolean
+  `settings.view3d` for `sail` and `race` only (never written on read), and that boolean is still written for those two families so an older build keeps working; every other family
+  starts in 2D until the player taps 3D there once. A remembered 3D run starts
+  straight in 3D (the 2D scene is never drawn first; never in a live race). Eligibility is a pure table per family and kind (today: `sail` kind `free`, and `race`, Optimist only, never live). Toggling is allowed at any moment (countdown, start gun, marks, penalty turns, after the finish);
   nothing in the simulation depends on which view is up. Results, pause, rotate, restart and leaving work as in 2D; leaving or restarting disposes the view
   (one WebGL context at most, none after leaving).
-- **Facade.** `KOS.View3D` (`js/ui/view3d.js`, always loaded, tiny): `available() eligible() wanted() set(on) attach(inst, host) detach() frame(alpha) resize() quality()
-  cam() setCam(id) active`. A mode draws with `if (!KOS.View3D || !KOS.View3D.frame(alpha)) scene.render(alpha)`, calls `attach` at the end of `create()`, `detach`
+- **Facade.** `KOS.View3D` (`js/ui/view3d.js`, always loaded, tiny): `available() eligible(host, activity, family) hasModel(id) offer(host, activity, family) wanted(family) set(on) attach(inst, host) detach() frame(alpha) resize() quality()
+  cam() setCam(id) active`. `feed.suspend` makes `frame()` return false and shows 2D for now (`body[data-v3d]` = `on` | `suspended`). A mode draws with `if (!KOS.View3D || !KOS.View3D.frame(alpha)) scene.render(alpha)`, calls `attach` at the end of `create()`, `detach`
   first in `destroy()`, `resize` in `onResize()`, and exposes `inst.view3dFeed()` (read-only references: venue, wind, boats, me, course, marks, state, assist, clsId, t, hud).
 - **Bundle.** `view3d/` (three.js r187 vendored and minified, scenery, boats, cameras, HUD, minimap) is NOT precached: it is imported on the first tap, cached by the
   service worker in its own `kos-view3d-*` cache and warmed once so 3D also works offline after the first open. No network call other than same-origin loads.

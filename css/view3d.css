@@ -6,8 +6,14 @@
 body.mode-sea[data-screen="play"] #view3d-canvas, body.results-over-sea #view3d-canvas { visibility: visible; }
 body.results-over-sea #view3d-canvas { filter: blur(3px) brightness(.6) saturate(.9); }
 
-/* while 3D is drawing, the 2D canvas is not (the mode skips scene.render) */
-body.v3d-on #game-canvas, #screen-play.v3d ~ #game-canvas { visibility: hidden !important; }
+/* while 3D is drawing, the 2D canvas is not (the mode skips scene.render). body[data-v3d="on"] is set while a session draws and becomes "suspended" under
+   feed.suspend, so 2D shows again without ending the session. (#game-canvas comes BEFORE #screen-play in index.html, so the sibling selector alone
+   never matches; it is kept as the spec words it, the attribute selector does the work.) */
+body[data-v3d="on"] #game-canvas, #screen-play.v3d ~ #game-canvas { visibility: hidden !important; }
+/* suspended (view3d modes spec 4.4): the WebGL canvas and every 3D overlay step aside; resuming brings them back untouched */
+body[data-v3d="suspended"] #view3d-canvas { visibility: hidden !important; }
+body[data-v3d="suspended"] .v3d-hud, body[data-v3d="suspended"] .v3d-map, body[data-v3d="suspended"] .v3d-camchip,
+body[data-v3d="suspended"] .v3d-credit { display: none !important; }
 
 /* "Henter 3D..." chip: the 2D view keeps running underneath */
 .v3d-chip {

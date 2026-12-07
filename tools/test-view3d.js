@@ -83,6 +83,51 @@ async function partA() {
   ok(el({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }) && !el({ boat: 'tera' }, { mode: 'sail', params: { kind: 'free' } }) && !el({ boat: 'opti' }, { mode: 'sail', params: { kind: 'rings' } }) && !el({ boat: 'opti' }, { mode: 'rings' }), 'eligible(): Optimist free sail');
   ok(el({ boat: 'opti' }, { mode: 'race', boat: 'opti', params: {} }) && !el({ boat: 'opti' }, { mode: 'race', boat: 'tera', params: {} }) && !el({ boat: 'opti', live: {} }, { mode: 'race', boat: 'opti', liveRace: true }) && !el({ boat: 'opti', live: { role: 'watch' } }, { mode: 'race', boat: 'opti' }), 'eligible(): Optimist races, not another class, not a live race, not the watch role');
 
+  // M1b: eligible() truth table (modes x kinds x classes x live x families), hasModel is static
+  {
+    const V = ctx.KOS.View3D, CLASSES = ['opti', 'tera', 'feva', 'zest', 'ilca', '29er', 'hboat', 'j70', 'rib', undefined];
+    const MODES = ['sail', 'race', 'school', 'dock', 'rib', 'nav', 'soslag', 'halloween', 'rowschool', 'capsize', 'knots', 'quiz', 'rigging', 'shed', 'rings'];
+    const KINDS = ['free', 'rings', 'cleanup', 'timetrial', undefined];
+    let bad = [], n = 0;
+    for (const mode of MODES) for (const kind of KINDS) for (const boat of CLASSES) for (const live of [0, 1, 2]) for (const fam of [mode, 'sail', 'race', 'school', undefined]) {
+      const host = { boat }, a = { mode, params: kind ? { kind } : {} };
+      if (live === 1) host.live = {}; if (live === 2) a.liveRace = true;
+      const want = !live && boat === 'opti' && fam === mode && ((mode === 'sail' && kind === 'free') || mode === 'race' || (fam === undefined && false));
+      // family undefined falls back to the mode
+      const want2 = fam === undefined ? (!live && boat === 'opti' && ((mode === 'sail' && kind === 'free') || mode === 'race')) : want;
+      n++;
+      if (V.eligible(host, a, fam) !== want2) bad.push([mode, kind, boat, live, fam].join('/'));
+    }
+    ok(bad.length === 0, 'eligible() truth table, ' + n + ' rows (mode x kind x class x live x family)' + (bad.length ? ': ' + bad.slice(0, 5).join(', ') : ''));
+    ok(!V.eligible({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, 'race') && !V.eligible({ boat: 'opti' }, { mode: 'race' }, 'sail') && !V.eligible({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, 'constructor') && !V.eligible({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, '__proto__'), 'eligible(): the family must match the mode, unknown family names are false');
+    ok(V.hasModel('opti') && !V.hasModel('tera') && !V.hasModel(undefined) && !V.hasModel('generic'), 'hasModel(): a static build-time list (only the Optimist until M2a)');
+    ok(!V.eligible({ boat: 'opti' }, { mode: 'race', boat: 'opti', liveRace: true }, 'race') && V.eligible({ boat: 'tera' }, { mode: 'race', boat: 'opti' }, 'race'), 'eligible(): activity.boat wins over host.boat; liveRace is never eligible');
+  }
+  // M1b: view3dBy / view3dCamBy normalisation and the legacy seed (js/ui/storage.js), pure in a vm with the in-memory fallback
+  {
+    const mk = () => { const c = { KOS: { Events: { emit() {} } }, console }; c.window = c; vm.createContext(c); vm.runInContext(read('js/ui/storage.js'), c); return c.KOS.Storage; };
+    const raw = St => JSON.parse(St.get('settings', null) === null ? 'null' : JSON.stringify(St.get('settings', null)));
+    let St = mk();
+    ok(JSON.stringify(St.settings().view3dBy) === '{"sail":false,"race":false}' && JSON.stringify(St.settings().view3dCamBy) === '{}', 'view3dBy absent and legacy off: seed {sail:false, race:false}, view3dCamBy {}');
+    St = mk(); St.set('settings', { view3d: true });
+    ok(JSON.stringify(St.settings().view3dBy) === '{"sail":true,"race":true}' && raw(St).view3dBy === undefined, 'view3dBy absent and legacy view3d:true seeds sail and race only, and reading never writes it');
+    St = mk(); St.set('settings', { view3d: true }); St.saveSettings({ sound: false });
+    ok(raw(St).view3dBy === undefined && St.settings().view3dBy.sail === true, 'saving an unrelated setting does not store the seed');
+    St.saveSettings({ view3d: false });
+    ok(St.settings().view3dBy.sail === false && St.settings().view3dBy.race === false, 'a legacy write after that still seeds (older build on a synced device)');
+    St = mk(); St.set('settings', { view3d: true, view3dBy: { sail: false, race: true, dock: true, nonsense: true, nav: 1, rib: 'yes', school: null } });
+    ok(JSON.stringify(St.settings().view3dBy) === '{"sail":false,"race":true,"dock":true}', 'view3dBy: unknown family ids and non-boolean values are dropped, a present map is never re-seeded');
+    for (const bad of [[], 'x', 5, null, true]) { St = mk(); St.set('settings', { view3d: true, view3dBy: bad }); if (JSON.stringify(St.settings().view3dBy) !== '{"sail":true,"race":true}') { ok(false, 'view3dBy of the wrong type (' + JSON.stringify(bad) + ') falls back to the legacy seed'); } }
+    ok(true, 'view3dBy of the wrong type (array, string, number, null, boolean) falls back to the legacy seed');
+    St = mk(); St.set('settings', { view3dBy: {}, view3d: true });
+    ok(JSON.stringify(St.settings().view3dBy) === '{}', 'an empty saved view3dBy stays empty (a deliberate state, not absent)');
+    St = mk(); St.set('settings', { view3dCamBy: { sail: 'chase', race: 'tv', dock: 'cockpit', halloween: 'drone', nav: 3, x: 'chase' } });
+    ok(JSON.stringify(St.settings().view3dCamBy) === '{"sail":"chase","race":"tv","dock":"cockpit"}', 'view3dCamBy: only known families with a known camera id survive');
+    St = mk(); St.saveSettings({ view3dBy: { sail: true }, view3dCamBy: { race: 'tv' } });
+    ok(JSON.stringify(raw(St).view3dBy) === '{"sail":true}' && JSON.stringify(raw(St).view3dCamBy) === '{"race":"tv"}', 'view3dBy / view3dCamBy are saved with the other settings (so they sync with them)');
+    ok(!/view3dQs*:/.test(read('js/ui/storage.js')), 'view3dQ is still not a setting (device-local, unsynced)');
+  }
+
   // S8: the boat registry (spec 9): the Optimist is registered with its dims, an unknown class falls back to generic (unreachable in v1)
   {
     const R = await loadEsm('view3d/boats/registry.js');
@@ -569,6 +614,64 @@ async function partB() {
   const simState = page => page.evaluate(() => { const i = KOS.App.run.inst; return { t: i.state.time, x: i.boat.x, y: i.boat.y }; });
   const tap = async page => { await page.click('.kc [data-btn="view3d"]'); };
   const waitActive = (page, on, ms) => page.waitForFunction(on => KOS.View3D.active === on, on, { timeout: ms || 30000 });
+
+  // ---- M1b: per-family remembered choice, the legacy boolean, button order, and the suspend sequence (view3d modes spec 3.3, 4.3, 4.4)
+  async function m1b() {
+    const errs = [], reqs = [];
+    const ctx = await browser.newContext(Object.assign({}, DESK));
+    await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+    const page = await openPage(ctx, BASE + '#perf=3', errs, reqs);
+    const play = id => page.evaluate(id => { KOS.App.play(id, { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro(); }, id);
+    const raw = () => page.evaluate(() => JSON.parse(localStorage.getItem('kos.settings')));
+    // legacy boolean only: sail and race boot straight into 3D, another sail kind stays 2D
+    await page.evaluate(() => { KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, view3d: true }); });
+    ok(await page.evaluate(() => KOS.Storage.settings().view3dBy.sail === true && JSON.parse(localStorage.getItem('kos.settings')).view3dBy === undefined), 'M1b: legacy view3d:true seeds sail and race in memory, nothing written for it');
+    await play('sail.free.opti'); await waitActive(page, true, 30000);
+    ok(await page.evaluate(() => KOS.View3D.active && document.body.getAttribute('data-v3d') === 'on'), 'M1b: legacy view3d:true boots 3D in free sailing');
+    await play('race.opti.2'); await waitActive(page, true, 30000);
+    ok(await page.evaluate(() => KOS.View3D.active), 'M1b: legacy view3d:true boots 3D in a race');
+    ok(await page.evaluate(() => { const b = [...document.querySelectorAll('.kc [data-btn]')].map(x => x.getAttribute('data-btn')), g = b.indexOf('ff'), l = b.indexOf('layl'); return b[b.length - 1] === 'view3d' && g >= 0 && l === g + 1 && b.indexOf('view3d') === b.length - 1; }), 'M1b: race buttons keep G/L order and the 3D button is last');
+    ok(await page.evaluate(() => KOS.App.run.inst.view3dFeed().family === 'race' && KOS.App.run.inst.view3dFeed().classes.join() === 'opti'), 'M1b: the race feed carries family and classes');
+    const f1 = await page.evaluate(() => { const i = KOS.App.run.inst, a = i.view3dFeed(), b = i.view3dFeed(); return a.boats === b.boats && a.layers === b.layers && a.hud === b.hud; });
+    ok(f1, 'M1b: view3dFeed() does not allocate per call (same boats, layers and hud)');
+    await play('sail.rings'); await page.waitForTimeout(500);
+    ok(await page.evaluate(() => !KOS.View3D.active && !document.getElementById('view3d-canvas') && !document.querySelector('.kc [data-btn="view3d"]') && !document.body.hasAttribute('data-v3d')), 'M1b: 2D elsewhere: rings has no 3D, no button, no canvas');
+    // per family writes: tap 2D in a race: race false, sail untouched, the legacy boolean follows only sail and race
+    await play('race.opti.2'); await waitActive(page, true, 30000);
+    await tap(page); await waitActive(page, false, 5000);
+    let r = await raw();
+    ok(r.view3dBy.race === false && r.view3d === false, 'M1b: tapping 2D in a race writes view3dBy.race=false and the legacy boolean (' + JSON.stringify(r.view3dBy) + ')');
+    await play('sail.free.opti'); await page.waitForTimeout(800);
+    await page.evaluate(() => KOS.View3D.set(true)); await waitActive(page, true, 30000);
+    r = await raw();
+    ok(r.view3dBy.sail === true && r.view3dBy.race === false && r.view3d === true, 'M1b: tapping 3D in free sail writes view3dBy.sail=true, race stays false (' + JSON.stringify(r.view3dBy) + ')');
+    // a family other than sail/race never touches the legacy boolean: drive the facade's own writer through a fake family
+    await page.evaluate(() => { KOS.Storage.saveSettings({ view3d: false, view3dBy: { sail: true, race: false } }); });
+    // the suspend sequence with a test feed (the singleton feed object of the sail mode)
+    await play('sail.free.opti'); await page.waitForTimeout(500);
+    await page.evaluate(() => KOS.Storage.saveSettings({ view3dBy: { sail: true, race: false } }));
+    await page.evaluate(() => KOS.View3D.active || KOS.View3D.set(true)); await waitActive(page, true, 30000);
+    await nonBlank(page, 5);
+    const st = () => page.evaluate(() => {
+      const cs = (sel) => { const e = document.querySelector(sel); return e ? getComputedStyle(e).display + '/' + getComputedStyle(e).visibility : null; };
+      return { canvas: document.getElementById('view3d-canvas'), gl: cs('#view3d-canvas'), d2: getComputedStyle(document.getElementById('game-canvas')).visibility, hud: cs('.v3d-hud'), map: cs('.v3d-map'), chip: cs('.v3d-camchip'), credit: cs('.v3d-credit'), cls: document.getElementById('screen-play').classList.contains('v3d'), attr: document.body.getAttribute('data-v3d'), label: (document.querySelector('.kc [data-btn="view3d"] b') || {}).textContent };
+    }).then(x => { delete x.canvas; return x; });
+    const up = await st();
+    ok(up.gl === 'block/visible' && up.d2 === 'hidden' && up.cls && up.attr === 'on' && up.label === '2D', 'M1b: 3D up: WebGL canvas visible, 2D canvas hidden, label 2D (' + JSON.stringify(up) + ')');
+    await page.evaluate(() => { window.__id0 = document.getElementById('view3d-canvas'); window.__v0 = window.__v3dView; const i = KOS.App.run.inst, sc = i.scene, o = sc.render.bind(sc); window.__r2d = 0; sc.render = a => { window.__r2d++; return o(a); }; i.view3dFeed().suspend = true; });
+    const fr = await page.evaluate(() => { const i = KOS.App.run.inst; const a = KOS.View3D.frame(0.5); i.render(0.5); i.render(0.5); return { a, r2d: window.__r2d, active: KOS.View3D.active }; });
+    const sus = await st();
+    ok(fr.a === false && fr.active === true && fr.r2d >= 3, 'M1b: feed.suspend: frame() returns false, the mode draws 2D, the session stays open (' + JSON.stringify(fr) + ')');
+    ok(sus.gl.endsWith('hidden') && sus.d2 === 'visible' && !sus.cls && sus.attr === 'suspended', 'M1b: suspended: WebGL canvas hidden, 2D canvas visible by computed style (' + JSON.stringify(sus) + ')');
+    ok([sus.hud, sus.map, sus.chip, sus.credit].every(x => x === null || x.startsWith('none')) && sus.hud !== null && sus.map !== null, 'M1b: suspended: ribbon, minimap, camera chip and credit line are hidden (' + [sus.hud, sus.map, sus.chip, sus.credit].join(' ') + ')');
+    ok(await page.evaluate(() => { const o = document.querySelector('.kc [data-btn="view3d"]'); return !!o; }), 'M1b: suspended: the round button is still there');
+    await page.evaluate(() => { KOS.App.run.inst.view3dFeed().suspend = false; });
+    const fr2 = await page.evaluate(() => ({ a: KOS.View3D.frame(0.5), same: document.getElementById('view3d-canvas') === window.__id0 && window.__v3dView === window.__v0 }));
+    const res = await st();
+    ok(fr2.a === true && fr2.same && res.gl === 'block/visible' && res.d2 === 'hidden' && res.cls && res.attr === 'on' && [res.hud, res.map, res.chip, res.credit].every(x => x === null || !x.startsWith('none')), 'M1b: resume: 3D draws again, same canvas and view (no reload), classes and overlays back (' + JSON.stringify(res) + ')');
+    ok(errs.length === 0, 'M1b session: no console.error / pageerror / failed request' + (errs.length ? ' (' + errs.slice(0, 4).join(' | ') + ')' : ''));
+    await ctx.close();
+  }
 
   // ---- S10: every state of the race in 3D, scripted end to end (spec 18 step 7)
   async function s10() {
@@ -1227,6 +1330,7 @@ async function partB() {
       await pctx.close();
     }
 
+    await m1b();
     await s10();
 
     // ---- 4. offline after the first open (service worker + warm-up manifest)

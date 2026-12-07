@@ -223,10 +223,17 @@ host.finish({stars /*0..3*/, score, timeMs, success, stats: {...}, msgKey, msgVa
 
 `KOS.View3D` (see SPEC.md "3D view") can draw any sea mode that keeps its state in plain objects. A mode opts in with five small hooks, all guarded so the
 mode still works without `KOS.View3D` (and in a live race, where 3D is off):
-1. **Eligibility.** `const v3d = !!(KOS.View3D && KOS.View3D.available() && KOS.View3D.eligible(host, activity))`. Extend `eligible()` in `js/ui/view3d.js` for a new
-   mode or boat class (v1: Optimist, free sailing and races, never live). Only when `v3d` add the round button (`{id:'view3d', icon:'cube', labelKey:'view3d.btn.aria', key:'V'}`
-   in `extraButtons`), `ctrl.on('view3d', () => KOS.View3D.set(!KOS.View3D.active))` and a `host.menuItems` entry for portrait phones.
-2. **Feed.** `inst.view3dFeed()` returns live references, never copies: `{venue, wind, boats, me, course?, marks?, state, assist, clsId, t, hud:{nextMark(), place(), raceT(), noGo(), laylines()}}`.
+1. **Offer.** Before building the controls: `const o3d = KOS.View3D ? KOS.View3D.offer(host, activity, 'sail') : null; const v3d = !!(o3d && o3d.on);` (the third argument is the
+   mode's **family**: `sail race school dock rib rowschool nav soslag halloween`). `offer()` remembers the family against the `host` object and `attach(inst, host)` reads it back from
+   there (the choice made in M1b: no third argument to `attach`; the feed's `family` field is the fallback). `on` = `available()` and `eligible(host, activity, family)`. Only when
+   `v3d`: put `o3d.extraButton` **last** in `extraButtons` (the Digit1-9 bindings of the other extra buttons must not shift), call `o3d.bind(ctrl)`, and add `o3d.menuItem` to
+   `host.menuItems` for portrait phones. To make a new mode or class eligible, edit the `FAMILY` table (per family **and kind**) or the static `MODELS` list in `js/ui/view3d.js`;
+   every family not in the table is false, a live race is always false until M12.
+2. **Feed.** `inst.view3dFeed()` returns live references, never copies: `{venue, wind, boats, me, course?, marks?, state, assist, clsId, t, family, classes:[classId...], layers?, cam?, suspend?, hud:{nextMark(), place(), raceT(), noGo(), laylines()}}`.
+   `view3dFeed()` is called several times per frame: return one cached object and cache its `boats` / `layers` arrays (rebuild only when their source changes). `feed.classes` is
+   what the facade preloads before the first frame (fallback: the classes of `feed.boats`). `feed.suspend = true` hands the frame back to 2D without ending the session
+   (the facade hides the 3D canvas and overlays, calls the optional `inst.view3dReturn2D()` or the generic follow/resize/render(0) path; false again resumes). `feed.cam` =
+   `{default, allow:[...]}` picks the default camera and filters the C key and camera chip; the player's own pick is stored per family (`settings.view3dCamBy`).
    Boats need the physics fields `x y heading boom awa aws heel speed capsized hidden ghost colors sailNo`. `course` is a `KOS.RaceCourse` object when the mode has marks.
 3. **Render.** `render(alpha) { if (!KOS.View3D || !KOS.View3D.frame(alpha)) scene.render(alpha); }`. `frame` returns true when 3D drew (or is still loading a remembered 3D choice), so the 2D
    scene is skipped; it never throws.

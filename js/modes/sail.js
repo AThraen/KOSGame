@@ -306,9 +306,9 @@
     applyZoom();
     scene.fixedZoom = scene.baseZoom() * 0.3; // start zoomed out; eases in when the intro ends
 
-    // ---- 3D view: only the Optimist in free sailing, on a build/page where KOS.View3D.available() (http(s), true map, WebGL2, tier >= 1)
-    const V3D_BTN = { id: 'view3d', icon: 'cube', labelKey: 'view3d.btn.aria', key: 'V' };
-    const v3d = !!(KOS.View3D && KOS.View3D.available() && KOS.View3D.eligible(host, activity));
+    // ---- 3D view: the offer (button, portrait-menu item, binding) comes from KOS.View3D.offer(); on only where the family table says so
+    const o3d = KOS.View3D ? KOS.View3D.offer(host, activity, 'sail') : null;
+    const v3d = !!(o3d && o3d.on);
 
     // ---- controls (pause is App's own button top-left, so Input's is off)
     const aidOpts = isRib ? {} : KOS.SailAids.inputOpts(cls, assist); // daggerboard button + jib slider on Normal/Pro
@@ -317,14 +317,11 @@
       spinnaker: cls.hasSpinnaker !== 'none', spinnakerKind: cls.hasSpinnaker === 'asym' ? 'gennaker' : 'spi',
       hike: !isRib && assist !== 'easy', hikeKeel: !!cls.keel, // keelboats: "Ud på kanten" (crew on the rail)
       autoTrim: controls.autoTrim, pauseButton: false,
-      extraButtons: (P.kind === 'free' ? [{ id: 'done', icon: 'check', labelKey: 'sail.btn.done' }] : []).concat(v3d ? [V3D_BTN] : []),
+      extraButtons: (P.kind === 'free' ? [{ id: 'done', icon: 'check', labelKey: 'sail.btn.done' }] : []).concat(v3d ? [o3d.extraButton] : []),
     }, aidOpts));
     ctrl.on('done', () => endFree());
-    // 3D view (view-3d spec 5.5): the round button above and a portrait-menu item (css hides the round one in portrait phones)
-    if (v3d) {
-      ctrl.on('view3d', () => KOS.View3D.set(!KOS.View3D.active));
-      host.menuItems = [{ id: 'view3d', icon: 'cube', labelKey: 'view3d.btn.aria', show: () => KOS.View3D.available(), on: () => KOS.View3D.active, run: () => KOS.View3D.set(!KOS.View3D.active) }];
-    }
+    // 3D view: the round button above and a portrait-menu item (css hides the round one in portrait phones)
+    if (v3d) { o3d.bind(ctrl); host.menuItems = [o3d.menuItem]; }
     const aids = isRib ? null : KOS.SailAids.create({ ctrl, boat, assist, coach: txt => { S.tipT = S.time; KOS.UI.coach(txt, { ms: 5600 }); } });
 
     // ---- HUD
@@ -888,12 +885,13 @@
     function render(alpha) { if (!KOS.View3D || !KOS.View3D.frame(alpha)) scene.render(alpha); }
 
     // the read-only feed the 3D view draws from (view-3d spec 5.3): live references, no copies; free sailing has no course and no marks
-    function view3dFeed() {
-      return {
-        venue, wind, boats: [boat], me: boat, course: null, marks: [], state: S, assist, clsId, t: env.t,
-        hud: { nextMark() { return null; }, place() { return 0; }, raceT() { return S.time; }, noGo() { return false; }, laylines() { return null; } },
-      };
-    }
+    // (called several times per frame: one cached object, its arrays built once; only t changes)
+    const feed3d = {
+      venue, wind, boats: [boat], me: boat, course: null, marks: [], layers: [], state: S, assist, clsId, family: 'sail', classes: [clsId],
+      get t() { return env.t; },
+      hud: { nextMark() { return null; }, place() { return 0; }, raceT() { return S.time; }, noGo() { return false; }, laylines() { return null; } },
+    };
+    function view3dFeed() { return feed3d; }
 
     function destroy() {
       if (KOS.View3D) KOS.View3D.detach();

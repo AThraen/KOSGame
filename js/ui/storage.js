@@ -68,13 +68,24 @@
       s.view3dOn = s.view3dOn !== false; // Settings: '3D view available' (default on), a parent can hide the 3D button entirely
       s.view3d = s.view3d === true; // 3D view: the remembered choice (the per-device quality 'view3dQ' is deliberately NOT here, it is not synced)
       if (['cockpit', 'chase', 'tv'].indexOf(s.view3dCam) < 0) s.view3dCam = 'cockpit';
+      // 3D remembered choice per family (view3d modes spec 4.3): {family: boolean}; unknown family ids and non-booleans are dropped. Absent (never saved):
+      // the legacy boolean seeds only sail and race, in memory (reading never writes). view3dCamBy: {family: 'cockpit'|'chase'|'tv'}, same rules.
+      const FAM = ['sail', 'race', 'school', 'dock', 'rib', 'rowschool', 'nav', 'soslag', 'halloween'];
+      const mapOf = (v, ok) => { const o = {}; if (isObj(v)) for (const k of FAM) if (Object.prototype.hasOwnProperty.call(v, k) && ok(v[k])) o[k] = v[k]; return o; };
+      s.view3dBy = isObj(s.view3dBy) ? mapOf(s.view3dBy, x => typeof x === 'boolean') : { sail: s.view3d, race: s.view3d };
+      s.view3dCamBy = mapOf(s.view3dCamBy, x => x === 'cockpit' || x === 'chase' || x === 'tv');
       if (['auto', 'high', 'med', 'low'].indexOf(s.view3dQuality) < 0) s.view3dQuality = 'auto'; // 3D quality: Auto probes the device, the others are used as-is
       s.volume = Math.max(0, Math.min(1, +s.volume || 0));
       return s;
     },
     saveSettings(s) {
       const next = Object.assign({}, Storage.settings(), s || {});
-      Storage.set('settings', next);
+      // the seed of view3dBy (from the legacy boolean) lives only in memory: unless this call or an earlier one stored the map, it is not written,
+      // so a later legacy boolean write (an older build, a test) still seeds sail and race
+      const raw = Storage.get('settings', {}, isObj) || {}, out = Object.assign({}, next);
+      if (!isObj(raw.view3dBy) && !(s && 'view3dBy' in s)) delete out.view3dBy;
+      if (!isObj(raw.view3dCamBy) && !(s && 'view3dCamBy' in s)) delete out.view3dCamBy;
+      Storage.set('settings', out);
       emit('settings', next);
       return next;
     },

@@ -440,9 +440,10 @@
 
     const extra = [{ id: 'ff', icon: 'forward', labelKey: 'race.btn.ff', key: 'G' }, { id: 'layl', icon: 'compass', labelKey: 'race.btn.layl', key: 'L' }].filter(x => !LIVE || x.id !== 'ff'); // no fast-forward on a shared clock
     if (assist !== 'easy') extra.push({ id: 'turn', icon: 'turn', labelKey: 'input.turn', key: 'T' });
-    // 3D view (view-3d spec 5.5): the Optimist in a race that is not live; the round button here and an item in the portrait menu below
-    const v3d = !!(KOS.View3D && !LIVE && clsId === 'opti' && KOS.View3D.available() && KOS.View3D.eligible(host, activity));
-    if (v3d) extra.push({ id: 'view3d', icon: 'cube', labelKey: 'view3d.btn.aria', key: 'V' });
+    // 3D view: the offer comes from KOS.View3D.offer(); the round button goes LAST in extraButtons (G, L, T keep their order), an item in the portrait menu below
+    const o3d = KOS.View3D ? KOS.View3D.offer(host, activity, 'race') : null;
+    const v3d = !!(o3d && o3d.on);
+    if (v3d) extra.push(o3d.extraButton);
     const NOCTRL = { on() {}, emit() {}, highlight() {}, detach() {}, setSheet() {}, setIdealSheet() {}, state: {} };
     const ctrl = WATCH ? NOCTRL : KOS.Input.attach(host.layer, Object.assign({
       layout: 'sail', spinnaker: cls.hasSpinnaker !== 'none', spinnakerKind: cls.hasSpinnaker === 'asym' ? 'asym' : 'spi',
@@ -452,7 +453,7 @@
     ctrl.on('ff', () => { if (!LIVE && S.phase === 'pre' && S.clock < -14) { S.ff = !S.ff; sfx('whoosh', { vol: 0.5 }); ctrl.highlight('ff', S.ff); } });
     ctrl.on('layl', () => { S.laylines = !S.laylines; sfx('rigClick'); ctrl.highlight('layl', S.laylines); if (S.laylines) tip('laylines'); });
     ctrl.on('turn', () => { if (S.pen) { S.pen.auto = true; sfx('tap'); } });
-    if (v3d) ctrl.on('view3d', () => KOS.View3D.set(!KOS.View3D.active));
+    if (v3d) o3d.bind(ctrl);
     ctrl.highlight('layl', S.laylines);
     host.layer.classList.add('race-layer');
     // portrait phones: spol frem / laylines live in the ⋯ menu (css hides the round buttons there); 'turn' stays on screen while a penalty is owed
@@ -460,7 +461,7 @@
       { id: 'ff', icon: 'forward', labelKey: 'race.btn.ff', show: () => !LIVE && S.phase === 'pre' && S.clock < -14, on: () => S.ff, run: () => ctrl.emit('ff') },
       { id: 'layl', icon: 'compass', labelKey: 'race.btn.layl', on: () => S.laylines, run: () => ctrl.emit('layl') },
     ];
-    if (v3d) host.menuItems.push({ id: 'view3d', icon: 'cube', labelKey: 'view3d.btn.aria', show: () => KOS.View3D.available(), on: () => KOS.View3D.active, run: () => KOS.View3D.set(!KOS.View3D.active) });
+    if (v3d) host.menuItems.push(o3d.menuItem);
 
     const hud = KOS.UI.hud(host.layer, WATCH ? ['wind', 'timer'] : ['wind', 'speed', 'timer', 'place']);
     const panel = document.createElement('div');
@@ -1985,9 +1986,10 @@
       try { KOS.Audio.ambient(null); KOS.Audio.engine(null); } catch (e) { /* optional */ }
     }
     // the read-only feed the 3D view draws from (view-3d spec 5.3): live references, no copies; marks, lines and the next mark come from the course itself
-    function view3dFeed() {
-      return {
-        venue, wind, boats, me, course, marks: course.marks, state: S, assist, clsId, t: env.t,
+    // (called several times per frame: one cached object; `boats` and `course.marks` are stable arrays, `layers` is empty, only t changes)
+    const feed3d = {
+        venue, wind, boats, me, course, marks: course.marks, layers: [], state: S, assist, clsId, family: 'race', classes: [clsId],
+        get t() { return env.t; },
         hud: {
           nextMark() {
             const it = me.rc && me.rc.finT == null ? seq[me.rc.leg] : null;
@@ -2006,8 +2008,8 @@
             return tg && (lk === 'beat' || (lk === 'start' && S.phase !== 'pre')) ? (tg.mark || FL.mid) : null;
           },
         },
-      };
-    }
+    };
+    function view3dFeed() { return feed3d; }
     function pause() { hideCoach(); try { KOS.Audio.ambient(null); } catch (e) { /* optional */ } }
     function resume() { ambient(); }
     function onResize() { scene.resize(); if (KOS.View3D) KOS.View3D.resize(); if (WATCH && S.follow) watchZoom(); else if (WATCH || S.introT < 3.2) fitCourse(); else applyZoom(); }

@@ -5,7 +5,10 @@
 //   if (!KOS.View3D || !KOS.View3D.frame(alpha)) scene.render(alpha);
 // and calls KOS.View3D.attach(inst, host) at the end of create(), KOS.View3D.detach() first thing in destroy(), KOS.View3D.resize() in onResize().
 //   inst.view3dFeed() -> {venue, wind, boats, me, course, marks, state, assist, clsId, t, hud}   read only, no copies
-// API: available() capable() eligible(host, activity) wanted() attach(inst, host) set(on) frame(alpha) detach() quality() resize() active
+// Family (view3d modes spec 3.3/4.3): a mode calls `const o = KOS.View3D.offer(host, activity, 'sail')` BEFORE building its controls (o.on, o.extraButton,
+//      o.menuItem, o.bind(ctrl)); offer() remembers the family against the host object, and attach(inst, host) reads it back from there (no third argument;
+//      the feed's `family` field is the fallback). The remembered 'start in 3D' choice is settings.view3dBy[family].
+// API: available() capable() eligible(host, activity, family) hasModel(id) offer(host, activity, family) wanted(family) attach(inst, host) set(on) frame(alpha) detach() quality() resize() active
 //      plan(env) (pure: which preset a session starts at, and whether the GPU probe runs)   stepRule(rec, to, sess, now) (pure: when a step-down is remembered)
 //      noteStep(id) setQuality(v) (Settings: Auto / high / med / low)   probing   quality() (the preset in use or the one a session would start at)
 //      reenable() (Settings switch on again) drawMs (cost of the last 3D draw; app.js subtracts it from the work it hands to govern())
@@ -145,31 +148,76 @@
     if (settings().view3dOn === false || store.get('view3dQ', null) === 'off') return false;
     return predicate({ protocol: root.location.protocol, variant: KOS.World.variant, webgl2: webgl2(), perfLevel: perfLevel(), deviceMemory: nav.deviceMemory, failed });
   };
-  // v1: the Optimist in free sailing and in races (never a live race, which also covers the watch role); rings, clean-up, time trial and school levels get no button
-  V.eligible = function (host, activity) {
+  // The whole eligibility table (view3d modes spec 10), pure: per family AND kind. A family is false until the step that draws its items; live is false
+  // until M12. hasModel is static (a build-time list, never the lazy registry whose has() means "loaded"): M2a+ adds a class here with its model file.
+  const MODELS = ['opti'];
+  const FAMILY = { sail: { modes: ['sail'], kinds: ['free'] }, race: { modes: ['race'] } };
+  V.hasModel = id => MODELS.indexOf(id) >= 0;
+  V.eligible = function (host, activity, family) {
     const a = activity || (host && host.activity) || {};
     if (!host || a.liveRace || host.live) return false;
-    if (a.mode === 'race') return (a.boat || host.boat) === 'opti';
-    return host.boat === 'opti' && a.mode === 'sail' && (a.params || {}).kind === 'free';
+    const key = family || a.mode, f = Object.prototype.hasOwnProperty.call(FAMILY, key) ? FAMILY[key] : null;
+    if (!f || f.modes.indexOf(a.mode) < 0) return false;
+    if (f.kinds && f.kinds.indexOf((a.params || {}).kind) < 0) return false;
+    return V.hasModel(a.boat || host.boat);
   };
   const settings = () => { try { return KOS.Storage.settings(); } catch (e) { return {}; } };
-  V.wanted = function () { return settings().view3d === true; };
+  const FAMS = new WeakMap(); // family of each host object, set by offer() and read by attach()
+  const curFamily = () => (cur && cur.family) || null;
+  V.wanted = function (family) { const f = family || curFamily(), by = settings().view3dBy; return !!f && !!by && by[f] === true; };
   const CAMS = ['cockpit', 'chase', 'tv'];
-  V.cam = function () { const c = settings().view3dCam; return CAMS.indexOf(c) >= 0 ? c : 'cockpit'; };
+  const feedOf = () => { try { return cur && cur.inst && cur.inst.view3dFeed ? cur.inst.view3dFeed() : null; } catch (e) { return null; } };
+  // the cameras this run offers, in cycle order (feed.cam.allow filters the C key and the chip)
+  const allowed = f => { const al = f && f.cam && Array.isArray(f.cam.allow) ? CAMS.filter(c => f.cam.allow.indexOf(c) >= 0) : CAMS; return al.length ? al : CAMS; };
+  // stored per-family pick > feed.cam.default > 'cockpit' (sail and race also read the legacy single view3dCam); always one of the allowed cameras
+  V.cam = function () {
+    const f = feedOf(), al = allowed(f), fam = curFamily(), st = settings();
+    const mine = fam && st.view3dCamBy && st.view3dCamBy[fam];
+    let c = mine || (f && f.cam && f.cam.default) || ((fam === 'sail' || fam === 'race' || !fam) ? st.view3dCam : null) || 'cockpit';
+    if (CAMS.indexOf(c) < 0) c = 'cockpit';
+    return al.indexOf(c) >= 0 ? c : (f && f.cam && al.indexOf(f.cam.default) >= 0 ? f.cam.default : al[0]);
+  };
   V.setCam = function (id) {
     if (CAMS.indexOf(id) < 0) return;
-    try { KOS.Storage.saveSettings({ view3dCam: id }); } catch (e) { /* storage blocked */ }
+    const fam = curFamily();
+    try {
+      const patch = {};
+      if (fam) patch.view3dCamBy = Object.assign({}, settings().view3dCamBy, { [fam]: id });
+      if (!fam || fam === 'sail' || fam === 'race') patch.view3dCam = id; // an older build on a synced device keeps its camera
+      KOS.Storage.saveSettings(patch);
+    } catch (e) { /* storage blocked */ }
     if (cur && cur.view) { try { cur.view.setCamera(id); } catch (e) { /* ignore */ } }
     camChip();
   };
-  V.nextCam = function () { const next = CAMS[(CAMS.indexOf(V.cam()) + 1) % CAMS.length]; V.setCam(next); return next; };
+  V.nextCam = function () { const al = allowed(feedOf()); const next = al[(al.indexOf(V.cam()) + 1) % al.length]; V.setCam(next); return next; };
   V.quality = function () { return cur && cur.view && cur.view.preset || plan(planEnv()).start; };
   // the preset a player can be told about now: the one in use, a manual choice, or a fresh probe result (null while Auto has still to probe)
   V.qualityNow = function () { if (cur && cur.view && V.active) return cur.view.preset; const p = plan(planEnv()); return p.start && !p.probe ? p.start : null; };
   Object.defineProperty(V, 'probing', { get() { return !!(cur && cur.probing); } });
 
   const toast = (key, kind) => { try { KOS.UI.toast(t(key), { kind: kind || 'info', icon: 'cube', ms: 4200 }); } catch (e) { /* optional */ } };
-  const remember = on => { try { KOS.Storage.saveSettings({ view3d: !!on }); } catch (e) { /* storage blocked */ } };
+  // the ONE writer of the remembered choice (activate() and set(false) go through it; close() writes nothing: a mode ending must not forget the choice).
+  // Writes view3dBy[family]; the legacy boolean view3d only for sail and race, so an older build on a synced device keeps working.
+  const remember = on => {
+    const fam = curFamily();
+    if (!fam) return;
+    try {
+      const patch = { view3dBy: Object.assign({}, settings().view3dBy, { [fam]: !!on }) };
+      if (fam === 'sail' || fam === 'race') patch.view3d = !!on;
+      KOS.Storage.saveSettings(patch);
+    } catch (e) { /* storage blocked */ }
+  };
+  // The button offer a mode asks for instead of copy-pasting the hooks (spec 3.3). Call it before KOS.Input.attach; put extraButton LAST in extraButtons.
+  const toggle = () => V.set(!V.active);
+  V.offer = function (host, activity, family) {
+    if (host && typeof host === 'object') FAMS.set(host, family);
+    return {
+      on: !!(V.available() && V.eligible(host, activity, family)),
+      extraButton: { id: 'view3d', icon: 'cube', labelKey: 'view3d.btn.aria', key: 'V' },
+      menuItem: { id: 'view3d', icon: 'cube', labelKey: 'view3d.btn.aria', show: () => V.available(), on: () => V.active, run: toggle },
+      bind(ctrl) { ctrl.on('view3d', toggle); },
+    };
+  };
 
   // ---------------------------------------------------------------- button / chip
   function syncButton() {
@@ -178,7 +226,7 @@
     const btn = doc && doc.querySelector('.kc [data-btn="view3d"]');
     if (btn) btn.style.display = on || V.available() ? '' : 'none'; // given up on or switched off mid-session: the button goes away
     const b = btn && btn.querySelector('b');
-    if (b) b.textContent = t(on ? 'view3d.btn.off' : 'view3d.btn.on'); // the button names where a tap takes you
+    if (b && doc.body) b.textContent = t(doc.body.hasAttribute('data-v3d') ? 'view3d.btn.off' : 'view3d.btn.on'); // the button names where a tap takes you (reads body[data-v3d], set while a 3D session is up, also while it is suspended)
   }
   function chip(host, on) {
     if (!on) { if (cur && cur.chip) { cur.chip.remove(); cur.chip = null; } return; }
@@ -224,13 +272,19 @@
     toast(reason === 'load' ? 'view3d.err.load' : 'view3d.err.unsupported', 'warn');
   }
 
+  // The family comes from offer() (stored against the host); the feed's own `family` is the fallback; 'sail' the last resort.
   V.attach = function (inst, host) {
-    cur = { inst, host, view: null, canvas: null, chip: null, camChip: null, token: 0, boot: false };
+    let fam = host && FAMS.get(host);
+    if (!fam) { try { const f = inst.view3dFeed && inst.view3dFeed(); fam = f && f.family; } catch (e) { /* ignore */ } }
+    cur = { inst, host, family: fam || 'sail', view: null, canvas: null, chip: null, camChip: null, token: 0, boot: false, suspended: false, live: !!(host && host.live) };
     syncButton();
-    if (V.wanted() && V.available()) { // the mode attaches only when it found itself eligible
-      // remembered choice: the 2D canvas is never drawn first. frame() claims the frame (draws nothing) until the bundle is up or has failed
-      cur.boot = true;
-      const sp = doc.getElementById('screen-play'); if (sp) sp.classList.add('v3d');
+    if (V.wanted(cur.family) && V.available()) { // the mode attaches only when it found itself eligible
+      // remembered choice: the 2D canvas is never drawn first. frame() claims the frame (draws nothing) until the bundle is up or has failed.
+      // Never in a live race (M12): there 2D keeps drawing until V.active, so a slow or failed load can not blank a race.
+      if (!cur.live) {
+        cur.boot = true;
+        const sp = doc.getElementById('screen-play'); if (sp) sp.classList.add('v3d');
+      }
       V.set(true);
     }
   };
@@ -242,7 +296,18 @@
     if (!V.available()) { toast('view3d.err.unsupported', 'warn'); return Promise.resolve(false); }
     const mine = cur, token = ++mine.token;
     chip(mine.host, true);
-    return load().then(m => {
+    // the models this run needs are loaded BEFORE create() (create is synchronous): feed.classes, else the classes of feed.boats
+    const pre = m => {
+      if (typeof m.preload !== 'function') return m;
+      let ids = [];
+      try {
+        const f = mine.inst.view3dFeed();
+        ids = f && Array.isArray(f.classes) ? f.classes : ((f && f.boats) || []).map(b => b && b.cls && b.cls.id);
+      } catch (e) { /* the generic model stands in */ }
+      ids = ids.filter((x, i) => x && ids.indexOf(x) === i);
+      return Promise.resolve(m.preload(ids)).then(() => m, () => m); // a class that will not load falls back to the generic model
+    };
+    return load().then(pre).then(m => {
       if (cur !== mine || mine.token !== token) return false; // the mode ended (or the player tapped 2D) while we loaded
       const canvas = doc.createElement('canvas');
       canvas.id = 'view3d-canvas';
@@ -284,7 +349,8 @@
     chip(mine.host, false);
     mine.boot = false; mine.probing = false;
     V.active = true;
-    doc.body.classList.add('v3d-on');
+    mine.suspended = false;
+    doc.body.setAttribute('data-v3d', 'on');
     const sp = doc.getElementById('screen-play'); if (sp) sp.classList.add('v3d');
     remember(true);
     syncButton();
@@ -328,7 +394,8 @@
     if (cur.view) { try { cur.view.destroy(); } catch (e) { /* already gone */ } cur.view = null; }
     if (cur.canvas) { cur.canvas.remove(); cur.canvas = null; }
     V.active = false; V.drawMs = 0;
-    doc.body.classList.remove('v3d-on');
+    cur.suspended = false;
+    doc.body.removeAttribute('data-v3d');
     const sp = doc.getElementById('screen-play'); if (sp) sp.classList.remove('v3d');
     if (wasActive) back2d();
     syncButton();
@@ -339,22 +406,40 @@
     const inst = cur && cur.inst;
     if (!inst || !inst.scene) return;
     try {
-      if (inst.boat && inst.scene.follow) inst.scene.follow(inst.boat);
-      if (inst.onResize) inst.onResize(); else inst.scene.resize();
+      if (inst.view3dReturn2D) inst.view3dReturn2D(); // the mode knows where its own 2D camera belongs (dock, rowschool, soslag, race watch)
+      else if (inst.boat && inst.scene.follow) inst.scene.follow(inst.boat);
+      if (inst.onResize) inst.onResize(); else inst.scene.resize(); // every path ends with a resize and one drawn frame
       inst.scene.render(0);
     } catch (e) { if (root.console) console.warn('[KOS.View3D] back to 2D', e); }
+  }
+  // feed.suspend (spec 4.4): 3D hands the frame to 2D without closing. The v3d class goes (so #game-canvas shows), body[data-v3d] says 'suspended' (css hides
+  // the WebGL canvas and every 3D overlay: ribbon, minimap, camera chip, credit), and the 2D scene gets a valid camera. Resume re-adds the class, no reload.
+  function suspend(on) {
+    if (!cur || cur.suspended === on) return;
+    cur.suspended = on;
+    const sp = doc.getElementById('screen-play');
+    if (on) {
+      if (sp) sp.classList.remove('v3d');
+      doc.body.setAttribute('data-v3d', 'suspended');
+      back2d();
+    } else {
+      if (sp) sp.classList.add('v3d');
+      doc.body.setAttribute('data-v3d', 'on');
+      try { cur.view.resize(); } catch (e) { /* next frame retries */ }
+    }
   }
 
   V.detach = function () { if (!cur) return; close(false); cur = null; };
 
   // called from the mode's render(): true when 3D drew this frame
   V.frame = function (alpha) {
-    if (cur && cur.boot && !V.active) return true; // remembered 3D is still loading: draw nothing rather than the 2D map first
+    if (cur && cur.boot && !cur.live && !V.active) return true; // remembered 3D is still loading: draw nothing rather than the 2D map first (never in a live race)
     if (!(V.active || (cur && cur.probing)) || !cur || !cur.view) return false;
+    if (V.active) { const f = feedOf(); if (f && f.suspend) { suspend(true); return false; } if (cur.suspended) suspend(false); }
     const t0 = root.performance.now();
     try { const r = cur.view.frame(alpha) !== false; V.drawMs = root.performance.now() - t0; return r; } catch (e) { fail('frame', e); return false; } // never reaches App's crash screen
   };
-  V.resize = function () { if ((V.active || (cur && cur.probing)) && cur && cur.view) { try { cur.view.resize(); } catch (e) { fail('frame', e); } } };
+  V.resize = function () { if (cur && cur.suspended) return; if ((V.active || (cur && cur.probing)) && cur && cur.view) { try { cur.view.resize(); } catch (e) { fail('frame', e); } } };
 
   // the app governor steps Perf.level: level 0 returns to 2D. Since Q1 a lower level no longer lowers the 3D preset on a desktop (3D has its own
   // quality choice and governor); a phone in Auto still follows it down (heat), and a manual or forced choice is never touched
@@ -372,7 +457,7 @@
   // C: camera, M: map (only while 3D is up); V is the mode's extra button, T the penalty turn, L the laylines
   if (doc && doc.addEventListener) {
     doc.addEventListener('keydown', ev => {
-      if (!V.active || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      if (!V.active || (cur && cur.suspended) || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
       const tg = ev.target && ev.target.tagName;
       if (tg === 'INPUT' || tg === 'TEXTAREA') return;
       if (ev.key === 'c' || ev.key === 'C') { toast('view3d.cam.' + V.nextCam(), 'info'); }
