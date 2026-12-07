@@ -1,7 +1,8 @@
 // KØS SEJL 3D - hud.js (spec 11.2): the 3D-only HUD additions, DOM and 2D canvas in the mode's layer (no three.js drawing here).
 //   createHud({ layer, tr }) -> { update(f, dt, camera), resize(), text(str, color), dispose(), debug }
 // The mode's own DOM HUD, race panel, penalty card, coach and on-screen controls are the same DOM over either canvas (spec 11.1). This adds:
-//   the compass ribbon (north up, wind marker, next-mark bearing tick, no-go wedge when the mode's assist says so),
+//   the compass ribbon (north up, wind marker, next-mark bearing tick, no-go wedge when the mode's assist says so, and the school's two guides from feed.hud.extra():
+//   a wedge for the heading sector the lesson wants (green while the boat is inside, white outside) and a gold marker where the turn arrow ends, with a chevron the way to turn),
 //   the sail trim indicator (assist easy|normal: the boom against KOS.Physics.idealBoom, the sheet against KOS.Physics.idealSheet),
 //   the off-screen next-mark arrow (screen edge, replaces the 2D drawTargetArrow), and the float texts of the mode's floatText.
 // Reads the feed only. All elements have pointer-events none, so a touch on them reaches the layer.
@@ -23,7 +24,8 @@ export function createHud({ layer, tr }) {
   layer.appendChild(root);
   const rg = ribbon.getContext('2d'), tg = trim.getContext('2d');
   let W = 0, H = 0, dpr = 1, frameN = 0, texts = 0, lastTrim = '', destroyed = false;
-  const state = { arrow: false, noGoWedge: false, trimShown: false, trimGood: null, markBearing: null };
+  const state = { arrow: false, noGoWedge: false, trimShown: false, trimGood: null, markBearing: null, sector: null, turn: null };
+  let ribbonAria = '';
 
   function resize() {
     if (destroyed) return;
@@ -55,6 +57,19 @@ export function createHud({ layer, tr }) {
       const x0 = wrapPi(wd - half - hd) * (W / SPAN) + W / 2;
       g.fillRect(Math.max(0, x0), 0, Math.max(0, Math.min(W, x0 + half * 2 * (W / SPAN)) - Math.max(0, x0)), H);
     }
+    // the mode's extra guides (school): feed.hud.extra() -> { sector: { h1, h2, inside }|null, turn: { to, dir }|null }, headings in radians
+    const ex = f.hud && f.hud.extra ? f.hud.extra() : null, sec = ex && ex.sector, tn = ex && ex.turn;
+    state.sector = null; state.turn = null;
+    if (sec) {
+      const d = wrapPi(sec.h2 - sec.h1), px = W / SPAN, cx = W / 2 + wrapPi(sec.h1 + d / 2 - hd) * px, hw = Math.abs(d) / 2 * px;
+      const x0 = Math.max(0, cx - hw), x1 = Math.min(W, cx + hw), col = sec.inside ? '62,224,143' : '255,255,255';
+      state.sector = { inside: !!sec.inside, visible: x1 > x0, x0, x1 };
+      if (x1 > x0) { g.fillStyle = 'rgba(' + col + ',' + (sec.inside ? 0.5 : 0.3) + ')'; g.fillRect(x0, 0, x1 - x0, H); g.fillStyle = 'rgba(' + col + ',0.95)'; g.fillRect(x0, H - 3, x1 - x0, 3); }
+      else { // out of view: an edge chevron towards it
+        g.fillStyle = 'rgba(' + col + ',0.9)'; const left = cx < W / 2, ex0 = left ? 3 : W - 3;
+        g.beginPath(); g.moveTo(ex0, H / 2); g.lineTo(ex0 + (left ? 8 : -8), H / 2 - 7); g.lineTo(ex0 + (left ? 8 : -8), H / 2 + 7); g.closePath(); g.fill();
+      }
+    }
     // ticks every 10 deg; N E S W and a number every 30
     g.fillStyle = '#fff'; g.strokeStyle = 'rgba(255,255,255,.8)'; g.font = '700 11px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
     const card = { 0: tr('view3d.compass.n'), 90: tr('view3d.compass.e'), 180: tr('view3d.compass.s'), 270: tr('view3d.compass.w') };
@@ -76,6 +91,17 @@ export function createHud({ layer, tr }) {
       const mx = Math.max(5, Math.min(W - 5, xOf(state.markBearing, hd)));
       g.strokeStyle = '#ffe14a'; g.lineWidth = 3; g.beginPath(); g.moveTo(mx, 2); g.lineTo(mx, H - 2); g.stroke();
     }
+    // the turn the lesson asks for: a gold marker where the turn ends, chevrons from the heading pointer towards it in the turning direction
+    if (tn) {
+      const rel = wrapPi(tn.to - hd), tx = Math.max(6, Math.min(W - 6, W / 2 + rel * (W / SPAN))), dir = tn.dir || Math.sign(rel) || 1;
+      state.turn = { to: tn.to, dir, x: tx };
+      g.fillStyle = '#ffd65e'; g.strokeStyle = '#ffd65e'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(tx, H - 1); g.lineTo(tx - 6, H - 11); g.lineTo(tx + 6, H - 11); g.closePath(); g.fill();
+      g.beginPath(); g.moveTo(tx, 2); g.lineTo(tx, H - 11); g.stroke();
+      for (let i = 1; i <= 2; i++) { const cx = W / 2 + dir * (10 + i * 9); if (cx > 6 && cx < W - 6) { g.beginPath(); g.moveTo(cx - dir * 4, H / 2 - 6); g.lineTo(cx + dir * 3, H / 2); g.lineTo(cx - dir * 4, H / 2 + 6); g.stroke(); } }
+    }
+    const aria = tr('view3d.compass.aria') + (state.sector ? ', ' + tr('view3d.compass.sector') : '') + (state.turn ? ', ' + tr('view3d.compass.turn') : '');
+    if (aria !== ribbonAria) { ribbonAria = aria; ribbon.setAttribute('aria-label', aria); }
     // the heading pointer
     g.fillStyle = '#fff'; g.beginPath(); g.moveTo(W / 2 - 5, 0); g.lineTo(W / 2 + 5, 0); g.lineTo(W / 2, 7); g.closePath(); g.fill();
   }
