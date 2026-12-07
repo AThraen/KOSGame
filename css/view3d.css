@@ -20,3 +20,13 @@ body.v3d-on #game-canvas, #screen-play.v3d ~ #game-canvas { visibility: hidden !
 @media (orientation: portrait) and (max-width: 520px) {
   body.phone-ui .kc [data-btn="view3d"] { display: none; }
 }
+
+/* look-drag (touch) must not scroll or zoom the page: the layer background is the drag surface while 3D is up */
+#screen-play.v3d #play-layer { touch-action: none; }
+
+/* the camera chip: bottom centre, tap cycles cockpit > chase > TV */
+.v3d-camchip {
+  position: absolute; z-index: 31; left: 50%; bottom: calc(var(--safe-b, 0px) + 10px); transform: translateX(-50%);
+  min-width: 78px; height: 30px; padding: 0 14px; border-radius: 15px; font: 800 .74rem/1 system-ui, sans-serif; letter-spacing: .03em; color: #fff;
+  background: rgba(13, 19, 33, .66); border: 1px solid rgba(255, 255, 255, .24); cursor: pointer; touch-action: manipulation;
+}

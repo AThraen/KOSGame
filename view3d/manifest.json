@@ -1,15 +1,17 @@
 {
- "v3": "1445f16e6097",
+ "v3": "eb9ec8883ac1",
  "files": [
   "CREDITS.md",
   "boats/generic.js",
   "boats/opti.js",
   "boats/registry.js",
+  "cameras.js",
   "data/roles.json",
   "data/scenery-true.json",
   "effects.js",
   "index.js",
   "marks3d.js",
+  "minimap.js",
   "ocean.js",
   "quality.js",
   "rig.js",

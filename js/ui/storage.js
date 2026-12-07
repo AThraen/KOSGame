@@ -27,7 +27,7 @@
   }
 
   const DEFAULT_SETTINGS = {
-    lang: 'da', sound: true, music: false, volume: 0.8, assist: 'easy', controls: 'auto', unlockAll: false, reducedMotion: false, lowFx: null, windUnit: 'ms', tilt: 'auto', view3d: false, view3dCam: 'chase', view3dOn: true,
+    lang: 'da', sound: true, music: false, volume: 0.8, assist: 'easy', controls: 'auto', unlockAll: false, reducedMotion: false, lowFx: null, windUnit: 'ms', tilt: 'auto', view3d: false, view3dCam: 'cockpit', view3dOn: true,
   };
 
   function emit(name, payload) { if (KOS.Events && KOS.Events.emit) KOS.Events.emit(name, payload); }
@@ -67,7 +67,7 @@
       if (['off', 'on', 'auto'].indexOf(s.tilt) < 0) s.tilt = 'auto';
       s.view3dOn = s.view3dOn !== false; // Settings: '3D view available' (default on), a parent can hide the 3D button entirely
       s.view3d = s.view3d === true; // 3D view: the remembered choice (the per-device quality 'view3dQ' is deliberately NOT here, it is not synced)
-      if (['cockpit', 'chase', 'tv'].indexOf(s.view3dCam) < 0) s.view3dCam = 'chase';
+      if (['cockpit', 'chase', 'tv'].indexOf(s.view3dCam) < 0) s.view3dCam = 'cockpit';
       s.volume = Math.max(0, Math.min(1, +s.volume || 0));
       return s;
     },

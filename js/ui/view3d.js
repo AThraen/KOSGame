@@ -29,7 +29,8 @@
       credit: { osm: '© OpenStreetMap-bidragydere' },
       settings: { label: '3D-visning tilgængelig', sub: 'Slå fra for at skjule 3D-knappen helt. Slå til igen, hvis 3D blev slået fra, fordi det var for tungt.' },
       credits: { title: '3D-visning', body: 'Tegnet med three.js (MIT). Kort og bygninger: © OpenStreetMap-bidragydere (ODbL).' },
-      compass: { n: 'N' },
+      compass: { n: 'N', e: 'Ø', s: 'S', w: 'V', aria: 'Kompas' },
+      trim: { aria: 'Skødetrim' },
     },
   });
   KOS.I18n.add('en', {
@@ -44,7 +45,8 @@
       credit: { osm: '© OpenStreetMap contributors' },
       settings: { label: '3D view available', sub: 'Turn off to hide the 3D button completely. Turn on again if 3D was switched off because it was too heavy.' },
       credits: { title: '3D view', body: 'Drawn with three.js (MIT). Map and buildings: © OpenStreetMap contributors (ODbL).' },
-      compass: { n: 'N' },
+      compass: { n: 'N', e: 'E', s: 'S', w: 'W', aria: 'Compass' },
+      trim: { aria: 'Sail trim' },
     },
   });
 
@@ -111,12 +113,15 @@
   };
   const settings = () => { try { return KOS.Storage.settings(); } catch (e) { return {}; } };
   V.wanted = function () { return settings().view3d === true; };
-  V.cam = function () { return settings().view3dCam || 'chase'; };
+  const CAMS = ['cockpit', 'chase', 'tv'];
+  V.cam = function () { const c = settings().view3dCam; return CAMS.indexOf(c) >= 0 ? c : 'cockpit'; };
   V.setCam = function (id) {
-    if (id !== 'cockpit' && id !== 'chase') return;
+    if (CAMS.indexOf(id) < 0) return;
     try { KOS.Storage.saveSettings({ view3dCam: id }); } catch (e) { /* storage blocked */ }
     if (cur && cur.view) { try { cur.view.setCamera(id); } catch (e) { /* ignore */ } }
+    camChip();
   };
+  V.nextCam = function () { const next = CAMS[(CAMS.indexOf(V.cam()) + 1) % CAMS.length]; V.setCam(next); return next; };
   V.quality = function () { return cur && cur.view && cur.view.preset || startPreset(perfLevel()); };
 
   const toast = (key, kind) => { try { KOS.UI.toast(t(key), { kind: kind || 'info', icon: 'cube', ms: 4200 }); } catch (e) { /* optional */ } };
@@ -139,6 +144,25 @@
     if (cur) cur.chip = el;
   }
 
+  // the camera chip (spec 10): a small pill at the bottom centre while 3D is up; a tap cycles cockpit > chase > TV
+  function camChip() {
+    if (!cur) return;
+    if (!V.active) { if (cur.camChip) { cur.camChip.remove(); cur.camChip = null; } return; }
+    if (!cur.camChip) {
+      const b = doc.createElement('button');
+      b.type = 'button'; b.className = 'v3d-camchip';
+      b.setAttribute('aria-label', t('view3d.cam.aria'));
+      b.addEventListener('pointerdown', e => e.stopPropagation());
+      b.addEventListener('click', () => { const n = V.nextCam(); toast('view3d.cam.' + n, 'info'); });
+      cur.host.layer.appendChild(b);
+      cur.camChip = b;
+    }
+    cur.camChip.textContent = t('view3d.cam.' + V.cam());
+  }
+  // text for the player's float texts ("Mark 1 - 2nd", "Plane!") that the mode's floatText hands over while 3D is up (spec 11.2)
+  V.text = function (str, color, x, y) { if (V.active && cur && cur.view && cur.view.text) { try { cur.view.text(str, color, x, y); } catch (e) { /* cosmetic */ } } };
+  V.toggleMap = function () { if (V.active && cur && cur.view && cur.view.toggleMap) { try { return cur.view.toggleMap(); } catch (e) { /* cosmetic */ } } return null; };
+
   // ---------------------------------------------------------------- loading
   function load() {
     if (mod) return Promise.resolve(mod);
@@ -156,7 +180,7 @@
   }
 
   V.attach = function (inst, host) {
-    cur = { inst, host, view: null, canvas: null, chip: null, token: 0 };
+    cur = { inst, host, view: null, canvas: null, chip: null, camChip: null, token: 0 };
     syncButton();
     if (V.wanted() && V.available()) V.set(true); // the mode attaches only when it found itself eligible
   };
@@ -193,6 +217,7 @@
       const sp = doc.getElementById('screen-play'); if (sp) sp.classList.add('v3d');
       remember(true);
       syncButton();
+      camChip();
       if (lvl === 1 && !V.slowHinted) { V.slowHinted = true; toast('view3d.hint.slow', 'info'); }
       warm();
       return true;
@@ -225,6 +250,7 @@
     if (!cur) return;
     cur.token++; // cancels a load in flight
     chip(cur.host, false);
+    if (cur.camChip) { cur.camChip.remove(); cur.camChip = null; }
     const wasActive = V.active;
     if (cur.view) { try { cur.view.destroy(); } catch (e) { /* already gone */ } cur.view = null; }
     if (cur.canvas) { cur.canvas.remove(); cur.canvas = null; }
@@ -266,13 +292,14 @@
     });
   }
 
-  // C: camera (only while 3D is up); V is the mode's extra button
+  // C: camera, M: map (only while 3D is up); V is the mode's extra button, T the penalty turn, L the laylines
   if (doc && doc.addEventListener) {
     doc.addEventListener('keydown', ev => {
       if (!V.active || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
       const tg = ev.target && ev.target.tagName;
       if (tg === 'INPUT' || tg === 'TEXTAREA') return;
-      if (ev.key === 'c' || ev.key === 'C') { const next = V.cam() === 'chase' ? 'cockpit' : 'chase'; V.setCam(next); toast('view3d.cam.' + next, 'info'); }
+      if (ev.key === 'c' || ev.key === 'C') { toast('view3d.cam.' + V.nextCam(), 'info'); }
+      else if (ev.key === 'm' || ev.key === 'M') V.toggleMap();
     });
   }
 

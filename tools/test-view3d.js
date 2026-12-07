@@ -22,6 +22,7 @@ const walk = (rel, out = []) => {
 async function partA() {
   console.log('-- part A (node)');
   await sceneryDataTests();
+  await cameraNodeTests();
   const sw = read('sw.js');
   const pre = [...sw.match(/const PRECACHE = \[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
   ok(!pre.some(f => f.startsWith('view3d/')), 'no view3d/ file is in PRECACHE (lazy by construction)');
@@ -126,7 +127,83 @@ async function partA() {
 
   const yml = read('.github/workflows/pages.yml');
   ok(/cp -r [^\n]*\bview3d\b[^\n]*_site\//.test(yml) && /^# .*view3d/m.test(yml), 'pages.yml copies view3d to _site and says so in the header');
-  ok(/'view3d'/.test(read('js/ui/storage.js')) === false && /view3d: false, view3dCam: 'chase'/.test(read('js/ui/storage.js')) && !/view3dQ\s*:/.test(read('js/ui/storage.js')), 'settings defaults view3d + view3dCam, no view3dQ');
+  ok(/'view3d'/.test(read('js/ui/storage.js')) === false && /view3d: false, view3dCam: 'cockpit'/.test(read('js/ui/storage.js')) && !/view3dQ\s*:/.test(read('js/ui/storage.js')), 'settings defaults view3d + view3dCam, no view3dQ');
+}
+
+
+// S9 part A: the camera module in node (pure maths against the real three.js, no GL)
+async function cameraNodeTests() {
+  console.log('-- part A, cameras (S9)');
+  const THREE = await loadEsm('view3d/vendor/three.module.min.js');
+  const C = await loadEsm('view3d/cameras.js');
+  ok(C.fovFor(0.5) === 88 && C.fovFor(1.6) === 76 && C.fovFor(2.4) === 66 && C.fovFor(1) === 76 && C.fovFor(1.9) === 76, 'FOV by aspect: portrait 88, wide 76, ultrawide 66');
+  ok(C.nextId('cockpit') === 'chase' && C.nextId('chase') === 'tv' && C.nextId('tv') === 'cockpit', 'the C key cycles cockpit > chase > TV');
+  const mk = (opts = {}) => {
+    const camera = new THREE.PerspectiveCamera(76, 1.6, 0.05, 1000);
+    const root = new THREE.Object3D(); root.rotation.set(0.1, 0, -0.5, 'YXZ'); root.position.set(10, 0.3, 20); root.updateMatrixWorld(true);
+    const model = { root, head: new THREE.Vector3(0, 0.95, 0.42), pose: { heave: 0.3 } };
+    const waves = { height: opts.height || (() => 0) };
+    const cams = C.createCameras({ camera, waves, isLand: opts.isLand || (() => false), reduced: () => !!opts.reduced });
+    const me = { x: 10, y: 20, heading: 0.7 };
+    return { camera, model, cams, me, ctx: { me, model, t: 1, windDir: 0.3, course: null, phase: 'race' } };
+  };
+  { // look-drag: limits and snap back after 3 s
+    const k = mk(); k.cams.update(0.016, k.ctx);
+    k.cams.beginLook(); k.cams.lookBy(1e5, -1e5);
+    ok(Math.abs(k.cams.state.lookYaw - C.LOOK_YAW) < 1e-9 && Math.abs(k.cams.state.lookPitch - C.LOOK_PITCH) < 1e-9, 'look-drag clamps to +-110 deg yaw and +-35 deg pitch');
+    k.cams.lookBy(-1e6, 1e6); ok(k.cams.state.lookYaw === -C.LOOK_YAW && k.cams.state.lookPitch === -C.LOOK_PITCH, 'look-drag clamps the other way too');
+    k.cams.lookBy(2e5, 0); for (let i = 0; i < 100; i++) k.cams.update(0.03, k.ctx); // 3 s while the finger is still down
+    ok(k.cams.state.lookYaw > 1.9, 'the look holds while the finger is down');
+    k.cams.endLook(); for (let i = 0; i < 90; i++) k.cams.update(0.03, k.ctx); // 2.7 s
+    ok(k.cams.state.lookYaw > 1.9, 'the look has not started to snap back before 3 s');
+    for (let i = 0; i < 200; i++) k.cams.update(0.03, k.ctx);
+    ok(k.cams.state.lookYaw === 0 && k.cams.state.lookPitch === 0, 'the look snaps back to centre after 3 s without a drag');
+  }
+  { // roll gain 0.6, 0.25 with reduced motion
+    const roll = o => { const k = mk(o); k.cams.update(0.016, k.ctx); const e = new THREE.Euler().setFromQuaternion(k.camera.quaternion, 'YXZ'); return e.z; };
+    const full = roll({}), red = roll({ reduced: true });
+    ok(Math.abs(full - -0.5 * 0.6) < 1e-6 && Math.abs(red - -0.5 * 0.25) < 1e-6, 'cockpit roll gain is 0.6 (0.25 with reduce-motion): ' + full.toFixed(3) + ' / ' + red.toFixed(3));
+  }
+  { // cockpit eye = BoatView.head in world space
+    const k = mk(); k.cams.update(0.016, k.ctx);
+    const want = k.model.head.clone(); k.model.root.localToWorld(want);
+    ok(Math.abs(k.camera.position.x - want.x) < 1e-9 && Math.abs(k.camera.position.z - want.z) < 1e-9, 'the cockpit camera sits at the BoatView head');
+    ok(Math.abs(k.camera.near - 0.08) < 1e-9, 'cockpit near plane 0.08');
+  }
+  { // chase: 6 m behind, 2.2 m up (heave 0.3 + 2.2 = 2.5 here); TV near 1.2
+    const k = mk(); k.cams.setMode('chase'); for (let i = 0; i < 5; i++) k.cams.update(0.016, k.ctx);
+    const d = Math.hypot(k.camera.position.x - k.me.x, k.camera.position.z - k.me.y);
+    ok(Math.abs(d - 6) < 1e-6 && Math.abs(k.camera.position.y - 2.2 - 0.3) < 1e-6 && Math.abs(k.camera.near - 0.35) < 1e-9, 'chase: 6 m behind and 2.2 m above the hull (d=' + d.toFixed(2) + ')');
+    const behind = (k.camera.position.x - k.me.x) * Math.sin(k.me.heading) + (k.camera.position.z - k.me.y) * -Math.cos(k.me.heading);
+    ok(behind < -5.9, 'chase is behind the boat, not in front');
+  }
+  { // never below waves.height + 0.9, in every camera
+    for (const id of ['cockpit', 'chase', 'tv']) {
+      const k = mk({ height: () => 3 }); k.cams.setMode(id); for (let i = 0; i < 30; i++) k.cams.update(0.016, k.ctx);
+      ok(k.camera.position.y >= 3.9 - 1e-9, id + ': the camera is at least 0.9 m above a 3 m wave (y=' + k.camera.position.y.toFixed(2) + ')');
+    }
+  }
+  { // TV: 25 m to windward, avoids land, re-chosen every 20 s
+    const k = mk(); k.cams.setMode('tv'); for (let i = 0; i < 400; i++) k.cams.update(0.05, k.ctx);
+    const d = Math.hypot(k.camera.position.x - k.me.x, k.camera.position.z - k.me.y);
+    const toWind = (k.camera.position.x - k.me.x) * Math.sin(0.3) + (k.camera.position.z - k.me.y) * -Math.cos(0.3);
+    ok(Math.abs(d - 25) < 0.5 && toWind > 24, 'TV: 25 m to windward of the player (d=' + d.toFixed(1) + ')');
+    const k2 = mk({ isLand: (x, y) => (x - 10) * Math.sin(0.3) + (y - 20) * -Math.cos(0.3) > 5 }); // land to windward
+    k2.cams.setMode('tv'); for (let i = 0; i < 20; i++) k2.cams.update(0.05, k2.ctx);
+    ok(k2.cams.state.tvAng !== 0 && k2.cams.state.tvAng != null, 'TV: land to windward moves the vantage to the side (angle ' + k2.cams.state.tvAng + ')');
+    let land = false; const k3 = mk({ isLand: () => land }); k3.cams.setMode('tv'); k3.cams.update(0.05, k3.ctx);
+    ok(k3.cams.state.tvAng === 0, 'TV starts windward on open water'); land = true; k3.cams.update(0.05, k3.ctx);
+    ok(k3.cams.state.tvAng === null, 'TV falls back to the chase position when boxed in by land');
+    land = false; for (let i = 0; i < 110; i++) k3.cams.update(0.2, k3.ctx); // 22 s
+    ok(k3.cams.state.tvAng === 0 && k3.cams.state.tvT < 20, 'TV is re-chosen every 20 s');
+  }
+  { // the minimap pure helpers
+    const M = await loadEsm('view3d/minimap.js');
+    const w = M.courseWindow({ marks: [{ x: 0, y: 0 }, { x: 100, y: -300 }], pin: { x: -20, y: 40 }, com: { x: 20, y: 40 } }, { x: 0, y: 30 });
+    ok(w.cx === 40 && w.half === 170 + 20 && w.cy === -130, 'minimap window: course box + 20 m, square (' + JSON.stringify(w) + ')');
+    const e = M.laylineEnds({ x: 0, y: 0 }, 0, 0.8);
+    ok(e.length === 2 && e[0].y > 0 && e[1].y > 0 && e[0].x * e[1].x < 0, 'laylines: two lines opening downwind of the mark');
+  }
 }
 
 // S6 data layer: roles, world box, baked layer, scenery geometry built in node (no browser): see sceneryDataTests()
@@ -295,7 +372,7 @@ async function loadEsm(rel) {
     fs.mkdirSync(path.join(esmDir, 'vendor'));
     fs.writeFileSync(path.join(esmDir, 'package.json'), '{"type":"module"}');
     for (const f of ['three.module.min.js', 'three.core.min.js']) fs.copyFileSync(path.join(ROOT, 'view3d/vendor', f), path.join(esmDir, 'vendor', f));
-    for (const f of ['scenery.js', 'skyline.js', 'rig.js', 'marks3d.js', 'effects.js']) fs.copyFileSync(path.join(ROOT, 'view3d', f), path.join(esmDir, f));
+    for (const f of ['scenery.js', 'skyline.js', 'rig.js', 'marks3d.js', 'effects.js', 'cameras.js', 'minimap.js']) fs.copyFileSync(path.join(ROOT, 'view3d', f), path.join(esmDir, f));
     fs.mkdirSync(path.join(esmDir, 'boats'));
     for (const f of fs.readdirSync(path.join(ROOT, 'view3d/boats'))) fs.copyFileSync(path.join(ROOT, 'view3d/boats', f), path.join(esmDir, 'boats', f));
   }
@@ -632,6 +709,150 @@ async function partB() {
       await ctx.close();
     }
 
+    // ---- 5. cameras and input (S9)
+    {
+      const errs = [], reqs = [];
+      const ctx = await browser.newContext(Object.assign({}, DESK));
+      await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const page = await openPage(ctx, BASE + '#perf=3', errs, reqs);
+      await sail(page);
+      await tap(page); await waitActive(page, true);
+      ok(await page.evaluate(() => KOS.View3D.cam() === 'cockpit' && __v3dView.debug.cam.mode === 'cockpit'), 'cameras: the default camera is the cockpit');
+      // three cameras: non-blank, pairwise distinct frames, never below the water
+      const sig = async id => page.evaluate(async id => {
+        KOS.View3D.setCam(id);
+        for (let i = 0; i < 6; i++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(0.5); }
+        const v = __v3dView, d = v.debug, c = document.getElementById('view3d-canvas');
+        const pr = document.createElement('canvas'); pr.width = 32; pr.height = 20; const x = pr.getContext('2d', { willReadFrequently: true });
+        x.drawImage(c, 0, 0, 32, 20); const px = x.getImageData(0, 0, 32, 20).data, lum = [];
+        let s = 0, s2 = 0;
+        for (let p = 0; p < px.length; p += 4) { const l = px[p] * 0.3 + px[p + 1] * 0.59 + px[p + 2] * 0.11; lum.push(l); s += l; s2 += l * l; }
+        const n = lum.length, f = KOS.App.run.inst.view3dFeed(), cam = d.camera;
+        return { id, lum, mean: s / n, variance: s2 / n - (s / n) * (s / n), near: cam.near, y: cam.position.y, floor: d.waves.height(cam.position.x, cam.position.z, f.t) + 0.9, mode: d.cam.mode, bx: cam.position.x - f.me.x, bz: cam.position.z - f.me.y };
+      }, id);
+      const S = {};
+      for (const id of ['cockpit', 'chase', 'tv']) S[id] = await sig(id);
+      for (const id of Object.keys(S)) ok(S[id].mode === id && S[id].variance > 4 && S[id].mean > 8, 'camera ' + id + ': a non-blank frame (variance ' + S[id].variance.toFixed(0) + ')');
+      const diff = (a, b) => a.lum.reduce((q, v, i) => q + Math.abs(v - b.lum[i]), 0) / a.lum.length;
+      ok(diff(S.cockpit, S.chase) > 3 && diff(S.chase, S.tv) > 3 && diff(S.cockpit, S.tv) > 3, 'the three cameras give distinct frames (' + diff(S.cockpit, S.chase).toFixed(1) + ' / ' + diff(S.chase, S.tv).toFixed(1) + ' / ' + diff(S.cockpit, S.tv).toFixed(1) + ')');
+      ok(Object.values(S).every(v => v.y >= v.floor - 1e-6), 'the camera is never below waves.height + 0.9 in any camera');
+      ok(S.cockpit.near === 0.08 && S.chase.near === 0.35 && S.tv.near === 1.2, 'near planes 0.08 / 0.35 / 1.2');
+      ok(Math.hypot(S.chase.bx, S.chase.bz) > 5.5 && Math.hypot(S.tv.bx, S.tv.bz) > 15, 'chase is about 6 m and TV well away from the boat (' + Math.hypot(S.chase.bx, S.chase.bz).toFixed(1) + ', ' + Math.hypot(S.tv.bx, S.tv.bz).toFixed(1) + ' m)');
+      // the C key cycles and is remembered; typing in an input never changes the camera; M toggles the map
+      await page.evaluate(() => KOS.View3D.setCam('cockpit'));
+      await page.keyboard.press('c');
+      ok(await page.evaluate(() => KOS.Storage.settings().view3dCam === 'chase' && __v3dView.debug.cam.mode === 'chase'), 'key C: cockpit -> chase, remembered in settings.view3dCam');
+      await page.keyboard.press('c');
+      ok(await page.evaluate(() => KOS.Storage.settings().view3dCam === 'tv' && __v3dView.debug.cam.mode === 'tv'), 'key C: chase -> TV');
+      await page.keyboard.press('c');
+      ok(await page.evaluate(() => __v3dView.debug.cam.mode === 'cockpit'), 'key C: TV -> cockpit');
+      ok(await page.evaluate(() => { const i = document.createElement('input'); document.body.appendChild(i); i.focus(); i.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true })); i.remove(); return __v3dView.debug.cam.mode === 'cockpit'; }), 'key C typed in an INPUT does not change the camera');
+      ok(await page.evaluate(() => { const b = document.querySelector('.v3d-camchip'); if (!b) return false; b.click(); const m = __v3dView.debug.cam.mode; b.click(); b.click(); return m === 'chase' && __v3dView.debug.cam.mode === 'cockpit'; }), 'the camera chip cycles the camera (3 taps = full circle)');
+      // look-drag with the mouse: starts on the layer background, never on a control
+      const bb = await page.evaluate(() => { const r = document.querySelector('.kc-steer-l').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+      await page.mouse.move(bb.x, bb.y); await page.mouse.down(); await page.mouse.move(bb.x + 120, bb.y - 40, { steps: 6 }); await page.mouse.up();
+      ok(await page.evaluate(() => __v3dView.debug.cam.state.lookYaw === 0 && !__v3dView.debug.cam.state.dragging), 'mouse drag that starts on a .kc control does not move the camera');
+      await page.mouse.move(640, 330); await page.mouse.down(); await page.mouse.move(540, 360, { steps: 8 });
+      const ly = await page.evaluate(() => ({ y: __v3dView.debug.cam.state.lookYaw, p: __v3dView.debug.cam.state.lookPitch, d: __v3dView.debug.cam.state.dragging, steer: KOS.App.run.inst.ctrl.state.steer }));
+      await page.mouse.up();
+      ok(ly.d && ly.y < -0.3 && ly.p < 0 && ly.steer === 0, 'mouse drag on the background looks around (yaw ' + ly.y.toFixed(2) + ', pitch ' + ly.p.toFixed(2) + ') and steers nothing');
+      await page.waitForTimeout(4600);
+      ok(await page.evaluate(() => Math.abs(__v3dView.debug.cam.state.lookYaw) < 0.02), 'the look snaps back after about 3 s');
+      // 3D teardown removes the chip and the listeners; the 2D tilt/V toggles still work (S4 tests); the layer is clean
+      await page.keyboard.press('v'); await waitActive(page, false, 5000);
+      ok(await page.evaluate(() => !document.querySelector('.v3d-camchip')), 'leaving 3D removes the camera chip');
+      ok(errs.filter(e => /pageerror|console\.error/.test(e)).length === 0, 'cameras: no page errors (' + errs.join(' | ') + ')');
+      await ctx.close();
+    }
+
+    // ---- 6. controls identical in 2D and 3D (keyboard and touch tiller); touch look-drag never steers
+    {
+      const errs = [], reqs = [];
+      // scripted keyboard input: hold a key, step the sim by hand, release; the controls.rudder trace is the observable
+      const dctx = await browser.newContext(Object.assign({}, DESK));
+      await dctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const dp = await openPage(dctx, BASE + '#perf=3', errs, reqs);
+      const keyTrace = async on3d => {
+        await dp.evaluate(() => { KOS.Storage.saveSettings({ view3d: false }); KOS.App.play('sail.free.opti', { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro(); });
+        await dp.waitForTimeout(400);
+        if (on3d) { await dp.evaluate(() => KOS.View3D.set(true)); await waitActive(dp, true); } else ok(await dp.evaluate(() => !KOS.View3D.active), 'trace run is in 2D');
+        await dp.evaluate(() => { const i = KOS.App.run.inst, u = i.update; i.update = function (d) { return window.__manual ? u.call(this, d) : undefined; }; }); // the real loop's updates become no-ops: only the hand-stepped sim moves the rudder
+        const run = async n => dp.evaluate(n => { const i = KOS.App.run.inst, out = []; window.__manual = true; for (let k = 0; k < n; k++) { i.update(KOS.DT); out.push(i.controls.rudder); } window.__manual = false; return out; }, n);
+        const out = [];
+        await dp.keyboard.down('ArrowLeft'); await dp.waitForFunction(() => KOS.App.run.inst.ctrl.state.steer === -1);
+        out.push(...await run(80));
+        await dp.keyboard.up('ArrowLeft'); await dp.waitForFunction(() => KOS.App.run.inst.ctrl.state.steer === 0);
+        out.push(...await run(60));
+        await dp.keyboard.down('d'); await dp.waitForFunction(() => KOS.App.run.inst.ctrl.state.steer === 1);
+        out.push(...await run(80));
+        await dp.keyboard.up('d'); await dp.waitForFunction(() => KOS.App.run.inst.ctrl.state.steer === 0);
+        out.push(...await run(40));
+        return out;
+      };
+      const k2 = await keyTrace(false), k3 = await keyTrace(true);
+      ok(k2.length === 260 && Math.min(...k2) < -0.3 && Math.max(...k2) > 0.3, 'keyboard trace is a real steering trace (min ' + Math.min(...k2).toFixed(2) + ', max ' + Math.max(...k2).toFixed(2) + ')');
+      const kd = k2.reduce((m, v, i) => Math.max(m, Math.abs(v - k3[i])), 0), ki = k2.findIndex((v, i) => Math.abs(v - k3[i]) > 1e-9);
+      ok(kd < 1e-9, 'keyboard steering gives the same controls.rudder trace in 2D and 3D (' + k2.length + ' samples, max diff ' + kd + ' at ' + ki + ': ' + k2[ki] + ' vs ' + k3[ki] + ')');
+      await dctx.close();
+
+      // the touch tiller (phone): same, and a look-drag from the background never moves the rudder
+      const pctx = await browser.newContext(Object.assign({}, PHONE));
+      await pctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const pp = await openPage(pctx, BASE + '#perf=3', errs, reqs);
+      const cdp = await pctx.newCDPSession(pp);
+      const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] });
+      const tillerTrace = async on3d => {
+        await pp.evaluate(() => { KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, view3d: false }); KOS.App.play('sail.free.opti', { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro(); });
+        await pp.waitForTimeout(500);
+        if (on3d) { await pp.evaluate(() => KOS.View3D.set(true)); await waitActive(pp, true); } else ok(await pp.evaluate(() => !KOS.View3D.active), 'phone trace run is in 2D');
+        await pp.evaluate(() => { const i = KOS.App.run.inst, u = i.update; i.update = function (d) { return window.__manual ? u.call(this, d) : undefined; }; });
+        const r = await pp.evaluate(() => { const e = document.querySelector('.kc-tiller'); const b = e && e.getBoundingClientRect(); return b ? { x: b.x + b.width / 2, y: b.y + b.height / 2 } : null; });
+        ok(!!r, 'the touch tiller exists on the phone layout');
+        const run = n => pp.evaluate(n => { const i = KOS.App.run.inst, out = []; window.__manual = true; for (let k = 0; k < n; k++) { i.update(KOS.DT); out.push(i.controls.rudder); } window.__manual = false; return out; }, n);
+        const out = [];
+        await touch('touchStart', r.x, r.y); await touch('touchMove', r.x - 40, r.y); await touch('touchMove', r.x - 50, r.y);
+        await pp.waitForFunction(() => KOS.App.run.inst.ctrl.state.steer < -0.3);
+        const held = await pp.evaluate(() => KOS.App.run.inst.ctrl.state.steer);
+        out.push(...await run(80));
+        await touch('touchEnd');
+        await pp.waitForFunction(() => KOS.App.run.inst.ctrl.state.steer === 0);
+        out.push(...await run(60));
+        return { out, held };
+      };
+      const t2 = await tillerTrace(false), t3 = await tillerTrace(true);
+      ok(Math.min(...t2.out) < -0.3 && Math.abs(t2.held - t3.held) < 1e-9, 'tiller trace is a real steering trace (min ' + Math.min(...t2.out).toFixed(2) + ')');
+      const td = t2.out.reduce((m, v, i) => Math.max(m, Math.abs(v - t3.out[i])), 0), ti = t2.out.findIndex((v, i) => Math.abs(v - t3.out[i]) > 1e-9);
+      ok(td < 1e-9, 'the touch tiller gives the same controls.rudder trace in 2D and 3D (' + t2.out.length + ' samples, max diff ' + td + ' at ' + ti + ': ' + t2.out[ti] + ' vs ' + t3.out[ti] + ')');
+      // look-drag with a finger: from the background it looks around and steers nothing; from the tiller it steers and does not look
+      await pp.waitForTimeout(5200);
+      const bg = await pp.evaluate(() => {
+        const L = document.getElementById('play-layer'), w = L.clientWidth, h = L.clientHeight;
+        for (const [fx, fy] of [[0.5, 0.45], [0.5, 0.35], [0.45, 0.55], [0.55, 0.3]]) { const x = w * fx, y = h * fy; if (document.elementFromPoint(x, y) === L) return { x, y }; }
+        return null;
+      });
+      ok(!!bg, 'a layer-background point exists on the phone (' + JSON.stringify(bg) + ')');
+      await touch('touchStart', bg.x + 60, bg.y); await touch('touchMove', bg.x + 20, bg.y); await touch('touchMove', bg.x - 40, bg.y + 10);
+      await pp.waitForFunction(() => __v3dView.debug.cam.state.lookYaw < -0.4, null, { timeout: 5000 }).catch(() => {});
+      const lk = await pp.evaluate(() => { const c = __v3dView.debug.cam.state; return { y: c.lookYaw, d: c.dragging, steer: KOS.App.run.inst.ctrl.state.steer, rud: KOS.App.run.inst.controls.rudder }; });
+      await touch('touchEnd');
+      ok(lk.d && lk.y < -0.3 && lk.steer === 0 && lk.rud === 0, 'touch look-drag on the background looks around (yaw ' + lk.y.toFixed(2) + ') and does not move the rudder');
+      await pp.waitForTimeout(5200);
+      const tr = await pp.evaluate(() => { const e = document.querySelector('.kc-tiller'); const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
+      await touch('touchStart', tr.x, tr.y); await touch('touchMove', tr.x + 50, tr.y); await touch('touchMove', tr.x + 70, tr.y);
+      await pp.waitForFunction(() => KOS.App.run.inst.ctrl.state.steer > 0.3);
+      const dt = await pp.evaluate(() => { const c = __v3dView.debug.cam.state; return { y: c.lookYaw, d: c.dragging, steer: KOS.App.run.inst.ctrl.state.steer }; });
+      await touch('touchEnd');
+      ok(dt.y === 0 && !dt.d && dt.steer > 0.3, 'a touch that starts on the tiller steers and does not move the camera (steer ' + dt.steer.toFixed(2) + ')');
+      // a drag that starts on the sheet field does not look either
+      const sh = await pp.evaluate(() => { const e = document.querySelector('.kc-sheet .kc-track'); const b = e.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
+      await touch('touchStart', sh.x, sh.y); await touch('touchMove', sh.x - 60, sh.y + 20);
+      const sd = await pp.evaluate(() => __v3dView.debug.cam.state.lookYaw === 0 && !__v3dView.debug.cam.state.dragging);
+      await touch('touchEnd');
+      ok(sd, 'a touch that starts on the sheet field does not move the camera');
+      ok(errs.filter(e => /pageerror|console\.error/.test(e)).length === 0, 'controls: no page errors (' + errs.join(' | ') + ')');
+      await pctx.close();
+    }
+
     // ---- 4. offline after the first open (service worker + warm-up manifest)
     {
       const errs = [], reqs = [];
@@ -670,7 +891,7 @@ async function partB() {
 (async () => {
   await partA();
   if (esmDir) fs.rmSync(esmDir, { recursive: true, force: true });
-  await partB();
+  if (!process.env.V3D_ONLY_A) await partB();
   if (fails) { console.error(fails + ' check(s) failed'); process.exit(1); }
   console.log('view3d test passed');
 })().catch(e => { console.error(e); process.exit(1); });

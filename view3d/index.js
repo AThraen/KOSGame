@@ -15,6 +15,7 @@ import { createScenery } from './scenery.js';
 import { make as makeBoat } from './boats/registry.js';
 import { createMarks3d } from './marks3d.js';
 import { createWake, createSpray } from './effects.js';
+import { createCameras, fovFor, IDS } from './cameras.js';
 
 // the data the scenery needs, fetched once per page (same-origin; the service worker's view3d cache serves it offline)
 let dataPromise = null;
@@ -35,7 +36,7 @@ export function create(host, feed, opts) {
   let preset = setPreset(opts.preset || 'med');
   let renderer = null, scene = null, camera = null, ocean = null, sky = null, sun = null, hemi = null, waves = null;
   let views = new Map(), marks = null;
-  let camId = opts.camera || 'chase';
+  let camId = IDS.includes(opts.camera) ? opts.camera : 'cockpit', cams = null, lookPtr = null;
   let lost = false, lostCount = 0, destroyed = false;
   let feedMe = null, lastT = 0, windKey = '', lastWall = 0, pending = null;
   let scenery = null, sceneryGen = 0, credit = null, poseOverride = null, sceneryReady = Promise.resolve(false);
@@ -72,6 +73,8 @@ export function create(host, feed, opts) {
     windKey = f.wind.base.dir + ':' + f.wind.base.speed;
     ocean = createOcean({ waves, sunDir, preset, fog: scene.fog });
     scene.add(ocean);
+    cams = createCameras({ camera, waves, isLand: (x, y) => { const W = globalThis.KOS && globalThis.KOS.World, v = feed().venue; return !!(W && W.isLand && v && W.isLand(v, x, y)); }, reduced: () => { try { return !!globalThis.KOS.Storage.settings().reducedMotion; } catch (e) { return false; } } });
+    cams.setMode(camId);
     views = new Map();
     if (f.course) marks = createMarks3d(scene, f); // a race: marks, lines and committee boats straight from the course
     addScenery();
@@ -188,13 +191,8 @@ export function create(host, feed, opts) {
       const p = poseOverride;
       camera.position.set(p.x, p.eye, p.y); camera.lookAt(p.tx, p.th, p.ty);
       if (p.fov && camera.fov !== p.fov) { camera.fov = p.fov; camera.updateProjectionMatrix(); }
-    } else if (camId === 'cockpit') {
-      tmp.set(0, 0.9, 0.2); mv.model.root.localToWorld(tmp); camera.position.copy(tmp);
-      look.set(0, 0.8, -6); mv.model.root.localToWorld(look); camera.lookAt(look);
     } else {
-      const sn = Math.sin(me.heading), cs = -Math.cos(me.heading);
-      camera.position.set(me.x - sn * 6, mv.model.pose.heave + 2.1, me.y - cs * 6);
-      camera.lookAt(me.x + sn * 2, mv.model.pose.heave + 0.6, me.y + cs * 2);
+      cams.update(dt, { me, model: mv.model, t, windDir: f.wind.dir != null ? f.wind.dir : f.wind.base.dir, course: f.course, phase: f.state && f.state.phase });
     }
     centre.set(me.x, 0, me.y);
     if (scenery) scenery.update(camera.position, now);
@@ -212,13 +210,13 @@ export function create(host, feed, opts) {
     if (camera) {
       const a = w / h;
       camera.aspect = a;
-      camera.fov = a < 1 ? 88 : a > 1.9 ? 66 : 76;
+      camera.fov = fovFor(a);
       camera.far = preset.far;
       camera.updateProjectionMatrix();
     }
   }
 
-  function setCamera(id) { if (id === 'cockpit' || id === 'chase') camId = id; return camId; }
+  function setCamera(id) { if (IDS.includes(id)) { camId = id; if (cams) cams.setMode(id); } return camId; }
 
   function setQuality(id) {
     const next = setPreset(id);
@@ -245,6 +243,29 @@ export function create(host, feed, opts) {
     if (destroyed) return;
     disposeScene(); buildScene(); lost = false; // rare: simplest is to rebuild everything
   }
+  // look-drag (spec 10): a mouse drag or a touch that begins on the layer background, never inside the controls (.kc: tiller, sheet, buttons) or
+  // another panel. Bubbling phase, no pointer capture: the controls stop their own pointerdown, so a touch that starts on one never gets here.
+  const layer = host && host.layer;
+  const NOLOOK = '.kc,.race-board,.race-panel,.v3d-map,.v3d-camchip,.play-chrome,.pc-chip,button,a,input,select,textarea,[role="dialog"]';
+  function onLookMove(e) {
+    if (!lookPtr || e.pointerId !== lookPtr.id) return;
+    cams.lookBy(e.clientX - lookPtr.x, e.clientY - lookPtr.y);
+    lookPtr.x = e.clientX; lookPtr.y = e.clientY;
+  }
+  function onLookUp(e) {
+    if (!lookPtr || e.pointerId !== lookPtr.id) return;
+    lookPtr = null; if (cams) cams.endLook();
+    window.removeEventListener('pointermove', onLookMove); window.removeEventListener('pointerup', onLookUp); window.removeEventListener('pointercancel', onLookUp);
+  }
+  function onLookDown(e) {
+    if (lookPtr || !cams || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const tg = e.target;
+    if (tg !== layer || (tg.closest && tg.closest(NOLOOK))) return;
+    lookPtr = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    cams.beginLook();
+    window.addEventListener('pointermove', onLookMove); window.addEventListener('pointerup', onLookUp); window.addEventListener('pointercancel', onLookUp);
+  }
+  if (layer) layer.addEventListener('pointerdown', onLookDown);
   canvas.addEventListener('webglcontextlost', onLost);
   canvas.addEventListener('webglcontextrestored', onRestored);
 
@@ -254,6 +275,8 @@ export function create(host, feed, opts) {
     if (destroyed) return;
     destroyed = true;
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis);
+    if (layer) layer.removeEventListener('pointerdown', onLookDown);
+    lookPtr = { id: -1 }; onLookUp({ pointerId: -1 });
     canvas.removeEventListener('webglcontextlost', onLost);
     canvas.removeEventListener('webglcontextrestored', onRestored);
     disposeScene();
@@ -265,7 +288,7 @@ export function create(host, feed, opts) {
     frame, resize, setCamera, setQuality, destroy, parts,
     get preset() { return preset.id; },
     debug: {
-      get renderer() { return renderer; }, get scenery() { return scenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get views() { return views; },
+      get renderer() { return renderer; }, get scenery() { return scenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get views() { return views; }, get cam() { return cams; }, get waves() { return waves; },
       // fixed camera pose for tests and reference shots: {x, y, eye, tx, ty, th, fov} in game metres (y south), or null to release it
       setPose(p) { poseOverride = p || null; if (!p) resize(); }, get scene() { return scene; }, loseContext() { const x = renderer.getContext().getExtension('WEBGL_lose_context'); if (x) x.loseContext(); return !!x; }, restoreContext() { const x = renderer.getContext().getExtension('WEBGL_lose_context'); if (x) x.restoreContext(); } },
   };
