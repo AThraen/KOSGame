@@ -333,11 +333,62 @@ async function sceneryDataTests() {
   ok(SC.landmarkDepth(null, { w: 40, rot: 0 }) === 20, 'landmarkDepth(): without an OSM way the depth is w * 0.5');
   const s7 = mk({ id: 'high', buildingsKm: 4, trees: 1500, skyline: 'animated' }), clubG = s7.group.children.find(c => c.name === 'clubhouse');
   ok(clubG && Math.hypot(clubG.position.x - lmClub.x, clubG.position.z - lmClub.y) <= 1 && s7.info.clubhouse.floors === 2 && Math.abs(s7.info.clubhouse.h - 10.9) < 1e-9, 'clubhouse group sits within 1 m of the landmark centroid, 2 floors, height ' + s7.info.clubhouse.h + ' m');
-  ok(['clubhouse-walls', 'clubhouse-roof', 'clubhouse-terrace', 'clubhouse-steel', 'clubhouse-balustrade', 'clubhouse-windows', 'clubhouse-sign'].every(n => clubG.children.some(c => c.name === n)) && clubG.children.filter(c => c.name === 'parasol').length === 3, 'clubhouse parts: timber walls, flat roof, terrace deck, steel stair, glass balustrade, window band, sign, 3 parasol cones');
-  ok(s7.info.sheds.length === 2 && s7.info.sheds.every(sh => Math.hypot(sh.x - lmClub.x, sh.y - lmClub.y) < 45) && JSON.stringify(baked7.club.sheds.slice().sort()) === JSON.stringify(s7.info.sheds.map(x => x.osm).sort()), 'two black gable sheds are drawn from the baked club data (' + baked7.club.sheds.join(', ') + ')');
-  { const nb = JSON.parse(JSON.stringify(baked7)); delete nb.club; const sf = SC.createScenery({ World: K.World, venue, roles, baked: nb, preset: { id: 'high', buildingsKm: 4, trees: 1500 } }); ok(sf.info.sheds.length === 2 && sf.info.sheds.every(x => x.osm === 0), 'without baked shed data two fixed boxes are placed at the club anchor offsets'); sf.dispose(); }
+  ok(['clubhouse-walls', 'clubhouse-roof', 'clubhouse-trim', 'clubhouse-terrace', 'clubhouse-steel', 'clubhouse-balustrade', 'clubhouse-windows', 'clubhouse-frames', 'clubhouse-sign', 'terrace-tables', 'terrace-chairs', 'parasol-pole'].every(n => clubG.children.some(c => c.name === n)) && clubG.children.find(c => c.name === 'parasol').count === 3, 'clubhouse parts: timber walls, flat roof with coping, terrace deck, steel stair, glass balustrade, window band with frames, sign, terrace tables and chairs, 3 parasols (instanced)');
+  ok(s7.info.sheds.length === 2 && s7.info.sheds.every(sh => Math.hypot(sh.x - lmClub.x, sh.y - lmClub.y) < 45) && JSON.stringify(s7.info.sheds.map(x => x.osm).sort()) === JSON.stringify([175866993, 380184504]) && s7.info.sheds.filter(x => x.sign).length === 1, 'two black gable sheds (the OSM gear sheds 175866993 and 380184504) are drawn, the smaller one carries the KØS sign');
+  { const nb = JSON.parse(JSON.stringify(baked7)); delete nb.club; const sf = SC.createScenery({ World: K.World, venue, roles, baked: nb, preset: { id: 'high', buildingsKm: 4, trees: 1500 } }); ok(sf.info.sheds.length === 2 && sf.info.sheds.every(x => x.osm > 0), 'the gear sheds come from the landmark role, not from the baked club list'); sf.dispose(); }
   const lmKinds = {}; G.landmarks.forEach(l => { lmKinds[l.kind] = (lmKinds[l.kind] || 0) + 1; });
   ok(s7.info.landmarks === G.landmarks.filter(l => ['clubhouse', 'building', 'powerstation', 'silo'].includes(l.kind)).length && ['powerstation', 'silo', 'lighthouse', 'beach'].every(k => lmKinds[k]) && ['powerstation', 'silo'].every(n => s7.group.children.some(c => c.name === n)), 'every sized landmark is built (' + s7.info.landmarks + '): clubhouse, buildings, powerstation, silo; lighthouse and beach by their own parts');
+
+  // ---------------------------------------------------------------- C1: the realistic KØS club area (club.js)
+  console.log('-- part A, club area (C1)');
+  {
+    const isL = (x, y) => K.World.isLand(venue, x, y), D8L = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7071, 0.7071], [-0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, -0.7071]];
+    const pipL = (x, y, ring) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const p = ring[i], q = ring[j]; if ((p[1] > y) !== (q[1] > y) && x < (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1]) + p[0]) c = !c; } return c; };
+    const footCentre = (osm, l) => { // centre of the baked OSM footprint in the landmark's own axes, back to game coordinates
+      const e = baked7.lm[osm], a = l.rot * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a); let x = 0, y = 0, u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+      for (let i = 0; i + 1 < e.r.length; i += 2) { x += e.r[i]; y += e.r[i + 1]; const u = (x * c + y * sn) / 10, v = (-x * sn + y * c) / 10; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+      const uc = (u0 + u1) / 2, vc = (v0 + v1) / 2; return [uc * c - vc * sn, uc * sn + vc * c];
+    };
+    for (const osm of [175866993, 380184504]) {
+      const l = G.landmarks.find(q => q.osm === osm), sh = s7.info.sheds.find(q => q.osm === osm), fc = footCentre(osm, l);
+      ok(l && sh && Math.hypot(fc[0] - sh.x, fc[1] - sh.y) <= 1 && sh.x === l.x && sh.y === l.y, 'gear shed ' + osm + ': built at the landmark, within 1 m of the centre of its OSM footprint (' + (l && Math.hypot(fc[0] - l.x, fc[1] - l.y).toFixed(2)) + ' m)');
+    }
+    const CL = await loadEsm('view3d/club.js');
+    const fr = CL.clubFrame(lmClub), back = fr.world(...fr.local(50, 70));
+    ok(Math.hypot(back[0] - 50, back[1] - 70) < 1e-9 && Math.abs(fr.local(lmClub.x, lmClub.y)[0]) < 1e-9 && CL.pointInOrientedRect(lmClub.x, lmClub.y, lmClub, 10, 0) && !CL.pointInOrientedRect(lmClub.x + 80, lmClub.y, lmClub, 10, 0), 'club frame: world <-> (u, v) round-trips and the footprint test works');
+    const ci = s7.info.club;
+    ok(ci.houses >= 15 && ci.dinghies >= 40 && ci.rocks >= 800 && ci.lifeRings >= 6 && ci.containers >= 1 && s7.info.clubhouse.chairs >= 8, 'club area content: ' + ci.houses + ' houses with facades, ' + ci.dinghies + ' dinghies on trolleys, ' + ci.rocks + ' revetment/breakwater rocks, ' + ci.lifeRings + ' life rings, ' + ci.containers + ' container(s)');
+    const names = ['dinghies', 'dinghy-trolleys', 'dinghy-masts', 'club-fence', 'club-flags', 'club-blades', 'club-sauna', 'club-gravel', 'club-asphalt', 'club-rocks', 'life-rings', 'pier-backrest', 'club-steel', 'club-props', 'shed-walls', 'shed-roof', 'shed-sign', 'house-render', 'house-brick', 'house-roof', 'club-slip-kerbs'.replace('club-slip-kerbs', 'club-yard')];
+    ok(names.every(n => s7.group.children.some(c => c.name === n)), 'club meshes exist: dinghy park, fence, flags, sauna, gravel, asphalt, rocks, life rings, pier backrest, sheds, house facades');
+    // nothing new stands in water except piers, jetties, the slip, the island and the revetment
+    const WATER_OK = new Set(['jetty-post', 'ladder', 'pier-slat', 'pier-ladder', 'pier-ring', 'rock']);
+    const D4 = [[1.5, 0], [-1.5, 0], [0, 1.5], [0, -1.5]], onLand = (x, y) => isL(x, y) || D4.some(d => isL(x + d[0], y + d[1]));
+    const standing = s7.info.placements.filter(p => !WATER_OK.has(p.kind)), wetOnes = standing.filter(p => !onLand(p.x, p.z));
+    ok(standing.length > 100 && wetOnes.length === 0, 'club props stand on land: ' + standing.length + ' placements (dinghies, fence, flags, sauna, tables, trolleys, bikes), ' + wetOnes.length + ' in water' + (wetOnes.length ? ' e.g. ' + wetOnes.slice(0, 3).map(p => p.kind + '@' + p.x.toFixed(0) + ',' + p.z.toFixed(0)).join(' ') : ''));
+    const rocks = s7.info.placements.filter(p => p.kind === 'rock'), rockWet = rocks.filter(p => !onLand(p.x, p.z) && !D8L.some(d => isL(p.x + d[0] * 2.5, p.z + d[1] * 2.5)) && !G.breakwaters.some(br => pipL(p.x, p.z, br) || br.some((q, i) => { const r2 = br[(i + 1) % br.length], dx = r2[0] - q[0], dz = r2[1] - q[1], t = Math.max(0, Math.min(1, ((p.x - q[0]) * dx + (p.z - q[1]) * dz) / ((dx * dx + dz * dz) || 1))); return Math.hypot(q[0] + dx * t - p.x, q[1] + dz * t - p.z) < 1.5; })));
+    ok(rocks.length > 800 && rockWet.length === 0, 'revetment and island rocks sit at the shore or on the breakwater (' + rocks.length + ' rocks, ' + rockWet.length + ' away from both)');
+    // presets reduce the draw count: visible objects (a mesh or an instanced mesh is one draw call) of the club parts at the clubhouse, high > med > low
+    const drawObjs = x => { let n = 0; const walk = o => { if (!o.visible) return; if (o.isMesh && (!o.isInstancedMesh || o.count > 0)) n++; o.children.forEach(walk); }; x.group.children.filter(c => !/^(buildings|pontoons|skyline|tree-|light|chimney|powerstation|silo|land|islets|quay|green|breakwaters|boulders|beach|boardwalk|jetty-[AC]-|lamp|slip$)/.test(c.name)).forEach(walk); return n; };
+    const near = new T3.Vector3(lmClub.x, 2, lmClub.y - 30), far = new T3.Vector3(lmClub.x + 400, 2, lmClub.y + 400);
+    const sh = mk({ id: 'high', buildingsKm: 4, trees: 1500, skyline: 'animated' }), sm = mk({ id: 'med', buildingsKm: 2.5, trees: 600, skyline: 'animated' }), sl2 = mk({ id: 'low', buildingsKm: 1, trees: 0, skyline: 'ring' });
+    for (const x of [sh, sm, sl2]) x.update(near, 0);
+    const dH = drawObjs(sh), dM = drawObjs(sm), dL = drawObjs(sl2);
+    sm.update(far, 0); const dMfar = drawObjs(sm); sh.update(far, 0); const dHfar = drawObjs(sh);
+    ok(dH > dM && dM > dL && dMfar < dM && dHfar === dH && dL >= 20, 'presets reduce the club draw count: high ' + dH + ' > med ' + dM + ' > low ' + dL + '; medium drops the small props beyond 150 m (' + dMfar + '); high keeps them');
+    ok(dH <= 140, 'club draw budget at high: ' + dH + ' objects in the main pass (a stated cap of 140; in the browser the water mirror draws them again)');
+    const tri = x => x.stats().triangles; ok(tri(sh) > tri(sm) && tri(sm) > tri(sl2), 'scenery triangles fall with the preset: high ' + tri(sh) + ' > med ' + tri(sm) + ' > low ' + tri(sl2));
+    const inst = x => { let n = 0; x.group.traverse(o => { if (o.isInstancedMesh && /^(dinghies|club-rocks|club-rocks-far)$/.test(o.name)) n += o.count; }); return n; };
+    ok(inst(sh) > inst(sm) && inst(sm) > inst(sl2) && inst(sl2) === 0, 'dinghy and rock instances: high ' + inst(sh) + ' > med ' + inst(sm) + ' > low 0');
+    // dispose leaves no leaked geometries or materials: every geometry and material of the club area fires its dispose event
+    {
+      const leak = mk({ id: 'high', buildingsKm: 4, trees: 1500, skyline: 'animated' }), geos = new Set(), mats = new Set(), gDone = new Set(), mDone = new Set();
+      leak.group.traverse(o => { if (o.isMesh) { geos.add(o.geometry); (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => mats.add(m)); } });
+      geos.forEach(g => g.addEventListener('dispose', () => gDone.add(g))); mats.forEach(m => m.addEventListener('dispose', () => mDone.add(m)));
+      leak.dispose();
+      ok(geos.size > 200 && gDone.size === geos.size && mDone.size === mats.size, 'dispose releases every geometry (' + gDone.size + ' of ' + geos.size + ') and material (' + mDone.size + ' of ' + mats.size + ') of the scenery including the club area');
+    }
+    sh.dispose(); sm.dispose(); sl2.dispose();
+  }
 
   // chimneys: exactly three, 40..110 m, near the powerstation landmark, never culled
   const ps = G.landmarks.find(l => l.kind === 'powerstation');
@@ -414,7 +465,7 @@ async function loadEsm(rel) {
     fs.mkdirSync(path.join(esmDir, 'vendor'));
     fs.writeFileSync(path.join(esmDir, 'package.json'), '{"type":"module"}');
     for (const f of ['three.module.min.js', 'three.core.min.js']) fs.copyFileSync(path.join(ROOT, 'view3d/vendor', f), path.join(esmDir, 'vendor', f));
-    for (const f of ['scenery.js', 'skyline.js', 'rig.js', 'marks3d.js', 'effects.js', 'cameras.js', 'minimap.js']) fs.copyFileSync(path.join(ROOT, 'view3d', f), path.join(esmDir, f));
+    for (const f of ['scenery.js', 'club.js', 'skyline.js', 'rig.js', 'marks3d.js', 'effects.js', 'cameras.js', 'minimap.js']) fs.copyFileSync(path.join(ROOT, 'view3d', f), path.join(esmDir, f));
     fs.mkdirSync(path.join(esmDir, 'boats'));
     for (const f of fs.readdirSync(path.join(ROOT, 'view3d/boats'))) fs.copyFileSync(path.join(ROOT, 'view3d/boats', f), path.join(esmDir, 'boats', f));
   }

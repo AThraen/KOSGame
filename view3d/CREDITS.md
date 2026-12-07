@@ -36,3 +36,7 @@ No Google imagery or anything traced from it. No photographs. No network calls: 
 
 The ODbL share-alike and attribution duties apply to `data/scenery-true.json` (a derived database). Until the project decides how to license it, this branch (`view-3d`) and that file stay off `main`.
 The raw OSM extracts used by `tools/bake-view3d.js` are not committed (`tools/data/osm/` is git-ignored).
+
+## Club area (C1)
+
+`club.js` draws the KØS club area (clubhouse, gear sheds, houses, dinghy park, sauna, flags, rock revetment, jetty and pier furniture) from the OSM-derived footprints in `data/scenery-true.json` and the KOS.World map. All textures are drawn at runtime on a canvas by code (boards, glass, asphalt, gravel, concrete, facades, flags); no image file was added and no photograph, screenshot or Google imagery was used, copied, textured from or traced.

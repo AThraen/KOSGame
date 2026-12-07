@@ -1,11 +1,12 @@
 {
- "v3": "227797eb02c0",
+ "v3": "7107b38e5a22",
  "files": [
   "CREDITS.md",
   "boats/generic.js",
   "boats/opti.js",
   "boats/registry.js",
   "cameras.js",
+  "club.js",
   "data/roles.json",
   "data/scenery-true.json",
   "effects.js",
