@@ -20,12 +20,17 @@ Both addons import `from '../three.module.min.js'` instead of `from 'three'` (th
 
 ## OpenStreetMap (ODbL)
 
-Map and building data baked into `data/` (from step S6) is (c) OpenStreetMap contributors, Open Database Licence.
+Map and building data baked into `data/` is (c) OpenStreetMap contributors, Open Database Licence.
 Every such file carries `meta.license` and `meta.attribution`; the in-game credit line is `view3d.credit.osm`.
-Step S7 adds the OSM building footprints (heights from OSM tags or a flagged area guess), the tree points sampled in OSM green areas, the three
+The baked layer also holds the OSM building footprints (heights from OSM tags or a flagged area guess), the tree points sampled in OSM green areas, the three
 Svanemølleværket chimneys and the far-skyline anchors (`tools/skyline-osm.json`: the positions of the Middelgrunden turbines, the forts and
 Amager Bakke are approximations of OSM nodes, flagged `approx`, until an Overpass extract replaces them). No photograph was used.
 
 ## Not used
 
 No Google imagery or anything traced from it. No photographs. No network calls: everything loads from this directory, same origin.
+
+## Licence note
+
+The ODbL share-alike and attribution duties apply to `data/scenery-true.json` (a derived database). Until the project decides how to license it, this branch (`view-3d`) and that file stay off `main`.
+The raw OSM extracts used by `tools/bake-view3d.js` are not committed (`tools/data/osm/` is git-ignored).

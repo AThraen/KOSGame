@@ -40,7 +40,7 @@ export function create(host, feed, opts) {
   let renderer = null, scene = null, camera = null, ocean = null, sky = null, sun = null, hemi = null, waves = null;
   let views = new Map(), marks = null;
   let camId = IDS.includes(opts.camera) ? opts.camera : 'cockpit', cams = null, lookPtr = null, hud = null, minimap = null;
-  let lost = false, lostCount = 0, destroyed = false;
+  let lost = false, lostCount = 0, destroyed = false, loseExt = null;
   let feedMe = null, lastT = 0, windKey = '', lastWall = 0, pending = null;
   let scenery = null, sceneryGen = 0, credit = null, poseOverride = null, sceneryReady = Promise.resolve(false);
   const parts = createParts(preset);
@@ -308,7 +308,7 @@ export function create(host, feed, opts) {
     debug: {
       get renderer() { return renderer; }, get scenery() { return scenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get views() { return views; }, get cam() { return cams; }, get hud() { return hud; }, get minimap() { return minimap; }, get waves() { return waves; },
       // fixed camera pose for tests and reference shots: {x, y, eye, tx, ty, th, fov} in game metres (y south), or null to release it
-      setPose(p) { poseOverride = p || null; if (!p) resize(); }, get scene() { return scene; }, loseContext() { const x = renderer.getContext().getExtension('WEBGL_lose_context'); if (x) x.loseContext(); return !!x; }, restoreContext() { const x = renderer.getContext().getExtension('WEBGL_lose_context'); if (x) x.restoreContext(); } },
+      setPose(p) { poseOverride = p || null; if (!p) resize(); }, get scene() { return scene; }, loseContext() { loseExt = renderer.getContext().getExtension('WEBGL_lose_context'); if (loseExt) loseExt.loseContext(); return !!loseExt; }, restoreContext() { if (loseExt) loseExt.restoreContext(); } }, // getExtension returns null while the context is lost: keep it
   };
   if (opts.preserveDrawingBuffer && typeof window !== 'undefined') window.__v3dView = api; // tests only (the page sets __KOS_V3D_TEST): reach the view for fixed poses
   return api;

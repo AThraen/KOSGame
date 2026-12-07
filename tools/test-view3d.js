@@ -462,6 +462,118 @@ async function partB() {
   const tap = async page => { await page.click('.kc [data-btn="view3d"]'); };
   const waitActive = (page, on, ms) => page.waitForFunction(on => KOS.View3D.active === on, on, { timeout: ms || 30000 });
 
+  // ---- S10: every state of the race in 3D, scripted end to end (spec 18 step 7)
+  async function s10() {
+    const errs = [], reqs = [];
+    const ctx = await browser.newContext(Object.assign({}, DESK));
+    await ctx.addInitScript(() => {
+      window.__KOS_V3D_TEST = true;
+      window.__ctxs = [];
+      const g = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, a) { const x = g.call(this, type, a); if (x && /webgl/.test(type)) window.__ctxs.push(x); return x; };
+    });
+    const page = await openPage(ctx, BASE + '#perf=3', errs, reqs);
+    const live = () => page.evaluate(() => window.__ctxs.filter(x => !x.isContextLost()).length);
+    const base = await live(); // the facade's one-off WebGL2 probe is lost at once; a leak would show as extra live contexts
+    // 1. a remembered 3D choice: the race starts straight in 3D; the 2D scene is never drawn (draw counter), the intro card shows over 3D
+    await page.evaluate(() => {
+      KOS.Storage.saveProfile({ name: 'P', sailNo: '1' });
+      KOS.Storage.saveSettings({ sound: false, unlockAll: true, view3d: true });
+      KOS.App.play('race.opti.2', { force: true });
+      const sc = KOS.App.run.inst.scene, o = sc.render.bind(sc); window.__r2d = 0; sc.render = a => { window.__r2d++; return o(a); };
+    });
+    await waitActive(page, true, 30000);
+    await page.waitForTimeout(600);
+    ok(await page.evaluate(() => window.__r2d === 0), 'S10 remembered 3D: the 2D scene was never drawn (draw counter ' + '0' + ')');
+    ok(await page.evaluate(() => !!document.querySelector('.race-intro-card')) && (await nonBlank(page, 20)) >= 14, 'S10 intro card: shown over a live 3D frame');
+    ok(await page.evaluate(() => getComputedStyle(document.getElementById('game-canvas')).visibility === 'hidden'), 'S10 the 2D canvas is hidden while 3D is up');
+    ok(await page.evaluate(() => { const c = document.querySelector('.v3d-credit'); return !!c && /OpenStreetMap/.test(c.textContent) && getComputedStyle(c).display !== 'none'; }), 'S10 the OSM credit is visible in the race view');
+    ok(await page.evaluate(() => !!document.querySelector('.v3d-map') && !!document.querySelector('.v3d-compass')), 'S10 minimap and compass ribbon are up in the race view');
+    ok((await live()) - base === 1, 'S10 one live WebGL context for the 3D view');
+    // 2. rotate: a resize while 3D is up keeps the canvas drawing at the new aspect
+    await page.setViewportSize({ width: 800, height: 1200 }); await page.waitForTimeout(500);
+    ok(await page.evaluate(() => { const c = document.getElementById('view3d-canvas'), cam = __v3dView.debug.camera; return c.clientWidth === 800 && Math.abs(cam.aspect - 800 / 1200) < 0.01; }) && (await nonBlank(page, 10)) >= 7, 'S10 rotate: portrait resize keeps 3D drawing at the new aspect');
+    await page.setViewportSize({ width: 1280, height: 800 }); await page.waitForTimeout(400);
+    // 3. skip the intro: countdown, ff (draw only the last state), start gun
+    await page.evaluate(() => { const i = KOS.App.run.inst; i.skipIntro(); i.setAutopilot(true); });
+    await page.waitForTimeout(300);
+    const ff = await page.evaluate(async () => {
+      const i = KOS.App.run.inst; let frames = 0, rends = 0;
+      const vf = KOS.View3D.frame; const sc = i.scene;
+      const orig = i.render; i.render = a => { rends++; return orig(a); };
+      const t0 = i.state.clock;
+      await new Promise(r => { let n = 0; const tick = () => { frames++; if (++n < 40) requestAnimationFrame(tick); else r(); }; requestAnimationFrame(tick); });
+      i.render = orig;
+      return { ffOn: i.state.ff, advanced: i.state.clock - t0, rends, frames, phase: i.state.phase };
+    });
+    ok(ff.rends <= ff.frames + 1, 'S10 ff skip: at most one 3D draw per frame while 5 sim steps run per frame (' + ff.rends + ' draws in ' + ff.frames + ' frames, clock +' + ff.advanced.toFixed(1) + ' s)');
+    ok((await nonBlank(page, 10)) >= 7, 'S10 countdown: 3D draws');
+    // 4. to the start gun, toggle 3D -> 2D -> 3D exactly at the gun
+    await page.evaluate(() => { const i = KOS.App.run.inst; for (let k = 0; k < 60 * 400 && i.state.clock < -1.5; k++) i.update(KOS.DT); });
+    await page.keyboard.press('v'); await waitActive(page, false, 5000);
+    await page.evaluate(() => { const i = KOS.App.run.inst; for (let k = 0; k < 60 * 3; k++) i.update(KOS.DT); });
+    ok(await page.evaluate(() => KOS.App.run.inst.state.phase === 'race'), 'S10 start gun: the race is on (phase race)');
+    await page.keyboard.press('v'); await waitActive(page, true, 10000);
+    ok((await nonBlank(page, 10)) >= 7 && await page.evaluate(() => KOS.Storage.settings().view3d === true), 'S10 start gun: 2D -> 3D works, choice remembered');
+    // 5. mid-race: sail to the first mark, toggle there; the 3D next-mark beacon follows setLeg
+    await page.evaluate(() => { const i = KOS.App.run.inst; for (let k = 0; k < 60 * 900 && i.boat.rc.leg < 2; k++) i.update(KOS.DT); KOS.View3D.frame(0.5); });
+    const atMark = await page.evaluate(() => { const i = KOS.App.run.inst, f = i.view3dFeed(), n = f.hud.nextMark(), b = __v3dView.debug.marks.beacon; return { leg: i.boat.rc.leg, nx: n && n.x, bx: b.position.x, vis: b.visible }; });
+    ok(atMark.leg >= 2 && atMark.nx === atMark.bx && atMark.vis, 'S10 at a mark: the beacon moved on to the next mark (leg ' + atMark.leg + ')');
+    await page.keyboard.press('v'); await waitActive(page, false, 5000); await page.waitForTimeout(250);
+    ok(await page.evaluate(() => window.__r2d >= 3), 'S10 at a mark: back in 2D, the 2D scene draws again');
+    await page.keyboard.press('v'); await waitActive(page, true, 10000);
+    // 6. penalty turn: owed in 3D, the T button is there, toggling while owed keeps the debt and the rendering
+    await page.evaluate(() => { const i = KOS.App.run.inst; i.setAutopilot(false); i.debug.penAll(); });
+    const pen0 = await page.evaluate(() => { const rc = KOS.App.run.inst.boat.rc; return rc.pen ? rc.pen.need : 0; });
+    ok(pen0 > 0, 'S10 penalty: a penalty turn is owed (need ' + pen0.toFixed(2) + ')');
+    await page.keyboard.press('v'); await waitActive(page, false, 5000);
+    await page.keyboard.press('v'); await waitActive(page, true, 10000);
+    ok((await nonBlank(page, 10)) >= 7 && await page.evaluate(n => KOS.App.run.inst.boat.rc.pen.need === n, pen0), 'S10 penalty: toggling 2D/3D while owed keeps the debt and 3D draws');
+    // 7. context loss and restore: 3D stays the active view, then rebuilds
+    const lostOk = await page.evaluate(async () => {
+      const d = __v3dView.debug; if (!d.loseContext()) return 'no-ext';
+      await new Promise(r => setTimeout(r, 150));
+      const during = KOS.View3D.active && KOS.View3D.frame(0.5) === true;
+      d.restoreContext();
+      await new Promise(r => setTimeout(r, 400));
+      return { during, active: KOS.View3D.active };
+    });
+    ok(lostOk && lostOk.during && lostOk.active, 'S10 context loss: 3D remains the active view while lost (' + JSON.stringify(lostOk) + ')');
+    await page.waitForTimeout(500);
+    ok((await nonBlank(page, 20)) >= 14, 'S10 context restored: 3D draws again');
+    // 8. pause: the loop stops, resume continues
+    await page.evaluate(() => { KOS.App.run.paused = true; });
+    const pf = await page.evaluate(async () => { await new Promise(r => setTimeout(r, 300)); return KOS.View3D.active; });
+    await page.evaluate(() => { KOS.App.run.paused = false; KOS.App.kickFrame(); });
+    ok(pf && (await nonBlank(page, 10)) >= 7, 'S10 pause and resume: 3D stays up and draws after resume');
+    // 9. finish: results show normally (the player finishes while 3D is up), then leave disposes the view
+    await page.evaluate(() => { const i = KOS.App.run.inst; i.setAutopilot(true); i.debug.finishNow(); });
+    await page.waitForFunction(() => KOS.App.current === 'results' || (document.body.dataset.screen === 'results'), null, { timeout: 40000 }).catch(() => {});
+    const res = await page.evaluate(() => ({ screen: document.body.dataset.screen, cur: KOS.App.current, rows: document.querySelectorAll('.res-table tr, .race-table tr, table tr').length, v3d: KOS.View3D.active }));
+    ok(res.screen === 'results', 'S10 finish: the results screen shows (' + JSON.stringify(res) + ')');
+    await page.evaluate(() => KOS.App.show('hub', {}, { replace: true })); await page.waitForTimeout(700);
+    ok(await page.evaluate(() => !KOS.View3D.active && !document.getElementById('view3d-canvas') && !document.querySelector('.v3d-hud,.v3d-map,.v3d-camchip')), 'S10 leave: 3D closed, canvas, HUD and minimap removed');
+    ok((await live()) - base === 0, 'S10 leave: no live WebGL context left (' + ((await live()) - base) + ')');
+    // 10. restart and toggle after finish: a fresh race starts in 3D again, never drawing 2D first, and restart disposes the old view
+    await page.evaluate(() => {
+      KOS.App.play('race.opti.2', { force: true });
+      const sc = KOS.App.run.inst.scene, o = sc.render.bind(sc); window.__r2d = 0; sc.render = a => { window.__r2d++; return o(a); };
+    });
+    await waitActive(page, true, 30000); await page.waitForTimeout(400);
+    ok(await page.evaluate(() => window.__r2d === 0) && (await live()) - base === 1, 'S10 restart: the next race starts in 3D without a 2D draw, one live context');
+    await page.evaluate(() => { const i = KOS.App.run.inst; i.skipIntro(); i.setAutopilot(true); i.debug.finishNow(); });
+    await page.waitForTimeout(500);
+    await page.keyboard.press('v'); await waitActive(page, false, 5000);
+    await page.keyboard.press('v'); await waitActive(page, true, 10000);
+    ok((await nonBlank(page, 10)) >= 7, 'S10 after finish: toggling 2D/3D still works');
+    await page.evaluate(() => KOS.App.play('race.opti.2', { force: true })); // restart while 3D is up
+    await waitActive(page, true, 30000); await page.waitForTimeout(400);
+    ok((await live()) - base === 1, 'S10 restart while 3D is up: the old view was disposed (live contexts ' + ((await live()) - base) + ')');
+    ok(errs.filter(e => /pageerror|console\.error/.test(e)).length === 0, 'S10 no page errors (' + errs.join(' | ') + ')');
+    await ctx.close();
+  }
+  if (process.env.V3D_S10_ONLY) { try { await s10(); } finally { await browser.close(); await srv.close(); } return; }
+
   try {
     // ---- 1. lazy, first tap, frames, back to 2D, sim advances
     {
@@ -971,6 +1083,8 @@ async function partB() {
       ok(pe.filter(e => /pageerror|console\.error/.test(e)).length === 0, 'portrait hud: no page errors (' + pe.join(' | ') + ')');
       await pctx.close();
     }
+
+    await s10();
 
     // ---- 4. offline after the first open (service worker + warm-up manifest)
     {

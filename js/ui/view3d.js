@@ -180,9 +180,14 @@
   }
 
   V.attach = function (inst, host) {
-    cur = { inst, host, view: null, canvas: null, chip: null, camChip: null, token: 0 };
+    cur = { inst, host, view: null, canvas: null, chip: null, camChip: null, token: 0, boot: false };
     syncButton();
-    if (V.wanted() && V.available()) V.set(true); // the mode attaches only when it found itself eligible
+    if (V.wanted() && V.available()) { // the mode attaches only when it found itself eligible
+      // remembered choice: the 2D canvas is never drawn first. frame() claims the frame (draws nothing) until the bundle is up or has failed
+      cur.boot = true;
+      const sp = doc.getElementById('screen-play'); if (sp) sp.classList.add('v3d');
+      V.set(true);
+    }
   };
 
   V.set = function (on) {
@@ -195,6 +200,7 @@
     return load().then(m => {
       if (cur !== mine || mine.token !== token) return false; // the mode ended (or the player tapped 2D) while we loaded
       chip(mine.host, false);
+      mine.boot = false;
       const canvas = doc.createElement('canvas');
       canvas.id = 'view3d-canvas';
       const gc = doc.getElementById('game-canvas');
@@ -249,6 +255,7 @@
   function close(failedOut) {
     if (!cur) return;
     cur.token++; // cancels a load in flight
+    cur.boot = false;
     chip(cur.host, false);
     if (cur.camChip) { cur.camChip.remove(); cur.camChip = null; }
     const wasActive = V.active;
@@ -276,6 +283,7 @@
 
   // called from the mode's render(): true when 3D drew this frame
   V.frame = function (alpha) {
+    if (cur && cur.boot && !V.active) return true; // remembered 3D is still loading: draw nothing rather than the 2D map first
     if (!V.active || !cur || !cur.view) return false;
     const t0 = root.performance.now();
     try { const r = cur.view.frame(alpha) !== false; V.drawMs = root.performance.now() - t0; return r; } catch (e) { fail('frame', e); return false; } // never reaches App's crash screen
