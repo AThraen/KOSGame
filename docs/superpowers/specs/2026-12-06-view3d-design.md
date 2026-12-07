@@ -1,7 +1,7 @@
 # First-person 3D view (Optimist first)
 
 Date: 2026-12-06. Branch `view-3d` (worktree `C:\Projects\KOSGame-view3d`, branched from `true-scale`).
-Status: design reviewed by a builder-check; amendments folded in (section 20 lists them, section 21 the rejected findings). No product code yet. Builders implement the STEPS in section 18 (detail in `docs/superpowers/plans/2026-12-06-view3d-plan.md`), in order.
+Status: design reviewed by a builder-check; amendments folded in (section 20 lists them, section 21 the rejected findings). **Status (2026-12-07): implemented, steps S1-S10 complete on this branch** (deviations in section 22). Builders implemented the STEPS in section 18 (detail in `docs/superpowers/plans/2026-12-06-view3d-plan.md`), in order.
 
 Calls marked **(designer's call)** are decisions I made; the user can overrule them. Everything else is a requirement from the user or the requester (section 2.1).
 
@@ -493,3 +493,10 @@ The review recommended a decisions-only "step 0" (cross-references, role table, 
 | D4 (no new network calls) | Compliant, no change. |
 | D6 (branch base is `true-scale`, not `server-v2`) | Informational; the spec already says branched from `true-scale`. KOS.Sync, leaderboards and weather are not in this tree, so nothing in this feature may rely on them. |
 | B11 "60 fps untestable" (as a request to change criteria) | Applied only as "keep as a non-gate"; no separate change. |
+
+## 22. Deviations found while building (S10)
+
+- **Remembered 3D no longer draws 2D first.** `KOS.View3D.frame()` claims the frame (draws nothing) while a remembered 3D choice is still loading, and the `v3d` class hides the 2D canvas at once; a failed load drops the claim and 2D resumes. Asserted by a draw counter on `scene.render`.
+- **Context-loss test hook.** `debug.restoreContext()` keeps the `WEBGL_lose_context` extension (`getExtension` returns null while the context is lost). After a restore the rebuild disposes resources of the dead context, which logs WebGL warnings (not errors) once; harmless and rare.
+- `ff` (5 sim steps per update) never draws more than once per frame: the app loop calls `render` once per rAF, so "draw only the last state" holds without a change.
+- Not built, still open: live races in 3D, other boat classes, time of day, weather tint (issue #27), an explicit "download 3D for offline" button. The ODbL decision keeps this branch and `view3d/data/scenery-true.json` off `main`.

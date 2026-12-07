@@ -97,6 +97,14 @@ Parents and coaches can unlock everything in the settings.
 
 The browser's back button (and Android's back gesture, also in the installed app) works like in a native app: it closes an open window, goes back one screen, and during a run opens the pause menu instead of leaving (in a live race the leave card, and the race keeps running). Only on the title screen does it leave the game.
 
+## 3D view (experimental, view-3d branch)
+
+In Optimist free sailing and Optimist races (never live races) a round **3D** button switches to a first-person view of the same sailing: cockpit,
+chase and TV cameras (`C`), a compass ribbon, a corner map (`M`) and the real harbour scenery. Tap **2D** (or press `V`) to go back at any moment;
+the sailing is identical in both. It needs a normal web address (not a file opened from disk), WebGL2 and the true-scale map, and is loaded only when
+you first tap it (about 0.56 MB compressed, then cached for offline). Settings can hide the button. Map and building data in the 3D view is
+(c) OpenStreetMap contributors (ODbL); see `view3d/CREDITS.md`.
+
 ## Install and offline play (PWA)
 
 Open the game over https (the GitHub Pages link above) or `http://localhost` and use the browser's *Install app* /
@@ -153,6 +161,7 @@ node tools/test-core.js            # physics, wind, rules and computer-sailor te
 node tools/smoke.js                # every screen and activity, phone/tablet/desktop screenshots
 node tools/check-i18n.js           # missing Danish/English text
 node tools/gen-precache.js         # refresh the offline file list after changing game files
+node tools/run-tests.js racecourse view3d view3dbake   # course geometry, the 3D view (headless Chrome) and its OSM bake
 ```
 
 ## Project structure
@@ -166,6 +175,7 @@ js/render/            sprites (boats, buoys, avatars), water, scene (camera, can
 js/ui/                app (screens, loop, results, PWA), hub (harbour map), ui (HUD, coach, dialogs), input, audio, storage
 js/modes/             one file per game mode: school, sail, race, rowschool, nav, dock, rib, rigging, knots, capsize, quiz, shed
 assets/               icons, painted backgrounds
+view3d/               the lazy 3D view (three.js, scenery, boats, cameras); see SPEC.md "3D view"
 docs/                 ARCHITECTURE.md, MODE-AUTHORING.md, screenshots, reference charts
 tools/                dev server, headless test and screenshot tools
 SPEC.md               the contract between the modules
@@ -197,4 +207,5 @@ Made by Allan Thraen for KØS Sejlsport, with Claude Code.
   the harbour map are drawn in code (SVG and canvas), and all sound is synthesised, so there are no third-party
   images or audio files in the game.
 - The nautical charts used as references for the game's map are only in `docs/reference/` and are not part of the game.
+- **3D view** (`view3d/`): drawn with [three.js](https://threejs.org) r187 (MIT). Map and building data baked from OpenStreetMap, (c) OpenStreetMap contributors (ODbL). Details in `view3d/CREDITS.md`.
 - Thanks to the sailors and trainers of KØS Sejlsport for ideas and play-testing.

@@ -168,6 +168,15 @@ All venues share one global frame: origin (0, 0) is the root of KØS's main jett
    starsGained}`), awards automatic badges, then shows the results screen
    (`KOS.UI.results`: stars, stats, retry / next / back to the map).
 
+## 8b. The 3D view (view3d/)
+
+A second renderer behind the same mode instance (design: `docs/superpowers/specs/2026-12-06-view3d-design.md`). `js/ui/view3d.js` (`KOS.View3D`) is part of the normal
+load order and costs nothing; the bundle `view3d/index.js` (ES modules, three.js r187 vendored) is imported on the first tap, never precached, cached by the service worker in
+`kos-view3d-*` (hash V3 in `sw.js`, `tools/gen-precache.js --check` compares it) and warmed from `view3d/manifest.json`. It reads the mode's `view3dFeed()` every frame and holds
+no simulation state, so toggling 2D/3D can never change the sailing. Course geometry and the leg tracker are shared: `KOS.RaceCourse` (`js/core/racecourse.js`) is used by
+`race.js` and read directly by `view3d/marks3d.js`. Scenery comes from `KOS.World` and the baked OSM layer (`tools/bake-view3d.js`, suite `view3dbake`). Quality: `view3d/quality.js` (presets
+from `KOS.Perf.level`, FPS governor); the app governor excludes the 3D draw from the work it measures (`KOS.View3D.drawMs`). Deploy: `view3d` is copied by `.github/workflows/pages.yml`.
+
 ## 9. Quality tiers (KOS.Perf)
 
 `KOS.Perf.level` (0..3) is the only quality knob; renderers read it, nothing else decides. Set by the governor in

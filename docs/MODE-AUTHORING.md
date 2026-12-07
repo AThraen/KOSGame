@@ -219,6 +219,22 @@ host.finish({stars /*0..3*/, score, timeMs, success, stats: {...}, msgKey, msgVa
 - Use `{name}` placeholders, e.g. `KOS.t('race.place', {n: 2})`. Never build sentences by gluing words together.
 - Shared strings exist in `common.*` and `ui.*` (port/starboard, kn, OK, ...). Check with `KOS.I18n.has(key)`.
 
+### Making a mode 3D-capable (optional)
+
+`KOS.View3D` (see SPEC.md "3D view") can draw any sea mode that keeps its state in plain objects. A mode opts in with five small hooks, all guarded so the
+mode still works without `KOS.View3D` (and in a live race, where 3D is off):
+1. **Eligibility.** `const v3d = !!(KOS.View3D && KOS.View3D.available() && KOS.View3D.eligible(host, activity))`. Extend `eligible()` in `js/ui/view3d.js` for a new
+   mode or boat class (v1: Optimist, free sailing and races, never live). Only when `v3d` add the round button (`{id:'view3d', icon:'cube', labelKey:'view3d.btn.aria', key:'V'}`
+   in `extraButtons`), `ctrl.on('view3d', () => KOS.View3D.set(!KOS.View3D.active))` and a `host.menuItems` entry for portrait phones.
+2. **Feed.** `inst.view3dFeed()` returns live references, never copies: `{venue, wind, boats, me, course?, marks?, state, assist, clsId, t, hud:{nextMark(), place(), raceT(), noGo(), laylines()}}`.
+   Boats need the physics fields `x y heading boom awa aws heel speed capsized hidden ghost colors sailNo`. `course` is a `KOS.RaceCourse` object when the mode has marks.
+3. **Render.** `render(alpha) { if (!KOS.View3D || !KOS.View3D.frame(alpha)) scene.render(alpha); }`. `frame` returns true when 3D drew (or is still loading a remembered 3D choice), so the 2D
+   scene is skipped; it never throws.
+4. **Lifecycle.** `KOS.View3D.attach(inst, host)` at the end of `create()` (only when `v3d`), `KOS.View3D.detach()` as the first line of `destroy()`, `KOS.View3D.resize()` in `onResize()`.
+   Float texts: also call `KOS.View3D.text(str, color, x, y)` while `KOS.View3D.active`.
+5. **Nothing else.** The 3D view never writes to the mode's state; input, HUD DOM, coach and results stay the mode's own. A different boat class needs a model in `view3d/boats/registry.js`
+   (`generic.js` exists but is unreachable in v1). Test with `tools/test-view3d.js` (http only; 3D does not run from `file://`).
+
 ## 9. Rules of thumb
 
 - Simulation state lives in your instance and moves only in `update(dt)`. Don't use wall-clock time or `setTimeout` for
