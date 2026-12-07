@@ -5,10 +5,22 @@
 //     opts   { canvas, preset: 'high'|'med'|'low', onGiveUp(reason), onQuality(id) (the FPS governor stepped down), govern (default true),
 //              preserveDrawingBuffer (tests only) }
 // quality.js owns frame-cost control (spec 13.3): frame() feeds its governor. Scenery registers with parts.add({ setPreset(preset) }).
-// The bundle holds no simulation state. S4 draws sky, water and a placeholder boat; scenery, boats, marks and HUD come in later steps.
+// The bundle holds no simulation state. S4 draws sky, water and a placeholder boat; S6 adds the first half of the scenery (scenery.js: land,
+// quay, moles, boardwalk, jetties, pontoons, slip, green; its data is fetched lazily from ./data/, same origin); boats, marks and HUD come later.
 import * as THREE from './vendor/three.module.min.js';
 import { PRESETS, setPreset, createGovernor, createParts } from './quality.js';
 import { Waves, createOcean, createSky, sunDirection } from './ocean.js';
+import { createScenery } from './scenery.js';
+
+// the data the scenery needs, fetched once per page (same-origin; the service worker's view3d cache serves it offline)
+let dataPromise = null;
+function loadSceneryData() {
+  if (!dataPromise) {
+    const get = n => fetch(new URL('./data/' + n, import.meta.url)).then(r => { if (!r.ok) throw new Error(n + ' ' + r.status); return r.json(); });
+    dataPromise = Promise.all([get('roles.json'), get('scenery-true.json')]).then(([roles, baked]) => ({ roles, baked }), e => { dataPromise = null; throw e; });
+  }
+  return dataPromise;
+}
 
 const HAZE = 0xb7c9d6;
 const SUN_AZ = 245, SUN_EL = 33;
@@ -50,6 +62,7 @@ export function create(host, feed, opts) {
   let camId = opts.camera || 'chase';
   let lost = false, lostCount = 0, destroyed = false;
   let lastT = 0, windKey = '', lastWall = 0, pending = null;
+  let scenery = null, sceneryGen = 0, credit = null, poseOverride = null, sceneryReady = Promise.resolve(false);
   const parts = createParts(preset);
   const gov = opts.govern === false ? null : createGovernor({
     preset: preset.id,
@@ -74,9 +87,9 @@ export function create(host, feed, opts) {
     scene.fog = new THREE.FogExp2(HAZE, 0.00034);
     camera = new THREE.PerspectiveCamera(76, 1, 0.05, preset.far);
     sky = createSky(renderer, scene, sunDir, preset.skyCube);
-    sun = new THREE.DirectionalLight(0xfff0dd, 2.2);
+    sun = new THREE.DirectionalLight(0xfff0dd, 3.4);
     sun.position.copy(sunDir).multiplyScalar(30);
-    hemi = new THREE.HemisphereLight(0xbcd6f0, 0x1e3a44, 0.9);
+    hemi = new THREE.HemisphereLight(0xcfe0f2, 0x7a838a, 2.6);
     scene.add(sun, hemi);
     const f = feed();
     waves = new Waves(f.wind.base.dir, f.wind.base.speed);
@@ -84,10 +97,41 @@ export function create(host, feed, opts) {
     ocean = createOcean({ waves, sunDir, preset, fog: scene.fog });
     scene.add(ocean);
     views = new Map();
+    addScenery();
     resize();
   }
 
+  // the scenery arrives when its data has been fetched; a rebuilt or destroyed scene ignores a late arrival
+  function addScenery() {
+    const gen = ++sceneryGen, mine = scene;
+    sceneryReady = loadSceneryData().then(d => {
+      if (destroyed || gen !== sceneryGen || scene !== mine) return false;
+      const W = globalThis.KOS && globalThis.KOS.World, f = feed();
+      scenery = createScenery({ World: W, venue: f.venue || W.venues[W.ids[0]], roles: d.roles, baked: d.baked, preset });
+      scene.add(scenery.group);
+      parts.add(scenery);
+      showCredit(true);
+      return true;
+    }).catch(e => { if (typeof console !== 'undefined') console.warn('[view3d] scenery data not loaded', e); return false; });
+  }
+
+  // the OSM credit (spec 7.5): shown whenever the baked layer is drawn, never intercepts a touch
+  function showCredit(on) {
+    if (typeof document === 'undefined') return;
+    if (!on) { if (credit) { credit.remove(); credit = null; } return; }
+    if (credit || !canvas.parentNode) return;
+    credit = document.createElement('div');
+    credit.className = 'v3d-credit';
+    const tr = globalThis.KOS && globalThis.KOS.t;
+    credit.textContent = tr ? tr('view3d.credit.osm') : '© OpenStreetMap contributors';
+    credit.style.cssText = 'position:fixed;right:8px;bottom:6px;z-index:6;pointer-events:none;font:11px/1.2 system-ui,sans-serif;color:rgba(255,255,255,.92);text-shadow:0 0 3px rgba(0,0,0,.85),0 0 1px #000';
+    canvas.parentNode.appendChild(credit);
+  }
+
   function disposeScene() {
+    sceneryGen++;
+    if (scenery) { parts.remove(scenery); scenery.dispose(); scenery = null; }
+    showCredit(false);
     if (!scene) return;
     scene.traverse(o => {
       if (o === ocean) return;
@@ -142,7 +186,11 @@ export function create(host, feed, opts) {
     const me = f.me;
     for (const b of f.boats) poseBoat(b, boatView(b, b === me), dt, t);
     const mv = views.get(me);
-    if (camId === 'cockpit') {
+    if (poseOverride) {
+      const p = poseOverride;
+      camera.position.set(p.x, p.eye, p.y); camera.lookAt(p.tx, p.th, p.ty);
+      if (p.fov && camera.fov !== p.fov) { camera.fov = p.fov; camera.updateProjectionMatrix(); }
+    } else if (camId === 'cockpit') {
       tmp.set(0, 0.9, 0.2); mv.root.localToWorld(tmp); camera.position.copy(tmp);
       look.set(0, 0.8, -6); mv.root.localToWorld(look); camera.lookAt(look);
     } else {
@@ -151,6 +199,7 @@ export function create(host, feed, opts) {
       camera.lookAt(me.x + sn * 2, mv.pose.heave + 0.6, me.y + cs * 2);
     }
     centre.set(me.x, 0, me.y);
+    if (scenery) scenery.update(camera.position);
     ocean.update(t, camera.position, centre);
     renderer.render(scene, camera);
     if (pending) { const run = pending; pending = null; run(); }
@@ -214,11 +263,16 @@ export function create(host, feed, opts) {
     try { renderer.forceContextLoss(); } catch (e) { /* already gone */ }
   }
 
-  return {
+  const api = {
     frame, resize, setCamera, setQuality, destroy, parts,
     get preset() { return preset.id; },
-    debug: { get renderer() { return renderer; }, get scene() { return scene; }, loseContext() { const x = renderer.getContext().getExtension('WEBGL_lose_context'); if (x) x.loseContext(); return !!x; }, restoreContext() { const x = renderer.getContext().getExtension('WEBGL_lose_context'); if (x) x.restoreContext(); } },
+    debug: {
+      get renderer() { return renderer; }, get scenery() { return scenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; },
+      // fixed camera pose for tests and reference shots: {x, y, eye, tx, ty, th, fov} in game metres (y south), or null to release it
+      setPose(p) { poseOverride = p || null; if (!p) resize(); }, get scene() { return scene; }, loseContext() { const x = renderer.getContext().getExtension('WEBGL_lose_context'); if (x) x.loseContext(); return !!x; }, restoreContext() { const x = renderer.getContext().getExtension('WEBGL_lose_context'); if (x) x.restoreContext(); } },
   };
+  if (opts.preserveDrawingBuffer && typeof window !== 'undefined') window.__v3dView = api; // tests only (the page sets __KOS_V3D_TEST): reach the view for fixed poses
+  return api;
 }
 
 export { PRESETS };

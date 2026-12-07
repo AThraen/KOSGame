@@ -21,6 +21,7 @@ const walk = (rel, out = []) => {
 // ====================================================================== part A
 async function partA() {
   console.log('-- part A (node)');
+  await sceneryDataTests();
   const sw = read('sw.js');
   const pre = [...sw.match(/const PRECACHE = \[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
   ok(!pre.some(f => f.startsWith('view3d/')), 'no view3d/ file is in PRECACHE (lazy by construction)');
@@ -82,8 +83,8 @@ async function partA() {
 
   // size budget
   const size = walk('view3d').reduce((n, f) => n + fs.statSync(path.join(ROOT, f)).size, 0);
-  console.log('     view3d/ raw size: ' + (size / 1048576).toFixed(3) + ' MB (' + size + ' bytes, budget 1.6 MB)');
-  ok(size <= 1.6 * 1048576, 'view3d size <= 1.6 MB');
+  console.log('     view3d/ raw size: ' + (size / 1048576).toFixed(3) + ' MB (' + size + ' bytes, budget 2.2 MB: the S4 bundle 1.6 MB + scenery code and data of S6-S7)');
+  ok(size <= 2.2 * 1048576, 'view3d size <= 2.2 MB');
 
   // quality.js: preset mapping and the FPS governor (spec 13.3), fed synthetic frame intervals
   const Q = await import('data:text/javascript;base64,' + Buffer.from(read('view3d/quality.js')).toString('base64')); // quality.js is pure ESM with no imports; the dir has no package.json type
@@ -116,6 +117,85 @@ async function partA() {
   const yml = read('.github/workflows/pages.yml');
   ok(/cp -r [^\n]*\bview3d\b[^\n]*_site\//.test(yml) && /^# .*view3d/m.test(yml), 'pages.yml copies view3d to _site and says so in the header');
   ok(/'view3d'/.test(read('js/ui/storage.js')) === false && /view3d: false, view3dCam: 'chase'/.test(read('js/ui/storage.js')) && !/view3dQ\s*:/.test(read('js/ui/storage.js')), 'settings defaults view3d + view3dCam, no view3dQ');
+}
+
+// S6 data layer: roles, world box, baked layer, scenery geometry built in node (no browser): see sceneryDataTests()
+async function sceneryDataTests() {
+  console.log('-- part A, scenery data layer (S6)');
+  const os = require('os');
+  const savedVariant = process.env.KOS_WORLD;
+  const K = require('./harness').load();
+  K.World.use('true');
+  const G = K.World.global, box = JSON.parse(read('tools/world-geo.json')).box;
+  const inBox = (x, y) => x >= box.x0 && x <= box.x1 && y >= box.y0 && y <= box.y1;
+  const centroid = p => { let x = 0, y = 0; for (const q of p) { x += q[0]; y += q[1]; } return [x / p.length, y / p.length]; };
+
+  // roles.json: exactly 24 entries, one per breakwater polygon, centroid within 1 m, roles consistent with the world data
+  const roles = JSON.parse(read('view3d/data/roles.json'));
+  ok(G.breakwaters.length === 24 && Object.keys(roles).length === 24, 'roles.json has exactly 24 entries for the 24 breakwater polygons (' + Object.keys(roles).length + ')');
+  ok(G.breakwaters.every((p, i) => { const r = roles[i], c = centroid(p); return r && Math.hypot(c[0] - r.cx, c[1] - r.cy) <= 1; }), 'roles.json: every breakwater centroid is within 1 m of its cx,cy (a map edit that reorders polygons fails here)');
+  const counts = {}; Object.values(roles).forEach(r => { counts[r.role] = (counts[r.role] || 0) + 1; });
+  ok(Object.values(roles).every(r => ['island', 'harbour', 'mole', 'bathing'].includes(r.role)) && counts.island === 1 && counts.bathing === 1, 'roles.json: roles are island|harbour|mole|bathing, exactly one island and one bathing mole (' + JSON.stringify(counts) + ')');
+  ok(G.breakwaters.every((p, i) => (p.id === 'island') === (roles[i].role === 'island') && (p.id === 'mole') === (roles[i].role === 'bathing')), 'roles.json agrees with the world data tags (id island -> island, id mole -> bathing)');
+
+  // everything the scenery places is inside the world box
+  ok(G.landmarks.length > 0 && G.landmarks.every(l => inBox(l.x, l.y)), 'every landmark is inside the world box (' + G.landmarks.length + ')');
+  ok(G.jetties.length > 0 && G.jetties.every(j => { const h = j.hdg * Math.PI / 180; return inBox(j.x, j.y) && inBox(j.x + Math.sin(h) * j.len, j.y - Math.cos(h) * j.len); }), 'every jetty (root and tip) is inside the world box (' + G.jetties.map(j => j.id).join(',') + ')');
+  ok(G.piers.length === 100 && G.piers.every(p => p.every(q => inBox(q[0], q[1]))), 'every pier polygon vertex is inside the world box (' + G.piers.length + ' piers)');
+  ok(G.breakwaters.every(p => p.every(q => inBox(q[0], q[1]))) && inBox(G.slip.x, G.slip.y), 'every breakwater vertex and the slip are inside the world box');
+
+  // the baked OSM layer: licence, attribution, coverage, size, content inside the box
+  const bakedText = read('view3d/data/scenery-true.json'), baked = JSON.parse(bakedText);
+  ok(/ODbL/.test(baked._header) && /ODbL/.test(baked.meta.license) && /OpenStreetMap/.test(baked.meta.license), 'scenery-true.json carries the ODbL header and meta.license');
+  ok(Array.isArray(baked.meta.attribution) && baked.meta.attribution.length > 0 && baked.meta.attribution.every(a => /OpenStreetMap/.test(a)), 'scenery-true.json meta.attribution names OpenStreetMap contributors');
+  ok(baked.meta.coverage && baked.meta.coverage.osm && baked.meta.coverage.osm.s === 55.7 && baked.meta.coverage.game.x1 === box.x1, 'scenery-true.json meta.coverage (OSM bbox and game box)');
+  ok(Buffer.byteLength(bakedText) <= 350 * 1024, 'scenery-true.json <= 350 KB (' + (Buffer.byteLength(bakedText) / 1024).toFixed(1) + ' KB)');
+  const SC = await loadEsm('view3d/scenery.js');
+  const rings = SC.decodeGreen(baked.green);
+  ok(rings.length === baked.green.length && rings.length > 50 && rings.every(r => r.ring.length >= 3 && r.ring.every(p => inBox(p[0], p[1]))), 'baked green: ' + rings.length + ' rings, every vertex inside the world box');
+  ok(baked.shore.cell === 50 && baked.shore.quay.length > 50, 'baked shore: 50 m material cells (' + baked.shore.quay.length + ' quay cells)');
+
+  // the scenery builds from KOS.World in node: land triangulation covers the land polygons exactly, pontoons merge by spatial chunk
+  const venue = K.World.venues[K.World.ids[0]];
+  const land = venue.land.map(p => SC.cleanRing(p));
+  ok(land.every(r => { const a = Math.abs(SC.area(r)); return Math.abs(SC.triArea(r, SC.triangulate(r)) - a) <= a * 1e-6; }), 'land (mainland + ' + (land.length - 1) + ' islets): the earcut triangulation covers exactly the polygon area');
+  const mk = preset => SC.createScenery({ World: K.World, venue, roles, baked, preset });
+  const sc = mk({ id: 'high', buildingsKm: 4 }), st = sc.stats();
+  const decks = new Set(G.jetties.filter(j => !j.box).map(j => j.id));
+  const chunks = SC.groupPiers(G.piers, decks, 50);
+  ok(st.pierChunks === chunks.length && chunks.reduce((n, c) => n + c.polys.length, 0) === 100 - [...decks].filter(id => G.piers.some(p => p.id === id)).length, 'piers: every pier polygon is in exactly one chunk (' + chunks.length + ' chunks)');
+  ok(chunks.length < G.piers.length && chunks.some(c => c.polys.length > 1) && chunks.every(c => c.polys.every(p => { const q = centroid(p); return Math.floor(q[0] / 50) + ',' + Math.floor(q[1] / 50) === c.key; })), 'piers are merged by the 50 m grid cell of the centroid, not one mesh per id');
+  ok(st.jetties.join() === 'A,C' && ['jetty-A-deck', 'jetty-C-deck', 'boardwalk-deck', 'boardwalk-rail', 'slip', 'land', 'quay-wall', 'green', 'breakwaters-rock'].every(n => sc.group.children.some(c => c.name === n)), 'scenery has land, quay wall, green, rock breakwaters, boardwalk deck and rail, jetties A and C, slip (' + st.meshes + ' meshes, ' + st.triangles + ' triangles)');
+  const cl = SC.stripCentreline(G.breakwaters.find((p, i) => roles[i].role === 'bathing'));
+  ok(cl && cl.length === 10, 'the bathing mole polygon yields a 10-point centre line for the boardwalk');
+  // preset caps: boulders high/med/low, pier chunks culled beyond the preset range
+  const inst = p => { const s2 = mk(p), b = s2.group.children.find(c => c.name === 'boulders'), n = b.count; s2.dispose(); return n; };
+  const nh = inst({ id: 'high', buildingsKm: 4 }), nm = inst({ id: 'med', buildingsKm: 2.5 }), nl = inst({ id: 'low', buildingsKm: 1 });
+  ok(nh > 500 && nm === Math.ceil(nh / 2) && nl === 0, 'preset caps: boulders high ' + nh + ' / med ' + nm + ' / low ' + nl);
+  const sl = mk({ id: 'low', buildingsKm: 1 });
+  const T3 = await loadEsm('view3d/vendor/three.module.min.js');
+  sl.update(new T3.Vector3(100, 0, 250));
+  const near = sl.group.children.filter(c => c.name.startsWith('pontoons') && c.visible).length;
+  sl.update(new T3.Vector3(-1600, 0, -2300));
+  const far = sl.group.children.filter(c => c.name.startsWith('pontoons') && c.visible).length;
+  ok(near > 10 && far === 0, 'low preset: pier chunks within 1 km are drawn (' + near + '), none from 4 km away (' + far + ')');
+  sl.dispose(); sc.dispose();
+  K.World.use('legacy');
+  if (savedVariant !== undefined) process.env.KOS_WORLD = savedVariant;
+}
+
+// Load an ESM file of view3d/ in node: the directory has no package.json type, so a scratch copy with {"type":"module"} is imported.
+let esmDir = null;
+async function loadEsm(rel) {
+  if (!esmDir) {
+    esmDir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'v3d-esm-'));
+    fs.mkdirSync(path.join(esmDir, 'vendor'));
+    fs.writeFileSync(path.join(esmDir, 'package.json'), '{"type":"module"}');
+    for (const f of ['three.module.min.js', 'three.core.min.js']) fs.copyFileSync(path.join(ROOT, 'view3d/vendor', f), path.join(esmDir, 'vendor', f));
+    fs.copyFileSync(path.join(ROOT, 'view3d/scenery.js'), path.join(esmDir, 'scenery.js'));
+  }
+  const f = rel.replace(/^view3d\//, '');
+  return import(require('url').pathToFileURL(path.join(esmDir, f)).href);
 }
 
 // ====================================================================== part B
@@ -255,6 +335,66 @@ async function partB() {
       await ctx.close();
     }
 
+    // ---- 3b. scenery A (S6): fixed poses at the club, the mole and the marina show land, quay, jetties, boardwalk and pontoons
+    {
+      const errs = [], reqs = [];
+      const ctx = await browser.newContext(DESK);
+      await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const page = await openPage(ctx, BASE + '#perf=3', errs, reqs);
+      await sail(page);
+      await tap(page); await waitActive(page, true);
+      await page.waitForFunction(() => window.__v3dView, null, { timeout: 10000 });
+      ok(await page.evaluate(() => window.__v3dView.debug.sceneryReady), 'the scenery data (roles.json, scenery-true.json) loaded and the scenery was added');
+      ok(reqs.filter(u => u.includes('/view3d/data/')).length === 2 && reqs.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')), 'only the two same-origin data files were fetched, no third-party request');
+      const POSES = {
+        club: { x: -48, y: -26, eye: 2.4, tx: 12, ty: 28, th: 1.5, fov: 70, parts: { jetty: ['jetty-'], land: ['land', 'quay-wall'] }, min: { jetty: 200, land: 3000 } },
+        mole: { x: -170, y: -112, eye: 2.2, tx: -222, ty: -168, th: 1.5, fov: 65, parts: { boardwalk: ['boardwalk'], land: ['land', 'quay-wall'] }, min: { boardwalk: 400, land: 3000 } },
+        marina: { x: 340, y: 150, eye: 14, tx: 190, ty: 285, th: 0, fov: 62, parts: { pontoons: ['pontoons'], land: ['land', 'quay-wall'], rock: ['breakwaters', 'boulders'] }, min: { pontoons: 150, land: 3000, rock: 300 } },
+      };
+      const shots = process.env.KOS_V3D_SHOTS ? path.join(ROOT, 'docs', 'superpowers', 'specs', 'view3d-shots') : null;
+      if (shots) fs.mkdirSync(shots, { recursive: true });
+      for (const [name, P] of Object.entries(POSES)) {
+        const r = await page.evaluate(async P => {
+          const v = window.__v3dView, d = v.debug;
+          d.setPose({ x: P.x, y: P.y, eye: P.eye, tx: P.tx, ty: P.ty, th: P.th, fov: P.fov });
+          for (let i = 0; i < 3; i++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+          const c = document.getElementById('view3d-canvas'), W = c.width, H = c.height;
+          const probe = document.createElement('canvas'); probe.width = 64; probe.height = 48; const x = probe.getContext('2d', { willReadFrequently: true });
+          // 1. non-uniform regions: a 4 x 4 grid of the frame, count the cells whose luminance varies
+          x.drawImage(c, 0, 0, 64, 48); const dd = x.getImageData(0, 0, 64, 48).data; let busy = 0;
+          for (let gy = 0; gy < 4; gy++) for (let gx = 0; gx < 4; gx++) {
+            let s = 0, s2 = 0, n = 0;
+            for (let yy = gy * 12; yy < gy * 12 + 12; yy++) for (let xx = gx * 16; xx < gx * 16 + 16; xx++) { const i = (yy * 64 + xx) * 4, l = dd[i] * 0.3 + dd[i + 1] * 0.59 + dd[i + 2] * 0.11; s += l; s2 += l * l; n++; }
+            if (Math.sqrt(Math.max(0, s2 / n - (s / n) * (s / n))) > 3) busy++;
+          }
+          // 2. how many pixels does each scenery part own? paint just that part magenta (unlit, no fog, no tone mapping), render and count
+          const THREE = await import('/view3d/vendor/three.module.min.js'), g = d.scenery.group;
+          const out = { busy, parts: {}, W, H }, PW = 640, PH = 400;
+          const big = document.createElement('canvas'); big.width = PW; big.height = PH; const bx = big.getContext('2d', { willReadFrequently: true });
+          for (const [part, prefixes] of Object.entries(P.parts)) {
+            const saved = [], paint = new THREE.MeshBasicMaterial({ color: 0xff00ff, toneMapped: false, fog: false });
+            g.traverse(o => { if (o.isMesh && prefixes.some(p => o.name.startsWith(p))) { saved.push([o, o.material]); o.material = paint; } });
+            d.renderer.render(d.scene, d.camera);
+            bx.drawImage(c, 0, 0, PW, PH);
+            const px = bx.getImageData(0, 0, PW, PH).data; let n = 0;
+            for (let i = 0; i < px.length; i += 4) if (px[i] > 200 && px[i + 2] > 200 && px[i + 1] < 70) n++;
+            for (const [o, m] of saved) o.material = m;
+            paint.dispose();
+            out.parts[part] = { px: Math.round(n * W * H / (PW * PH)), meshes: saved.length };
+          }
+          KOS.View3D.frame(0.5);
+          return out;
+        }, P);
+        ok(r.busy >= 8, name + ': the frame is not uniform (' + r.busy + ' of 16 grid cells vary)');
+        for (const [part, min] of Object.entries(P.min)) ok(r.parts[part].meshes > 0 && r.parts[part].px >= min, name + ': ' + part + ' is visible in the fixed pose (' + r.parts[part].px + ' px >= ' + min + ')');
+        if (shots) await page.screenshot({ path: path.join(shots, 's6-' + name + '.jpg'), type: 'jpeg', quality: 78 });
+      }
+      const credit = await page.evaluate(() => { const e = document.querySelector('.v3d-credit'); if (!e) return null; const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return { text: e.textContent, ok: r.width > 20 && r.height > 6 && r.right <= innerWidth && r.bottom <= innerHeight && cs.visibility === 'visible' && cs.display !== 'none' && cs.pointerEvents === 'none', want: KOS.t('view3d.credit.osm') }; });
+      ok(credit && credit.ok && credit.text === credit.want && /OpenStreetMap/.test(credit.text), 'the OSM credit line is on screen, readable, pointer-events none (' + (credit && credit.text) + ')');
+      ok(errs.length === 0, 'scenery session: no console.error / pageerror / failed request' + (errs.length ? ' (' + errs.slice(0, 4).join(' | ') + ')' : ''));
+      await ctx.close();
+    }
+
     // ---- 4. offline after the first open (service worker + warm-up manifest)
     {
       const errs = [], reqs = [];
@@ -292,6 +432,7 @@ async function partB() {
 
 (async () => {
   await partA();
+  if (esmDir) fs.rmSync(esmDir, { recursive: true, force: true });
   await partB();
   if (fails) { console.error(fails + ' check(s) failed'); process.exit(1); }
   console.log('view3d test passed');

@@ -1,10 +1,13 @@
 {
- "v3": "7f420b81c3f6",
+ "v3": "689e826dd34a",
  "files": [
   "CREDITS.md",
+  "data/roles.json",
+  "data/scenery-true.json",
   "index.js",
   "ocean.js",
   "quality.js",
+  "scenery.js",
   "vendor/LICENSE-three.txt",
   "vendor/addons/Sky.js",
   "vendor/addons/Water.js",
