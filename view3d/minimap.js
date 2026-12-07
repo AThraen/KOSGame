@@ -1,7 +1,7 @@
 // KØS SEJL 3D - minimap.js (spec 11.3): the corner map. A plain 2D canvas, no three.js.
 //   createMinimap({ layer, World, venue, course, tr, onTap }) -> { update(f, dt), toggle(), show(on), enlarge(), resize(), dispose(), el, debug }
 // Placement (css/view3d.css): landscape = left edge, 125 px above the bottom (the steering pads and the tiller own the corner), portrait = top-left. North up. The water and land silhouette (venue.land, breakwaters, piers from KOS.World) is pre-rendered into an offscreen canvas for the
-// current window: the course box + 20 m in a race, 300 m around the player in free sailing (re-rendered when the player leaves the middle).
+// current window: feed.mapWindow if the mode gives one, else the course box + 20 m in a race, else 300 m around the player (re-rendered when the player leaves the middle).
 // On top, every frame: start and finish lines, marks, the next mark (ring + dotted line), laylines (the mode's L toggle), AI dots by hull
 // colour, the player arrow, a wind arrow and the N. Reads the feed only. The OSM credit is the view's (index.js), it covers this data too.
 const TAU = Math.PI * 2;
@@ -21,6 +21,25 @@ export function courseWindow(course, me) {
   return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, half };
 }
 
+/**
+ * Which window the map shows (spec 5.1 / 3.1), by priority: feed.mapWindow {cx,cy,half} (a mode's chart box, dock basin, arena), then the course window
+ * of a race, then 300 m around the player. Pure: returns `cur` itself while it is still right, else a new window tagged with its source.
+ */
+export function pickWindow(f, cur) {
+  const mw = f && f.mapWindow, me = f && f.me;
+  if (mw && isFinite(mw.cx) && isFinite(mw.cy) && isFinite(mw.half) && mw.half > 0) {
+    if (cur && cur.src === 'feed' && cur.cx === mw.cx && cur.cy === mw.cy && cur.half === mw.half) return cur;
+    return { cx: mw.cx, cy: mw.cy, half: mw.half, src: 'feed' };
+  }
+  if (f && f.course) {
+    if (cur && cur.src === 'course' && cur.course === f.course) return cur; // the course box is fixed for the race (it was framed with the player at the start)
+    return Object.assign(courseWindow(f.course, me), { src: 'course', course: f.course });
+  }
+  if (!me) return cur;
+  if (cur && cur.src === 'free' && Math.abs(me.x - cur.cx) <= 60 && Math.abs(me.y - cur.cy) <= 60) return cur;
+  return { cx: me.x, cy: me.y, half: 150, src: 'free' };
+}
+
 /** The two laylines of a mark: heading of a boat on each, the far end 600 m away. Same formula as the 2D scene (noGo + 4 deg). */
 export function laylineEnds(mark, windDir, noGo) {
   const ang = (noGo || 45 * Math.PI / 180) + 4 * Math.PI / 180, out = [];
@@ -38,7 +57,7 @@ export function createMinimap({ layer, World, venue, course, me, tr, onTap }) {
   const g = el.getContext('2d');
   const cache = doc.createElement('canvas'); cache.width = cache.height = CACHE_PX;
   const cg = cache.getContext('2d');
-  let win = null, free = !course, visible = true, big = 0, size = 0, dpr = 1, destroyed = false, lastNext = null, renders = 0;
+  let win = null, visible = true, big = 0, size = 0, dpr = 1, destroyed = false, lastNext = null, renders = 0;
   const G = (World && World.global) || {};
   const polys = { land: ((venue && venue.land) || [G.coast].concat(G.islands || [])).filter(Boolean), bw: G.breakwaters || [], piers: G.piers || [] };
 
@@ -57,7 +76,7 @@ export function createMinimap({ layer, World, venue, course, me, tr, onTap }) {
     for (const p of polys.piers) drawPoly(cg, p, COLORS.pier, s);
   }
   function setWindow(w) { win = w; renderCache(); }
-  if (course) setWindow(courseWindow(course, me));
+  if (course) setWindow(pickWindow({ course, me }, null));
 
   function resize() {
     if (destroyed) return;
@@ -85,7 +104,8 @@ export function createMinimap({ layer, World, venue, course, me, tr, onTap }) {
     if (destroyed || !visible) return;
     if (big > 0) { big -= dt * 1000; if (big <= 0) { big = 0; resize(); } }
     const me = f.me;
-    if (free && (!win || Math.abs(me.x - win.cx) > 60 || Math.abs(me.y - win.cy) > 60)) setWindow({ cx: me.x, cy: me.y, half: 150 });
+    const nw = pickWindow(f, win);
+    if (nw !== win && nw) setWindow(nw);
     if (!win) return;
     const S = size * dpr, s = S / (win.half * 2);
     const X = x => (x - win.cx) * s + S / 2, Y = y => (y - win.cy) * s + S / 2;

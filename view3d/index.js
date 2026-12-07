@@ -223,10 +223,12 @@ export function create(host, feed, opts) {
     }
     let mv = null;
     if (me.hidden) { const hv = views.get(me); if (hv) hideView(hv); } else mv = boatView(me, true);
-    const fc = f.cam && f.cam.focus, fv = fc && views.get(fc);
+    const fcam = f.cam || null, fc = fcam && fcam.focus, fv = fc && views.get(fc);
+    // the camera actually in use: a mode can force one, and the cockpit is only the player's own eye (spec 5.1)
+    const effCam = fcam && IDS.includes(fcam.force) ? fcam.force : camId, ownEye = !fc || fc === me, camNow = effCam === 'cockpit' && !ownEye ? 'chase' : effCam;
     const camModel = (fv && fv.model.root.visible && fv.model) || (mv && mv.model) || anchorModel(me);
     camModel.root.updateMatrixWorld(true);
-    camera.layers.enable(0); if (camId === 'cockpit') camera.layers.disable(1); else camera.layers.enable(1); // the player's vest and arms show from outside only
+    camera.layers.enable(0); if (camNow === 'cockpit') camera.layers.disable(1); else camera.layers.enable(1); // the player's vest and arms show from outside only
     if (layerHost) layerHost.update(f.layers, t, dt, waves, f);
     if (ocean.setVenue) ocean.setVenue(f.venue);
     if (marks && f.course) { marks.update(t, waves, f.wind.dir != null ? f.wind.dir : f.wind.base.dir, f.hud.nextMark()); if (preset.id === 'low') marks.beacon.visible = false; } // the beacon is high and med only (spec 11.2)
@@ -235,7 +237,7 @@ export function create(host, feed, opts) {
       camera.position.set(p.x, p.eye, p.y); camera.lookAt(p.tx, p.th, p.ty);
       if (p.fov && camera.fov !== p.fov) { camera.fov = p.fov; camera.updateProjectionMatrix(); }
     } else {
-      cams.update(dt, { me, model: camModel, t, windDir: f.wind.dir != null ? f.wind.dir : f.wind.base.dir, course: f.course, phase: f.state && f.state.phase });
+      cams.update(dt, { me, model: camModel, t, windDir: f.wind.dir != null ? f.wind.dir : f.wind.base.dir, course: f.course, phase: f.state && f.state.phase, focus: fc || null, frame: fcam && fcam.frame || null, force: fcam && fcam.force || null });
     }
     camera.updateMatrixWorld(true);
     if (hud) hud.update(f, dt, camera);
