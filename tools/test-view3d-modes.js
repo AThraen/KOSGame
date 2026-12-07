@@ -138,7 +138,7 @@ async function partA() {
   };
   {
     const V = loadFacade();
-    // independent copy of the rollout state after M6: the eight sailing classes have a model, the four sail kinds, the race, the school and the dock are open
+    // independent copy of the rollout state after M7: the eight sailing classes have a model, the four sail kinds, the race, the school, the dock and the RIB missions are open
     const MODELED = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70', 'rib'];
     const CLASSES = ['opti', 'tera', 'feva', 'zest', 'ilca', '29er', 'hboat', 'j70', 'rib', 'generic', undefined];
     const MODES = ['sail', 'race', 'school', 'dock', 'rib', 'nav', 'soslag', 'halloween', 'rowschool', 'capsize', 'knots', 'quiz', 'rigging', 'shed', 'rings'];
@@ -150,7 +150,7 @@ async function partA() {
       const host = { boat }, a = { mode, params: kind ? { kind } : {} };
       if (live === 1) host.live = {}; if (live === 2) a.liveRace = true;
       const f = fam === undefined ? mode : fam;
-      const w = !live && MODELED.includes(boat) && open(mode, kind, f) && (boat !== 'rib' || (mode === 'sail' && f === 'sail') || (mode === 'dock' && f === 'dock')); // M4: the RIB in sail free-sail; M6: and in dock
+      const w = !live && ((mode === 'rib' && f === 'rib') || (MODELED.includes(boat) && open(mode, kind, f) && (boat !== 'rib' || (mode === 'sail' && f === 'sail') || (mode === 'dock' && f === 'dock')))); // M4: the RIB in sail free-sail; M6: and in dock; M7: the RIB missions are always the RIB, whatever the player's own boat
       n++;
       if (V.eligible(host, a, fam) !== w) bad.push([mode, kind, boat, live, fam].join('/'));
     }

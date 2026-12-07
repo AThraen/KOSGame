@@ -1,5 +1,5 @@
 {
- "v3": "baebef9da484",
+ "v3": "f6c16cc2db85",
  "files": [
   "CREDITS.md",
   "boats/classes.json",
@@ -21,6 +21,7 @@
   "data/roles.json",
   "data/scenery-true.json",
   "effects.js",
+  "flash.js",
   "hud.js",
   "index.js",
   "layers/common.js",

@@ -329,9 +329,14 @@
     }
     applyZoom();
 
+    // ---- 3D view: the offer (button, portrait-menu item, binding) comes from KOS.View3D.offer(); on only where the family table says so (every mission)
+    const o3d = KOS.View3D ? KOS.View3D.offer(host, activity, 'rib') : null;
+    const v3d = !!(o3d && o3d.on);
+
     // ---- controls + HUD + panels
     const ctrl = KOS.Input.attach(host.layer, { layout: 'rib', pauseButton: false, autoTrim: false,
-      extraButtons: M.button ? [{ id: 'action', icon: M.button.icon, labelKey: M.button.key }] : [] });
+      extraButtons: (M.button ? [{ id: 'action', icon: M.button.icon, labelKey: M.button.key }] : []).concat(v3d ? [o3d.extraButton] : []) });
+    if (v3d) { o3d.bind(ctrl); host.menuItems = (host.menuItems || []).concat(o3d.menuItem); }
     const hud = KOS.UI.hud(host.layer, M.hud || ['speed', 'timer']);
     const card = document.createElement('div');
     card.className = 'rib-card';
@@ -356,7 +361,7 @@
     // ==================================================================== small helpers
     function sfx(name, o) { try { if (KOS.Audio) KOS.Audio.play(name, o); } catch (e) { /* optional */ } }
     function fx() { return scene.effects; }
-    function floatText(str, color, x, y, size) { if (fx()) fx().text(x != null ? x : boat.x, y != null ? y : boat.y - 2, str, { color: color || '#fff', size: size || 22 }); }
+    function floatText(str, color, x, y, size) { if (fx()) fx().text(x != null ? x : boat.x, y != null ? y : boat.y - 2, str, { color: color || '#fff', size: size || 22 }); if (KOS.View3D && KOS.View3D.active) KOS.View3D.text(str, color, x != null ? x : boat.x, y != null ? y : boat.y - 2); }
     function tip(key, vars, force) {
       if (S.tips[key] && !force) return;
       if (S.time - S.tipT < 5 && !force) return;
@@ -684,6 +689,13 @@
           if (d < 1.4) return { rudder: 0, throttle: U.clamp(-boat.speed * 0.4, -0.3, 0.3) };
           return drive(PARK.x, PARK.y, Math.min(AS.zoneKn - 1, 1.2 + d * 0.25), { brake: 0.3 });
         },
+        zones3d(zel) { // the 3D view: the next two rings, the pontoon box
+          steps.forEach((s, k) => {
+            if (s.type !== 'ring' || k < i || k > i + 1) return;
+            const e = zel('ring' + k, 'disc'); e.x = s.x; e.y = s.y; e.r = AS.ring; e.color = s.yellow ? '#ffd25e' : '#7ddcff'; e.dash = true; e.fill = k === i ? 0.18 : 0.07; e.pulse = k === i;
+          });
+          const e = zel('park', 'box'); e.x = PARK.x; e.y = PARK.y; e.w = PARK.wid; e.h = PARK.len; e.rot = PARK.h; e.color = '#3ee08f'; e.dash = true; e.fill = cur() && cur().type === 'park' ? 0.2 : 0.07;
+        },
         draw(ctx, sc) {
           const tm = sc.t, mpp = sc.mpp;
           steps.forEach((s, k) => { if (s.type === 'ring' && k >= i && k <= i + 1) drawRing(ctx, s.x, s.y, AS.ring, k === i, s.yellow, tm, mpp, String(k + 1)); });
@@ -724,6 +736,7 @@
         },
         hudData(d) { d.custom = { optis: chain.length + '<small>/' + n + '</small>' }; },
         bot() { return towBot(n); },
+        zones3d(zel) { homeRing3d(zel, chain.length === n); },
         draw(ctx, sc) { drawHome(ctx, sc, chain.length === n); },
       };
     }
@@ -839,6 +852,16 @@
           if (db < 0.8) return { rudder: U.clamp(U.angDiff(boat.heading, wind.dir) * 2, -1, 1), throttle: U.clamp(0.04 - boat.speed * 0.25, -0.15, 0.15) };
           return drive(B.x, B.y, Math.min(AS.helpKn + 1.5, 0.5 + db * 0.4), { brake: 0.5, min: 0.5 });
         },
+        zones3d(zel) { // the 3D view: the green lee wedge (two halves, a sector turns the short way) and the red windward one, the hold ring
+          const o = cur(); if (!o || (o.state !== 'capsized' && o.state !== 'righting')) return;
+          if (assist !== 'pro') {
+            const dwh = wind.dir + PI, half = Math.acos(U.clamp(AS.lee, -0.9, 0.9));
+            const a = zel('lee1', 'sector'); a.x = o.x; a.y = o.y; a.r = 22; a.h1 = dwh - half; a.h2 = dwh; a.color = '#3ee08f'; a.fill = 0.16;
+            const b = zel('lee2', 'sector'); b.x = o.x; b.y = o.y; b.r = 22; b.h1 = dwh; b.h2 = dwh + half; b.color = '#3ee08f'; b.fill = 0.16;
+            const c = zel('lee3', 'sector'); c.x = o.x; c.y = o.y; c.r = 17.6; c.h1 = wind.dir - 0.9; c.h2 = wind.dir + 0.9; c.color = '#ff4d5e'; c.fill = 0.1;
+          }
+          if (S.holdT > 0 || S.canHelp) holdRing3d(zel, 'hold', o.x, o.y, 5, S.holdT / AS.helpT);
+        },
         draw(ctx, sc) {
           const o = cur(); if (!o || (o.state !== 'capsized' && o.state !== 'righting')) return;
           drawLeeWedge(ctx, o, sc);
@@ -923,6 +946,14 @@
           if (d < 1.6 && Math.abs(boat.speed) < 0.5) { S.botAction = true; drop(); return { rudder: 0, throttle: 0 }; }
           if (d < 9) { const f = U.vec(boat.heading), hl = boat.cls.length / 2; return drive(tg.x + f.x * hl, tg.y + f.y * hl, 1.4 + d * 0.3, { brake: 0.3, min: 0.5 }); }
           return drive(tg.x, tg.y, 22, { brake: 0.22, min: 0.8 });
+        },
+        zones3d(zel) { // the 3D view: the bull's-eye of every target still to do (the next one pulses)
+          targets.forEach((tg, k) => {
+            if (tg.done) return;
+            const act = k === i, d = zel('t' + k + 'd', 'disc'); d.x = tg.x; d.y = tg.y; d.r = AS.markR; d.color = '#ff7a3d'; d.fill = act ? 0.2 : 0.07; d.dash = act; d.pulse = act;
+            const r1 = zel('t' + k + 'a', 'ring'); r1.x = tg.x; r1.y = tg.y; r1.r = AS.markR * 0.67; r1.color = '#ffffff';
+            const r2 = zel('t' + k + 'b', 'ring'); r2.x = tg.x; r2.y = tg.y; r2.r = AS.markR * 0.34; r2.color = '#ffd25e';
+          });
         },
         draw(ctx, sc) {
           targets.forEach((tg, k) => { if (!tg.done) drawTargetCross(ctx, tg, AS.markR, k === i, sc, String(k + 1)); });
@@ -1030,6 +1061,9 @@
           S.botAction = !!(b && dist(b, boat) < 30);
           if (S.botAction) shout();
           return drive(tx, ty, 8, { brake: 0.35 });
+        },
+        zones3d(zel) { // the 3D view: the shouting-distance ring round the RIB (amber while somebody needs a shout)
+          const e = zel('shout', 'ring'); e.x = boat.x; e.y = boat.y; e.r = assist === 'easy' ? 42 : 32; e.color = fleet.some(x => x.problem) ? '#ffd25e' : '#8896ab'; e.dash = true;
         },
         drawScreen(ctx, sc) {
           for (const b of fleet) if (b.problem) drawProblem(ctx, sc, b);
@@ -1167,6 +1201,7 @@
           if (chain.length >= want || (nf && chain.length && dist(nf, boat) > 140)) return towBot(chain.length);
           return towBot(chain.length + 1);
         },
+        zones3d(zel) { homeRing3d(zel, chain.length > 0); },
         draw(ctx, sc) { drawHome(ctx, sc, chain.length > 0); },
         drawScreen(ctx, sc) { drawStorm(ctx, sc, U.clamp(S.time / T, 0, 1)); },
       };
@@ -1574,8 +1609,117 @@
       const club = Math.hypot(boat.x - 60, boat.y + 20);
       try { KOS.Audio.ambient({ wind: wind.speed, waves: U.clamp(0.25 + wind.speed / 22 + Math.abs(boat.speed) / 14, 0, 1), harbor: isBay ? U.clamp(1 - club / 350, 0, 0.8) : 0 }); } catch (e) { /* optional */ }
     }
-    function render(alpha) { scene.render(alpha); }
+    function render(alpha) { if (!KOS.View3D || !KOS.View3D.frame(alpha)) scene.render(alpha); }
+
+    // ==================================================================== the 3D view's feed (view-3d modes spec 9.5)
+    // Read-only: live references and a few pooled scratch objects, refreshed once per sim tick (r3dT), nothing allocated per frame except what KOS.Physics.stern/bow return. The layers:
+    //   ropes    the towline, one element per dinghy on the line from ropeGeom(): ends, the sideways control point (sag, plus the shiver of a strained line), the colour class (white, amber, red);
+    //            a tangled line (S.foul) is two loose loops and a coil at the stern
+    //   zones    the slow-zone polygon (SLOW, bay), the pontoon box, the rings of the learn course, the home ring, the bull's-eyes of the mark-laying, the lee wedges and the hold rings of a rescue,
+    //            the glow round free dinghies waiting for a tow, the red warning pulse, the coach's shouting ring
+    //   marks    the committee boat, the coach course marks and the marks the player drops (a dropped mark falls from the stern: drop = height)
+    //   pickups  the gear in the water (the live items array: state drift | saved | lost, t)
+    //   people   the sailor of a capsized dinghy, in the water beside the hull; during the hold he climbs the board (lift keyed on S.holdT)
+    // feed.sky (storm only): { dark: S.time / T, flash: S.flash } - the squall darkens the sky, the 3D view ramps the flash itself (view3d/flash.js).
+    const boats3d = [boat].concat(optis, fleet), sinp = Math.sin, cosp = Math.cos;
+    let r3dT = -1;
+    const ropes3d = [], zones3d = [], people3d = [], marks3d = [], ropePool = [], knotPool = [], ropeG3d = [], zpool = new Map(), sailorPool = new WeakMap(), markPool = new WeakMap();
+    const slowPts = isBay ? SLOW.map(p => ({ x: p[0], y: p[1] })) : null;
+    const ROPE_COL = { '#f4f1e6': 0xf4f1e6, '#ffd25e': 0xffd25e, '#ff4d5e': 0xff4d5e };
+    const MARK_KIND = { pin: 'pin', committee: 'committee', orange: 'orange', gate: 'yellow' };
+    const lxOf = (b, lx, ly) => b.x + sinp(b.heading + PI / 2) * lx - sinp(b.heading) * ly;   // boat-local (lx starboard, ly aft) -> world
+    const lyOf = (b, lx, ly) => b.y + sinp(b.heading) * lx + cosp(b.heading) * ly;
+    // a pooled zone element by key (the same object every tick, so the layer keeps its mesh); it is part of this tick's list from now on
+    function zel(key, type) {
+      let e = zpool.get(key);
+      if (!e) { e = { type, x: 0, y: 0, r: 1, color: '#ffffff', active: true }; zpool.set(key, e); }
+      zones3d.push(e);
+      return e;
+    }
+    function homeRing3d(zel_, on) { const e = zel_('home', 'ring'); e.x = HOME.x; e.y = HOME.y; e.r = HOME.r + (assist === 'easy' ? 4 : 0); e.color = on ? '#3ee08f' : '#2a8f63'; e.dash = true; e.pulse = on; }
+    // a hold ring (2D drawHoldRing): the full ring and a disc that grows with the progress (grow 0..1 scales it, no rebuild)
+    function holdRing3d(zel_, key, x, y, r, frac) {
+      const a = zel_(key + 'R', 'ring'); a.x = x; a.y = y; a.r = r; a.color = '#3ee08f';
+      const d = zel_(key + 'D', 'disc'); d.x = x; d.y = y; d.r = r; d.color = '#3ee08f'; d.fill = 0.4; d.grow = Math.max(0.02, U.clamp(frac, 0, 1));
+    }
+    function refresh3d() {
+      if (r3dT === env.t) return;
+      r3dT = env.t;
+      // the towline
+      const rg = ropeGeom(chain, boat, AS, ropeG3d);
+      ropes3d.length = 0;
+      for (let i = 0; i < rg.length; i++) {
+        const g = rg[i], e = ropePool[i] || (ropePool[i] = { a: { x: 0, y: 0, z: 0.55 }, b: { x: 0, y: 0, z: 0.35 }, mid: { x: 0, y: 0 }, slack: 0, tension: 0, color: 0xf4f1e6 });
+        const j = g.jit ? sinp(env.t * 70 + i) * g.jit : 0;
+        e.a.x = g.A.x; e.a.y = g.A.y; e.b.x = g.B.x; e.b.y = g.B.y;
+        e.mid.x = g.mid.x - g.ny * j; e.mid.y = g.mid.y + g.nx * j;
+        e.slack = Math.min(0.5, Math.abs(g.sag) * 0.25); e.tension = g.q; e.color = ROPE_COL[g.col];
+        ropes3d.push(e);
+      }
+      if (S.foul) {
+        const st = KOS.Physics.stern(boat);
+        for (let k = 0; k < 2; k++) {
+          const e = knotPool[k] || (knotPool[k] = { a: { x: 0, y: 0, z: 0.5 }, b: { x: 0, y: 0, z: 0.45 }, slack: 0.3, coil: 0, color: 0xf4f1e6 });
+          const a0 = k * 2.1 + env.t * 0.6;
+          e.a.x = st.x + cosp(a0) * 0.45; e.a.y = st.y + sinp(a0) * 0.45; e.b.x = st.x - cosp(a0 + 1) * 0.5; e.b.y = st.y - sinp(a0 + 1) * 0.5; e.coil = k ? 0 : 0.32;
+          ropes3d.push(e);
+        }
+      }
+      // the zones
+      zones3d.length = 0;
+      if (slowPts) { const e = zel('slow', 'poly'); e.pts = slowPts; e.color = S.inZone ? '#ffd25e' : '#d9a83a'; e.dash = true; e.fill = 0.1; }
+      if (S.overT > 0.15) { const e = zel('over', 'ring'); e.x = boat.x; e.y = boat.y; e.r = 5 + sinp(env.t * 6); e.color = '#ff4d5e'; }
+      if (M.zones3d) M.zones3d(zel);
+      if (P.kind === 'tow' || P.kind === 'storm') for (const o of optis) { if (o.state !== 'free' || o.hidden) continue; const e = zel('glow' + o.idx, 'ring'); e.x = o.x; e.y = o.y; e.r = 3; e.color = '#ffd25e'; e.pulse = true; }
+      if (S.foul) { const st = KOS.Physics.stern(boat); holdRing3d(zel, 'fix', st.x, st.y, 3.4, S.fixT / AS.fixT); }
+      // the sailors of capsized dinghies
+      people3d.length = 0;
+      for (const o of optis) {
+        if (!o.capsized || o.hidden) continue;
+        let e = sailorPool.get(o);
+        if (!e) sailorPool.set(o, e = { x: 0, y: 0, kind: 'mob', heading: 0, cap: 0xffd25e, ph: o.ph || 0, state: 'tread', lift: 0 });
+        const fr = o.state === 'righting' ? 1 : U.clamp(S.holdT / AS.helpT, 0, 1);
+        e.x = lxOf(o, 0.95 - 0.55 * fr, 0.1); e.y = lyOf(o, 0.95 - 0.55 * fr, 0.1); e.heading = o.heading; e.lift = 0.5 * fr;
+        people3d.push(e);
+      }
+      // the marks
+      marks3d.length = 0;
+      for (const m of marks) {
+        let e = markPool.get(m);
+        if (!e) markPool.set(m, e = { x: 0, y: 0, kind: MARK_KIND[m.kind] || 'orange', label: m.label, heading: 0, drop: 0 });
+        e.x = m.x; e.y = m.y; e.heading = m.heading || 0;
+        e.drop = m.t != null ? Math.max(0, 0.9 - 4.9 * m.t * m.t) : 0; // a dropped mark falls from the stern (0.9 m) in 0.43 s
+        marks3d.push(e);
+      }
+    }
+    const layers3d = [
+      { key: 'ropes', type: 'ropes', get list() { refresh3d(); return ropes3d; } },
+      { key: 'zones', type: 'zones', get list() { refresh3d(); return zones3d; } },
+      { key: 'marks', type: 'marks', get list() { refresh3d(); return marks3d; } },
+      { key: 'pickups', type: 'pickups', list: items },
+      { key: 'people', type: 'people', get list() { refresh3d(); return people3d; } },
+    ];
+    // the storm's sky: dark follows the squall clock, flash is S.flash (view3d/flash.js ramps it); other missions have no sky entry
+    const sky3d = { dark: 0, flash: 0 };
+    const mapWin3d = { cx: 0, cy: 0, half: 70 };
+    const feed3d = {
+      venue, wind, boats: boats3d, me: boat, course: null, marks: [], layers: layers3d, state: S, assist, clsId: 'rib', family: 'rib', classes: ['rib', 'opti'],
+      cam: { default: 'chase', frame: currentTarget },
+      get sky() { if (P.kind !== 'storm') return null; sky3d.dark = U.clamp(S.time / AS.stormT, 0, 1); sky3d.flash = S.flash; return sky3d; },
+      get mapWindow() { // the mission area: the middle of the RIB and its next target, wide enough for both
+        const tg = currentTarget(), cx = tg ? (boat.x + tg.x) / 2 : boat.x, cy = tg ? (boat.y + tg.y) / 2 : boat.y;
+        mapWin3d.cx = cx; mapWin3d.cy = cy; mapWin3d.half = tg ? U.clamp(Math.hypot(boat.x - tg.x, boat.y - tg.y) * 0.65 + 35, 60, 400) : (M.span || 70);
+        return mapWin3d;
+      },
+      get t() { return env.t; },
+      hud: { nextMark: currentTarget, place() { return 0; }, raceT() { return S.time; }, noGo() { return false; }, laylines() { return null; } },
+    };
+    function view3dFeed() { return feed3d; }
+    // back to 2D: after the intro the camera follows the RIB again (during it the overview fit stays); the facade then sizes the canvas (onResize) and draws one frame
+    function view3dReturn2D() { if (S.phase !== 'intro') { scene.follow(boat); scene._snap = false; } }
+
     function destroy() {
+      if (KOS.View3D) KOS.View3D.detach();
       for (const k in handlers) KOS.Events.off(k, handlers[k]);
       host.layer.removeEventListener('wheel', onWheel);
       if (coachIntro) coachIntro.close(true);
@@ -1587,16 +1731,18 @@
     }
     function pause() { try { KOS.Audio.ambient(null); KOS.Audio.engine(null); } catch (e) { /* optional */ } }
     function resume() { ambient(); try { KOS.Audio.engine(boat.throttle); } catch (e) { /* optional */ } }
-    function onResize() { scene.resize(); applyZoom(); }
+    function onResize() { scene.resize(); applyZoom(); if (KOS.View3D) KOS.View3D.resize(); }
 
     // ---- test hooks
     let autopilot = false;
     function setAutopilot(on) { autopilot = !!on; if (!on) S.botAction = false; }
     function skipIntro() { if (coachIntro) { coachIntro.close(true); coachIntro = null; } endIntro(); }
 
-    return { start, update, render, destroy, pause, resume, onResize, boat, scene, state: S, ctrl, mission: M, optis, chain, fleet, items, marks,
-      setAutopilot, skipIntro, get controls() { return controls; },
-      debug: { ropeGeom: () => ropeGeom(chain, boat, AS), AS } };
+    const inst = { start, update, render, destroy, pause, resume, onResize, boat, scene, state: S, ctrl, mission: M, optis, chain, fleet, items, marks,
+      setAutopilot, skipIntro, view3dFeed, view3dReturn2D, get controls() { return controls; },
+      debug: { ropeGeom: () => ropeGeom(chain, boat, AS), AS, refresh3d: () => { r3dT = -1; refresh3d(); } } }; // refresh3d: tests that set the state by hand and then read the layers
+    if (v3d) KOS.View3D.attach(inst, host);
+    return inst;
   }
 
   // ======================================================================== the towline's geometry (pure; drawRopes and the 3D view's ropes layer both read it)
