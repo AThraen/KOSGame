@@ -306,6 +306,10 @@
     applyZoom();
     scene.fixedZoom = scene.baseZoom() * 0.3; // start zoomed out; eases in when the intro ends
 
+    // ---- 3D view: only the Optimist in free sailing, on a build/page where KOS.View3D.available() (http(s), true map, WebGL2, tier >= 1)
+    const V3D_BTN = { id: 'view3d', icon: 'cube', labelKey: 'view3d.btn.aria', key: 'V' };
+    const v3d = !!(KOS.View3D && KOS.View3D.available() && KOS.View3D.eligible(host, activity));
+
     // ---- controls (pause is App's own button top-left, so Input's is off)
     const aidOpts = isRib ? {} : KOS.SailAids.inputOpts(cls, assist); // daggerboard button + jib slider on Normal/Pro
     const ctrl = KOS.Input.attach(host.layer, Object.assign({
@@ -313,9 +317,14 @@
       spinnaker: cls.hasSpinnaker !== 'none', spinnakerKind: cls.hasSpinnaker === 'asym' ? 'gennaker' : 'spi',
       hike: !isRib && assist !== 'easy', hikeKeel: !!cls.keel, // keelboats: "Ud på kanten" (crew on the rail)
       autoTrim: controls.autoTrim, pauseButton: false,
-      extraButtons: P.kind === 'free' ? [{ id: 'done', icon: 'check', labelKey: 'sail.btn.done' }] : [],
+      extraButtons: (P.kind === 'free' ? [{ id: 'done', icon: 'check', labelKey: 'sail.btn.done' }] : []).concat(v3d ? [V3D_BTN] : []),
     }, aidOpts));
     ctrl.on('done', () => endFree());
+    // 3D view (view-3d spec 5.5): the round button above and a portrait-menu item (css hides the round one in portrait phones)
+    if (v3d) {
+      ctrl.on('view3d', () => KOS.View3D.set(!KOS.View3D.active));
+      host.menuItems = [{ id: 'view3d', icon: 'cube', labelKey: 'view3d.btn.aria', show: () => KOS.View3D.available(), on: () => KOS.View3D.active, run: () => KOS.View3D.set(!KOS.View3D.active) }];
+    }
     const aids = isRib ? null : KOS.SailAids.create({ ctrl, boat, assist, coach: txt => { S.tipT = S.time; KOS.UI.coach(txt, { ms: 5600 }); } });
 
     // ---- HUD
@@ -876,9 +885,18 @@
       try { KOS.Audio.ambient({ wind: boat.tws || P.windKn, waves: U.clamp(0.25 + (boat.tws || P.windKn) / 22 + Math.abs(boat.speed) / 12, 0, 1), harbor: U.clamp(1 - club / 350, 0, 0.8) }); } catch (e) { /* optional */ }
     }
 
-    function render(alpha) { scene.render(alpha); }
+    function render(alpha) { if (!KOS.View3D || !KOS.View3D.frame(alpha)) scene.render(alpha); }
+
+    // the read-only feed the 3D view draws from (view-3d spec 5.3): live references, no copies; free sailing has no course and no marks
+    function view3dFeed() {
+      return {
+        venue, wind, boats: [boat], me: boat, course: null, marks: [], state: S, assist, clsId, t: env.t,
+        hud: { nextMark() { return null; }, place() { return 0; }, raceT() { return S.time; } },
+      };
+    }
 
     function destroy() {
+      if (KOS.View3D) KOS.View3D.detach();
       for (const k in handlers) KOS.Events.off(k, handlers[k]);
       host.layer.removeEventListener('wheel', onWheel);
       if (introCd) introCd.cancel();
@@ -892,7 +910,7 @@
     }
     function pause() { try { KOS.Audio.ambient(null); KOS.Audio.engine(null); } catch (e) { /* optional */ } }
     function resume() { ambient(); if (isRib) { try { KOS.Audio.engine(boat.throttle); } catch (e) { /* optional */ } } }
-    function onResize() { scene.resize(); applyZoom(); }
+    function onResize() { scene.resize(); applyZoom(); if (KOS.View3D) KOS.View3D.resize(); }
 
     // ---- test hook: let KOS.AI sail the player's boat (used by tools to play a level to the end headless)
     let autopilot = null;
@@ -910,7 +928,9 @@
     function skipIntro() { if (introCd) { introCd.cancel(); introCd = null; } if (S.phase === 'intro') S.phase = 'go'; scene.fixedZoom = null; }
 
     // exposed for tests / tools: tools/autoplay.js uses setAutopilot + skipIntro to play a level to the end headless
-    return { start, update, render, destroy, pause, resume, onResize, boat, scene, state: S, ctrl, setAutopilot, skipIntro, get controls() { return controls; } };
+    const inst = { start, update, render, destroy, pause, resume, onResize, boat, scene, state: S, ctrl, setAutopilot, skipIntro, view3dFeed, get controls() { return controls; } };
+    if (v3d) KOS.View3D.attach(inst, host);
+    return inst;
   }
 
   KOS.SailMode = { legSpeed, routeTime, starsFor }; // shared helpers other modes may reuse

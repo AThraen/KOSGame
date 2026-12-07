@@ -1,0 +1,272 @@
+// KØS SEJL 3D - ocean.js
+// Sky (Preetham, baked once into a cube map), a sum of gentle directional waves evaluated identically in JS (to rock the boats) and in
+// the water shaders, and three water renderers picked by the quality preset (spec 13.2):
+//   'reflect'  three.js Water.js (planar reflection pass, normal map) with the wave sum on top        (high)
+//   'shader'   our own water shader, wave displacement + sky-gradient fresnel + sun glitter, no pass  (med)
+//   'flat'     the same shader on a coarse grid with a flat normal: animated colour only              (low)
+// Game frame: x east, y south; 3D: X = x, Z = y, Y up. Cleaned up from the prototype (proto/3d/js/ocean.js, world.js).
+import * as THREE from './vendor/three.module.min.js';
+import { Sky } from './vendor/addons/Sky.js';
+import { Water } from './vendor/addons/Water.js';
+
+const G = 9.81;
+const N = 7;
+
+export function sunDirection(azDeg, elDeg) {
+  const A = THREE.MathUtils.degToRad(azDeg), E = THREE.MathUtils.degToRad(elDeg);
+  return new THREE.Vector3(Math.sin(A) * Math.cos(E), Math.sin(E), -Math.cos(A) * Math.cos(E));
+}
+
+export class Waves {
+  constructor(windDirFrom, windKn) {
+    this.a = new Float32Array(N * 4); // dir.x, dir.z, k, amplitude
+    this.b = new Float32Array(N * 4); // omega, phase, -, -
+    this.set(windDirFrom, windKn);
+  }
+  set(windDirFrom, windKn) {
+    const travel = windDirFrom + Math.PI; // waves travel TOWARDS wind direction + PI
+    const s = Math.min(1.6, Math.max(0.35, windKn / 9)); // sea state scales with the breeze
+    // [wavelength m, amplitude m, angle offset deg, phase]
+    const spec = [
+      [26, 0.065, 12, 0.3], [13, 0.07, -8, 1.7], [8.5, 0.05, 28, 4.1], [5.6, 0.032, -33, 2.2],
+      [3.7, 0.02, 47, 5.3], [2.4, 0.012, -20, 0.9], [1.6, 0.007, 65, 3.3],
+    ];
+    spec.forEach(([L, A, off, ph], i) => {
+      const ang = travel + off * Math.PI / 180;
+      const k = 2 * Math.PI / L;
+      this.a.set([Math.sin(ang), -Math.cos(ang), k, A * s * 1.7], i * 4);
+      this.b.set([Math.sqrt(G * k), ph, 0, 0], i * 4);
+    });
+  }
+  /** Water height (m) at world X, Z and time t. */
+  height(x, z, t) {
+    let h = 0;
+    for (let i = 0; i < N; i++) {
+      const o = i * 4;
+      h += this.a[o + 3] * Math.sin(this.a[o + 2] * (this.a[o] * x + this.a[o + 1] * z) - this.b[o] * t + this.b[o + 1]);
+    }
+    return h;
+  }
+}
+
+// ---------------------------------------------------------------- sky
+/** The sky is baked once into a cube map used as the scene background: rendering the Sky box directly breaks in the water mirror pass. */
+export function createSky(renderer, scene, sunDir, cubeSize) {
+  const sky = new Sky();
+  sky.scale.setScalar(1000);
+  const u = sky.material.uniforms;
+  u.turbidity.value = 11;
+  u.rayleigh.value = 0.45;
+  if (u.cloudCoverage) { u.cloudCoverage.value = 0.32; u.cloudDensity.value = 0.5; }
+  u.mieCoefficient.value = 0.0045;
+  u.mieDirectionalG.value = 0.82;
+  u.sunPosition.value.copy(sunDir);
+  const bgScene = new THREE.Scene();
+  bgScene.add(sky);
+  const rt = new THREE.WebGLCubeRenderTarget(cubeSize, { type: THREE.HalfFloatType, generateMipmaps: false });
+  const cam = new THREE.CubeCamera(1, 5000, rt);
+  cam.update(renderer, bgScene);
+  scene.background = rt.texture;
+  return { dispose() { rt.dispose(); sky.geometry.dispose(); sky.material.dispose(); } };
+}
+
+// ---------------------------------------------------------------- water
+/** Polar grid: dense under the camera, rings growing geometrically to the horizon. XY plane (rotate -PI/2 like PlaneGeometry). */
+function polarGrid(rings, segs, r0, r1) {
+  const pos = [0, 0, 0];
+  const idx = [];
+  const q = Math.pow(r1 / r0, 1 / (rings - 1));
+  for (let i = 0; i < rings; i++) {
+    const r = r0 * Math.pow(q, i);
+    for (let j = 0; j < segs; j++) {
+      const a = (j / segs) * Math.PI * 2;
+      pos.push(Math.cos(a) * r, Math.sin(a) * r, 0);
+    }
+  }
+  for (let j = 0; j < segs; j++) idx.push(0, 1 + j, 1 + ((j + 1) % segs));
+  for (let i = 0; i < rings - 1; i++) {
+    for (let j = 0; j < segs; j++) {
+      const a = 1 + i * segs + j, b = 1 + i * segs + ((j + 1) % segs);
+      const c = a + segs, d = b + segs;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(pos.length).map((_, k) => (k % 3 === 2 ? 1 : 0)), 3));
+  g.setIndex(idx);
+  return g;
+}
+
+/** A tileable 128x128 tangent-space normal map from a few sine ripples (no image file to ship): r = x, g = y, b = up. */
+function ripples() {
+  const S = 128, data = new Uint8Array(S * S * 4);
+  const comps = [[3, 2, 1.0, 0.4], [-2, 5, 0.7, 2.1], [6, -3, 0.5, 4.0], [5, 7, 0.35, 1.3], [-9, 4, 0.25, 5.2]]; // kx, ky (integer: tileable), amp, phase
+  for (let j = 0; j < S; j++) {
+    for (let i = 0; i < S; i++) {
+      const u = i / S * 2 * Math.PI, v = j / S * 2 * Math.PI;
+      let dx = 0, dy = 0;
+      for (const [kx, ky, a, p] of comps) { const c = a * Math.cos(kx * u + ky * v + p); dx += c * kx; dy += c * ky; }
+      let nx = -dx * 0.045, ny = -dy * 0.045, nz = 1;
+      const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l;
+      const o = (j * S + i) * 4;
+      data[o] = (nx * 0.5 + 0.5) * 255; data[o + 1] = (ny * 0.5 + 0.5) * 255; data[o + 2] = (nz * 0.5 + 0.5) * 255; data[o + 3] = 255;
+    }
+  }
+  const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true;
+  t.colorSpace = THREE.NoColorSpace;
+  t.needsUpdate = true;
+  return t;
+}
+
+const WAVE_GLSL = /* glsl */`
+  uniform vec4 waveA[${N}];
+  uniform vec4 waveB[${N}];
+  uniform float wTime;
+  uniform vec3 camPos;
+  // height and slope (dh/dx, dh/dz) of the wave sum
+  vec3 waveHS(vec2 p, float fadeK) {
+    vec3 r = vec3(0.0);
+    for (int i = 0; i < ${N}; i++) {
+      vec4 a = waveA[i];
+      float ph = a.z * dot(a.xy, p) - waveB[i].x * wTime + waveB[i].y;
+      float amp = a.w * fadeK;
+      r.x += amp * sin(ph);
+      float c = amp * a.z * cos(ph);
+      r.y += c * a.x;
+      r.z += c * a.y;
+    }
+    return r;
+  }
+`;
+
+function reflectWater(waves, sunDir, normals, textureSize) {
+  const geo = polarGrid(190, 256, 0.25, 16000);
+  const water = new Water(geo, {
+    textureWidth: textureSize, textureHeight: textureSize,
+    waterNormals: normals, sunDirection: sunDir.clone(), sunColor: 0xfff1dc, waterColor: 0x103f42, distortionScale: 5.5, fog: true,
+  });
+  water.rotation.x = -Math.PI / 2;
+  const m = water.material;
+  m.uniforms.size.value = 28;
+  m.uniforms.waveA = { value: waves.a };
+  m.uniforms.waveB = { value: waves.b };
+  m.uniforms.wTime = { value: 0 };
+  m.uniforms.camPos = { value: new THREE.Vector3() };
+  m.vertexShader = m.vertexShader
+    .replace('#include <common>', '#include <common>\n' + WAVE_GLSL)
+    .replace(
+      /mirrorCoord = modelMatrix \* vec4\( position, 1\.0 \);[\s\S]*?gl_Position = projectionMatrix \* mvPosition;/,
+      `vec4 wp = modelMatrix * vec4( position, 1.0 );
+        float dist = length(wp.xz - camPos.xz);
+        float fadeK = 1.0 - smoothstep(120.0, 700.0, dist);
+        wp.y += waveHS(wp.xz, fadeK).x;
+        worldPosition = wp;
+        mirrorCoord = textureMatrix * wp;
+        vec4 mvPosition = viewMatrix * wp;
+        gl_Position = projectionMatrix * mvPosition;`
+    );
+  m.fragmentShader = m.fragmentShader
+    .replace('#include <common>', '#include <common>\n' + WAVE_GLSL)
+    .replace(
+      'vec3 surfaceNormal = normalize( noise.xzy * vec3( 1.5, 1.0, 1.5 ) );',
+      `float dist0 = length(worldPosition.xz - camPos.xz);
+        vec3 hs = waveHS(worldPosition.xz, 1.0 - smoothstep(200.0, 2500.0, dist0));
+        float nk = mix(1.0, 0.18, smoothstep(25.0, 700.0, dist0));
+        vec3 surfaceNormal = normalize( noise.xzy * vec3( 2.4 * nk, 1.0, 2.4 * nk ) - vec3(hs.y, 0.0, hs.z) * 1.6 );`
+    )
+    .replace(
+      'vec3 reflectionSample = vec3( texture2D( mirrorSampler, mirrorCoord.xy / mirrorCoord.w + distortion ) );',
+      `distortion = clamp( distortion, vec2( -0.045 ), vec2( 0.045 ) );
+        vec3 reflectionSample = vec3( texture2D( mirrorSampler, clamp( mirrorCoord.xy / mirrorCoord.w + distortion, vec2( 0.002 ), vec2( 0.998 ) ) ) );`
+    )
+    .replace(
+      'vec3 scatter = max( 0.0, dot( surfaceNormal, eyeDirection ) ) * waterColor;',
+      `vec3 scatter = max( 0.0, dot( surfaceNormal, eyeDirection ) ) * waterColor;
+        float crest = clamp(hs.x * 4.0 + 0.3, 0.0, 1.0);
+        scatter += waterColor * vec3(0.25, 0.55, 0.45) * crest * max(0.0, dot(normalize(vec3(-sunDirection.x, 0.4, -sunDirection.z)), eyeDirection) * -1.0 + 0.6);`
+    );
+  m.needsUpdate = true;
+  water.update = (t, cam, centre) => {
+    m.uniforms.time.value = t * 0.55;
+    m.uniforms.wTime.value = t;
+    m.uniforms.camPos.value.copy(cam);
+    water.position.x = Math.round(centre.x / 0.5) * 0.5; // the grid follows the boat (snapped so the far rings do not swim)
+    water.position.z = Math.round(centre.z / 0.5) * 0.5;
+  };
+  water.dispose = () => { geo.dispose(); const n = m.uniforms.normalSampler.value; if (n && n.dispose) n.dispose(); m.dispose(); }; // the mirror render target lives inside Water.js; forceContextLoss() on destroy frees it
+  return water;
+}
+
+function shaderWater(waves, sunDir, flat, fog) {
+  const geo = flat ? polarGrid(60, 64, 0.5, 16000) : polarGrid(120, 128, 0.35, 16000);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      waveA: { value: waves.a }, waveB: { value: waves.b }, wTime: { value: 0 }, camPos: { value: new THREE.Vector3() },
+      sunDir: { value: sunDir.clone() }, flatMode: { value: flat ? 1 : 0 },
+      deep: { value: new THREE.Color(0x103f42) }, horizon: { value: new THREE.Color(0xb7c9d6) }, zenith: { value: new THREE.Color(0x4d86b8) },
+      fogColor: { value: fog.color.clone() }, fogDensity: { value: fog.density },
+    },
+    vertexShader: /* glsl */`
+      ${WAVE_GLSL}
+      uniform float flatMode;
+      varying vec3 vW;
+      void main() {
+        vec4 wp = modelMatrix * vec4( position, 1.0 );
+        if ( flatMode < 0.5 ) {
+          float fadeK = 1.0 - smoothstep( 120.0, 700.0, length( wp.xz - camPos.xz ) );
+          wp.y += waveHS( wp.xz, fadeK ).x;
+        }
+        vW = wp.xyz;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: /* glsl */`
+      ${WAVE_GLSL}
+      uniform float flatMode;
+      uniform vec3 sunDir, deep, horizon, zenith, fogColor;
+      uniform float fogDensity;
+      varying vec3 vW;
+      void main() {
+        vec3 v = normalize( camPos - vW );
+        float d = length( camPos - vW );
+        vec3 n = vec3( 0.0, 1.0, 0.0 );
+        if ( flatMode < 0.5 ) {
+          vec3 hs = waveHS( vW.xz, 1.0 - smoothstep( 200.0, 2500.0, d ) );
+          n = normalize( vec3( -hs.y * 1.6, 1.0, -hs.z * 1.6 ) );
+        }
+        vec3 r = reflect( -v, n );
+        float fres = 0.03 + 0.97 * pow( 1.0 - max( dot( n, v ), 0.0 ), 5.0 );
+        vec3 sky = mix( horizon, zenith, pow( clamp( r.y, 0.0, 1.0 ), 0.5 ) );
+        vec3 col = mix( deep * ( 0.8 + 0.2 * sin( wTime * 0.5 + vW.x * 0.01 ) ), sky, fres );
+        if ( flatMode < 0.5 ) col += vec3( 1.0, 0.95, 0.85 ) * pow( max( dot( r, sunDir ), 0.0 ), 220.0 ) * 1.4;
+        float f = 1.0 - exp( -pow( d * fogDensity, 2.0 ) );
+        col = mix( col, fogColor, clamp( f, 0.0, 1.0 ) );
+        col *= 2.2; // the renderer's exposure (0.5, tuned for the lit scene) would leave this unlit shader dark
+        gl_FragColor = vec4( col, 1.0 );
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.frustumCulled = false;
+  mesh.update = (t, cam, centre) => {
+    mat.uniforms.wTime.value = t;
+    mat.uniforms.camPos.value.copy(cam);
+    mesh.position.x = Math.round(centre.x / 0.5) * 0.5;
+    mesh.position.z = Math.round(centre.z / 0.5) * 0.5;
+  };
+  mesh.dispose = () => { geo.dispose(); mat.dispose(); };
+  return mesh;
+}
+
+/** opts: {waves, sunDir, preset, fog: THREE.FogExp2}. Returns an object3D with update(t, camPos, centre) and dispose(). */
+export function createOcean({ waves, sunDir, preset, fog, normals }) {
+  const w = preset.water === 'reflect'
+    ? reflectWater(waves, sunDir, normals || ripples(), 1024 * (preset.reflectRes || 0.5) | 0 || 512)
+    : shaderWater(waves, sunDir, preset.water === 'flat', fog);
+  w.renderOrder = 2;
+  return w;
+}

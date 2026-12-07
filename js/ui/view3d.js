@@ -1,0 +1,250 @@
+// KØS SEJL — js/ui/view3d.js
+// KOS.View3D: the always-loaded facade of the first-person 3D view (design: docs/superpowers/specs/2026-12-06-view3d-design.md).
+// Classic script, imports nothing, costs nothing until a player taps 3D: the three.js bundle (view3d/index.js, a separate directory the
+// service worker caches lazily; never precached) is imported on the first tap. A mode instance (sail.js) draws with
+//   if (!KOS.View3D || !KOS.View3D.frame(alpha)) scene.render(alpha);
+// and calls KOS.View3D.attach(inst, host) at the end of create(), KOS.View3D.detach() first thing in destroy(), KOS.View3D.resize() in onResize().
+//   inst.view3dFeed() -> {venue, wind, boats, me, course, marks, state, assist, clsId, t, hud}   read only, no copies
+// API: available() eligible(host, activity) wanted() attach(inst, host) set(on) frame(alpha) detach() quality() resize() active
+//      predicate(env) (pure, for tests)   cam()/setCam(id)   warm (offline warm-up state)
+// A failure of any kind (load, WebGL, an exception while drawing) closes 3D, falls back to 2D, makes available() false for the rest of
+// the session and is never persisted: 2D is unaffected by construction.
+(function (root) {
+  const KOS = (root.KOS = root.KOS || {});
+  const t = (k, v) => KOS.t(k, v);
+  const doc = root.document;
+  // captured at load: the bundle URL is relative to this script (works on a GitHub Pages subpath)
+  const SRC = doc && doc.currentScript && doc.currentScript.src || '';
+
+  KOS.I18n.add('da', {
+    view3d: {
+      btn: { on: '3D', off: '2D', aria: 'Skift mellem 2D og 3D' },
+      loading: 'Henter 3D...',
+      err: { load: '3D kunne ikke hentes. Prøv igen, når du har net.', unsupported: 'Din enhed kan ikke vise 3D.' },
+      hint: { slow: '3D kan være langsomt på denne enhed.' },
+      cam: { cockpit: 'Cockpit', chase: 'Følg båden', tv: 'TV', aria: 'Skift kamera' },
+      map: { aria: 'Kort', next: 'Næste mærke' },
+      q: { lowered: 'Billedkvalitet sænket for at holde farten oppe.', back2d: 'Tilbage til 2D, 3D var for tungt.' },
+      credit: { osm: '© OpenStreetMap-bidragydere' },
+      settings: { label: '3D-visning', sub: 'Vis 3D-knappen når du sejler Optimist.' },
+      credits: { title: '3D-visning', body: 'Tegnet med three.js (MIT). Kort og bygninger: © OpenStreetMap-bidragydere (ODbL).' },
+      compass: { n: 'N' },
+    },
+  });
+  KOS.I18n.add('en', {
+    view3d: {
+      btn: { on: '3D', off: '2D', aria: 'Switch between 2D and 3D' },
+      loading: 'Loading 3D...',
+      err: { load: 'Could not load 3D. Try again when you are online.', unsupported: 'Your device can not show 3D.' },
+      hint: { slow: '3D may be slow on this device.' },
+      cam: { cockpit: 'Cockpit', chase: 'Chase', tv: 'TV', aria: 'Change camera' },
+      map: { aria: 'Map', next: 'Next mark' },
+      q: { lowered: 'Picture quality lowered to keep it smooth.', back2d: 'Back to 2D, 3D was too heavy.' },
+      credit: { osm: '© OpenStreetMap contributors' },
+      settings: { label: '3D view', sub: 'Show the 3D button when you sail an Optimist.' },
+      credits: { title: '3D view', body: 'Drawn with three.js (MIT). Map and buildings: © OpenStreetMap contributors (ODbL).' },
+      compass: { n: 'N' },
+    },
+  });
+
+  // the whole gate, pure so a node test can walk its truth table (spec 5.3 / 13.1)
+  function predicate(e) {
+    return !!(/^https?:$/.test(e.protocol || '') && e.variant === 'true' && e.webgl2 && e.perfLevel >= 1 &&
+      !(e.deviceMemory && e.deviceMemory <= 2) && !e.failed);
+  }
+  const RANK = { high: 3, med: 2, low: 1 };
+  const presetFor = lvl => (lvl >= 3 ? 'high' : lvl === 2 ? 'med' : lvl === 1 ? 'low' : null);
+
+  let failed = false;            // a failed load / draw this session: never persisted
+  let gl2 = null;                // cached WebGL2 probe
+  let mod = null, loading = null; // the bundle module, and the in-flight import
+  let cur = null;                // {inst, host, view, canvas, preset, sceneEl, token}
+  let warmed = false;
+  const V = {
+    active: false,
+    warm: { state: 'idle', n: 0 },
+    predicate,
+  };
+
+  function webgl2() {
+    if (gl2 === null) {
+      gl2 = false;
+      try {
+        const c = doc.createElement('canvas'), g = c.getContext('webgl2');
+        if (g) { gl2 = true; const x = g.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); } // do not keep a spare context alive
+      } catch (e) { gl2 = false; }
+    }
+    return gl2;
+  }
+  const perfLevel = () => (KOS.Perf && typeof KOS.Perf.level === 'number' ? KOS.Perf.level : 3);
+  const nav = root.navigator || {};
+
+  V.available = function () {
+    if (failed || !root.location || !/^https?:$/.test(root.location.protocol)) return false;
+    if (!KOS.World || KOS.World.variant !== 'true') return false;
+    if (perfLevel() < 1 || (nav.deviceMemory && nav.deviceMemory <= 2)) return false;
+    return predicate({ protocol: root.location.protocol, variant: KOS.World.variant, webgl2: webgl2(), perfLevel: perfLevel(), deviceMemory: nav.deviceMemory, failed });
+  };
+  // v1: the Optimist in free sailing only (rings, clean-up, time trial and school levels get no button; races come in step S8)
+  V.eligible = function (host, activity) {
+    const a = activity || (host && host.activity) || {};
+    return !!host && host.boat === 'opti' && a.mode === 'sail' && (a.params || {}).kind === 'free';
+  };
+  const settings = () => { try { return KOS.Storage.settings(); } catch (e) { return {}; } };
+  V.wanted = function () { return settings().view3d === true; };
+  V.cam = function () { return settings().view3dCam || 'chase'; };
+  V.setCam = function (id) {
+    if (id !== 'cockpit' && id !== 'chase') return;
+    try { KOS.Storage.saveSettings({ view3dCam: id }); } catch (e) { /* storage blocked */ }
+    if (cur && cur.view) { try { cur.view.setCamera(id); } catch (e) { /* ignore */ } }
+  };
+  V.quality = function () { return cur && cur.view && cur.view.preset || presetFor(perfLevel()) || 'low'; };
+
+  const toast = (key, kind) => { try { KOS.UI.toast(t(key), { kind: kind || 'info', icon: 'cube', ms: 4200 }); } catch (e) { /* optional */ } };
+  const remember = on => { try { KOS.Storage.saveSettings({ view3d: !!on }); } catch (e) { /* storage blocked */ } };
+
+  // ---------------------------------------------------------------- button / chip
+  function syncButton() {
+    const on = V.active;
+    try { cur && cur.inst && cur.inst.ctrl && cur.inst.ctrl.highlight('view3d', on); } catch (e) { /* ignore */ }
+    const b = doc && doc.querySelector('.kc [data-btn="view3d"] b');
+    if (b) b.textContent = t(on ? 'view3d.btn.off' : 'view3d.btn.on'); // the button names where a tap takes you
+  }
+  function chip(host, on) {
+    if (!on) { if (cur && cur.chip) { cur.chip.remove(); cur.chip = null; } return; }
+    const el = doc.createElement('div');
+    el.className = 'v3d-chip'; el.setAttribute('role', 'status'); el.textContent = t('view3d.loading');
+    host.layer.appendChild(el);
+    if (cur) cur.chip = el;
+  }
+
+  // ---------------------------------------------------------------- loading
+  function load() {
+    if (mod) return Promise.resolve(mod);
+    if (!loading) {
+      loading = import(new URL('../../view3d/index.js', SRC).href).then(m => { mod = m; return m; }, e => { loading = null; throw e; });
+    }
+    return loading;
+  }
+
+  function fail(reason, err) {
+    failed = true; // this session only, never persisted
+    if (root.console && err) console.warn('[KOS.View3D] ' + reason, err);
+    close(true);
+    toast(reason === 'load' ? 'view3d.err.load' : 'view3d.err.unsupported', 'warn');
+  }
+
+  V.attach = function (inst, host) {
+    cur = { inst, host, view: null, canvas: null, chip: null, token: 0 };
+    syncButton();
+    if (V.wanted() && V.available() && V.eligible(host)) V.set(true);
+  };
+
+  V.set = function (on) {
+    if (!cur) return Promise.resolve(false);
+    if (!on) { remember(false); close(false); return Promise.resolve(false); }
+    if (V.active || cur.chip) return Promise.resolve(V.active);
+    if (!V.available()) { toast('view3d.err.unsupported', 'warn'); return Promise.resolve(false); }
+    const mine = cur, token = ++mine.token;
+    chip(mine.host, true);
+    return load().then(m => {
+      if (cur !== mine || mine.token !== token) return false; // the mode ended (or the player tapped 2D) while we loaded
+      chip(mine.host, false);
+      const canvas = doc.createElement('canvas');
+      canvas.id = 'view3d-canvas';
+      const gc = doc.getElementById('game-canvas');
+      gc.parentNode.insertBefore(canvas, gc.nextSibling);
+      mine.canvas = canvas;
+      const lvl = perfLevel();
+      try {
+        mine.view = m.create(mine.host, () => mine.inst.view3dFeed(), {
+          canvas, preset: presetFor(lvl) || 'low', camera: V.cam(), preserveDrawingBuffer: !!root.__KOS_V3D_TEST,
+          onGiveUp: () => { close(false); toast('view3d.q.back2d', 'info'); failed = true; },
+        });
+      } catch (e) { canvas.remove(); mine.canvas = null; fail('create', e); return false; }
+      mine.view.resize();
+      V.active = true;
+      doc.body.classList.add('v3d-on');
+      const sp = doc.getElementById('screen-play'); if (sp) sp.classList.add('v3d');
+      remember(true);
+      syncButton();
+      if (lvl === 1 && !V.slowHinted) { V.slowHinted = true; toast('view3d.hint.slow', 'info'); }
+      warm();
+      return true;
+    }, e => { if (cur === mine) { chip(mine.host, false); fail('load', e); } return false; });
+  };
+
+  // first successful open: ask the service worker to fetch every file under view3d/ into its own cache, so 3D also works offline
+  // when the first open was at another quality preset (spec 15 point 5). Same-origin only, never at install or start-up.
+  function warm() {
+    if (warmed) return;
+    warmed = true;
+    const sw = nav.serviceWorker;
+    if (!sw || !sw.controller) return;
+    V.warm.state = 'running';
+    sw.addEventListener('message', function onMsg(ev) {
+      const d = ev.data || {};
+      if (d.type !== 'view3d-warm') return;
+      V.warm = { state: d.ok ? 'done' : 'error', n: d.n || 0, missed: d.missed || 0 };
+      sw.removeEventListener('message', onMsg);
+    });
+    try { sw.controller.postMessage({ type: 'view3d-warm' }); } catch (e) { V.warm.state = 'error'; }
+  }
+
+  // ---------------------------------------------------------------- closing
+  function close(failedOut) {
+    if (!cur) return;
+    cur.token++; // cancels a load in flight
+    chip(cur.host, false);
+    const wasActive = V.active;
+    if (cur.view) { try { cur.view.destroy(); } catch (e) { /* already gone */ } cur.view = null; }
+    if (cur.canvas) { cur.canvas.remove(); cur.canvas = null; }
+    V.active = false;
+    doc.body.classList.remove('v3d-on');
+    const sp = doc.getElementById('screen-play'); if (sp) sp.classList.remove('v3d');
+    if (wasActive) back2d();
+    syncButton();
+  }
+  // the 2D scene did not run while 3D was up: snap its follow target to the player, size it (the app governor may have changed
+  // Perf.level, and a hidden canvas had no size), and draw one frame before the canvas shows again
+  function back2d() {
+    const inst = cur && cur.inst;
+    if (!inst || !inst.scene) return;
+    try {
+      if (inst.boat && inst.scene.follow) inst.scene.follow(inst.boat);
+      if (inst.onResize) inst.onResize(); else inst.scene.resize();
+      inst.scene.render(0);
+    } catch (e) { if (root.console) console.warn('[KOS.View3D] back to 2D', e); }
+  }
+
+  V.detach = function () { if (!cur) return; close(false); cur = null; };
+
+  // called from the mode's render(): true when 3D drew this frame
+  V.frame = function (alpha) {
+    if (!V.active || !cur || !cur.view) return false;
+    try { return cur.view.frame(alpha) !== false; } catch (e) { fail('frame', e); return false; } // never reaches App's crash screen
+  };
+  V.resize = function () { if (V.active && cur && cur.view) { try { cur.view.resize(); } catch (e) { fail('frame', e); } } };
+
+  // the app governor steps Perf.level: the 3D preset only goes down (spec 13.1); level 0 returns to 2D
+  if (KOS.Events && KOS.Events.on) {
+    KOS.Events.on('perf:tier', e => {
+      if (!V.active || !cur || !cur.view) return;
+      const lvl = e && e.level, next = presetFor(lvl);
+      if (!next) { close(false); failed = true; toast('view3d.q.back2d', 'info'); return; }
+      if (RANK[next] < RANK[cur.view.preset]) { cur.view.setQuality(next); toast('view3d.q.lowered', 'info'); }
+    });
+  }
+
+  // C: camera (only while 3D is up); V is the mode's extra button
+  if (doc && doc.addEventListener) {
+    doc.addEventListener('keydown', ev => {
+      if (!V.active || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+      const tg = ev.target && ev.target.tagName;
+      if (tg === 'INPUT' || tg === 'TEXTAREA') return;
+      if (ev.key === 'c' || ev.key === 'C') { const next = V.cam() === 'chase' ? 'cockpit' : 'chase'; V.setCam(next); toast('view3d.cam.' + next, 'info'); }
+    });
+  }
+
+  KOS.View3D = V;
+})(typeof window !== 'undefined' ? window : globalThis);

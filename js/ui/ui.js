@@ -56,6 +56,7 @@
     boat: '<path d="M3 15.5h18l-2.5 4h-13z"/><path d="M11.5 3v12.5"/><path d="M11.5 4.5L18 13h-6.5"/><path d="M10 6.5L5.5 13H10"/>',
     sail: '<path d="M12 2.5v15"/><path d="M12 3.5c3.5 3 6 7.5 6.5 12.5H12"/><path d="M10.5 6c-2 2.5-3.5 6-4 10h4"/><path d="M3.5 18.5h17c-.8 1.8-2.4 3-4.5 3H8c-2.1 0-3.7-1.2-4.5-3z"/>',
     wind: '<path d="M3 8.5h11a3 3 0 1 0-3-3"/><path d="M3 12.5h15.5a3 3 0 1 1-3 3"/><path d="M3 16.5h7"/>',
+    cube: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M4 7.5l8 4.5 8-4.5M12 12v9"/>',
     compass: '<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z" fill="currentColor" stroke-linejoin="round"/>',
     anchor: '<circle cx="12" cy="5" r="2"/><path d="M12 7v14"/><path d="M8 10.5h8"/><path d="M4.5 13.5a7.5 7.5 0 0 0 15 0"/><path d="M4.5 13.5l-1 1.5M4.5 13.5l1.8.4M19.5 13.5l1 1.5M19.5 13.5l-1.8.4"/>',
     flag: '<path d="M5 21V4"/><path d="M5 4.5h12l-2.5 4 2.5 4H5"/>',

@@ -1,0 +1,28 @@
+# Credits for the 3D view (view3d/)
+
+Shown to players on the Credits screen (`view3d.credits.*`, DA + EN). Nothing else is bundled.
+
+## three.js (MIT)
+
+`vendor/three.module.min.js`, `vendor/three.core.min.js`: three.js r187, https://threejs.org, Copyright 2010-2026 three.js authors.
+Licence text: `vendor/LICENSE-three.txt`.
+
+r187 does not publish minified files on npm. These two are the unmodified `build/three.module.js` and `build/three.core.js` from
+`npm pack three@0.187.0`, minified with terser 5 (`--module --compress passes=2 --mangle`, licence banner kept). The ONLY source change
+is the specifier in `three.module.js` (`./three.core.js` -> `./three.core.min.js`, 2 occurrences), so the minified pair imports itself.
+
+`vendor/addons/Water.js`: three.js `examples/jsm/objects/Water.js` r187, identical to upstream except the import (below).
+`vendor/addons/Sky.js`: three.js `examples/jsm/objects/Sky.js` r187 with two small shader patches taken from the 3D spike
+(horizon clamp below the water line; summer haze), each marked `[KOS patch]`.
+
+Both addons import `from '../three.module.min.js'` instead of `from 'three'` (there is no import map): `[KOS patch]`, checked by
+`tools/test-view3d.js` (no bare import specifiers anywhere under view3d/).
+
+## OpenStreetMap (ODbL)
+
+Map and building data baked into `data/` (from step S6) is (c) OpenStreetMap contributors, Open Database Licence.
+Every such file carries `meta.license` and `meta.attribution`; the in-game credit line is `view3d.credit.osm`.
+
+## Not used
+
+No Google imagery or anything traced from it. No photographs. No network calls: everything loads from this directory, same origin.

@@ -1,0 +1,22 @@
+/* KØS SEJL — css/view3d.css : the first-person 3D view (js/ui/view3d.js). Loaded like the mode stylesheets (media=print onload). */
+
+/* #view3d-canvas mirrors #game-canvas (css/game.css): hidden unless a sea mode is playing or results sit over the sea, blurred behind results,
+   hidden on every other screen, so it never shows over the hub or results */
+#view3d-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; z-index: 1; visibility: hidden; background: #c4d3de; touch-action: none; }
+body.mode-sea[data-screen="play"] #view3d-canvas, body.results-over-sea #view3d-canvas { visibility: visible; }
+body.results-over-sea #view3d-canvas { filter: blur(3px) brightness(.6) saturate(.9); }
+
+/* while 3D is drawing, the 2D canvas is not (the mode skips scene.render) */
+body.v3d-on #game-canvas, #screen-play.v3d ~ #game-canvas { visibility: hidden !important; }
+
+/* "Henter 3D..." chip: the 2D view keeps running underneath */
+.v3d-chip {
+  position: absolute; z-index: 40; left: 50%; top: calc(var(--safe-t, 0px) + 14px); transform: translateX(-50%);
+  padding: 6px 14px; border-radius: 16px; font-size: .78rem; font-weight: 700; letter-spacing: .02em; color: #fff;
+  background: rgba(10, 20, 40, .72); border: 1px solid rgba(255, 255, 255, .22); pointer-events: none;
+}
+
+/* portrait phones: the round 3D button leaves the sailing area, the item lives in the ⋯ menu (keys unchanged) */
+@media (orientation: portrait) and (max-width: 520px) {
+  body.phone-ui .kc [data-btn="view3d"] { display: none; }
+}

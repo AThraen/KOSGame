@@ -1,0 +1,14 @@
+{
+ "v3": "45c9af16208e",
+ "files": [
+  "CREDITS.md",
+  "index.js",
+  "ocean.js",
+  "quality.js",
+  "vendor/LICENSE-three.txt",
+  "vendor/addons/Sky.js",
+  "vendor/addons/Water.js",
+  "vendor/three.core.min.js",
+  "vendor/three.module.min.js"
+ ]
+}
