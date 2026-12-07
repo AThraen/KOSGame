@@ -8,6 +8,7 @@
 import * as THREE from './vendor/three.module.min.js';
 import { createSkyline } from './skyline.js';
 import { createClub, concreteTexture } from './club.js';
+import { parseLight, lightOn } from './lights.js';
 
 export const LAND_Y = 0.9;      // quay height above the water
 export const WALL_Y0 = -0.6;    // quay wall foot
@@ -186,17 +187,7 @@ export function groundTexture() {
 }
 
 // ---------------------------------------------------------------- S7 pure helpers (exported for the data tests)
-/** Light character text ('Fl W 3s', 'Iso R 2s', 'Oc ...') -> {kind, period, on} seconds; anything else (or 'F') is steady. */
-export function parseLight(text) {
-  const m = /\b(Fl|Iso|Oc)\b.*?(\d+(?:\.\d+)?)\s*s\b/i.exec(String(text || ''));
-  if (!m) return { kind: 'steady', period: 0, on: 0 };
-  const kind = m[1].toLowerCase() === 'iso' ? 'Iso' : m[1].toLowerCase() === 'oc' ? 'Oc' : 'Fl', period = parseFloat(m[2]);
-  if (!(period > 0)) return { kind: 'steady', period: 0, on: 0 };
-  const on = kind === 'Fl' ? Math.min(1, period * 0.2) : kind === 'Iso' ? period / 2 : period - Math.min(1.5, period * 0.25);
-  return { kind, period, on: +on.toFixed(3) };
-}
-/** Is a light with this character lit at time t (seconds)? */
-export function lightOn(ch, t) { return ch.kind === 'steady' || (((t % ch.period) + ch.period) % ch.period) < ch.on; }
+export { parseLight, lightOn } from './lights.js'; // moved to lights.js (M5): one parser for the scenery's lights and the marks layer's
 
 /** Decode scenery-true.json `buildings`: [h*2*2 + guess, x0, y0, dx1, dy1, ...] (dm) -> [{h, guess, ring, cx, cy}] in metres. */
 export function decodeBuildings(rows) {
