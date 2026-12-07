@@ -30,7 +30,7 @@ export function hullOutline(n = 24) {
   return pts;
 }
 
-function buildHullGeometry(inner) {
+export function buildHullGeometry(inner) {
   const S = 28;
   const pos = [];
   const tri = (a, b, c) => { if (!inner) pos.push(...a, ...c, ...b); else pos.push(...a, ...b, ...c); };

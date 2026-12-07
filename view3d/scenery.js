@@ -7,6 +7,7 @@
 // Everything here is deterministic (no Math.random): a fixed seed and position hashes give the speckle.
 import * as THREE from './vendor/three.module.min.js';
 import { createSkyline } from './skyline.js';
+import { createClub, concreteTexture } from './club.js';
 
 export const LAND_Y = 0.9;      // quay height above the water
 export const WALL_Y0 = -0.6;    // quay wall foot
@@ -52,7 +53,7 @@ export function triArea(ring, idx) { let s = 0; for (const t of idx) { const a =
 
 // ---------------------------------------------------------------- vertex buffer builder
 class Buf {
-  constructor(uv) { this.p = []; this.n = []; this.c = []; this.u = uv ? [] : null; this.tris = 0; }
+  constructor(uv) { this.p = []; this.n = []; this.c = []; this.u = uv ? [] : null; this.tris = 0; this.m = null; } // m: optional THREE.Matrix4 (rotation + translation only) applied to what is pushed
   /** A triangle whose front side faces `want` (a unit-ish vector); the winding is fixed here so callers never think about it. */
   tri(a, b, c, want, ca, cb, cc, ua, ub, uc) {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
@@ -60,8 +61,10 @@ class Buf {
     const l = Math.hypot(nx, ny, nz); if (l < 1e-9) return;
     if (nx * want[0] + ny * want[1] + nz * want[2] < 0) { [b, c] = [c, b]; [cb, cc] = [cc, cb]; if (ub) [ub, uc] = [uc, ub]; }
     const col = [ca, cb || ca, cc || ca];
+    const e = this.m && this.m.elements, wn = e ? [e[0] * want[0] + e[4] * want[1] + e[8] * want[2], e[1] * want[0] + e[5] * want[1] + e[9] * want[2], e[2] * want[0] + e[6] * want[1] + e[10] * want[2]] : want;
     [a, b, c].forEach((v, i) => {
-      this.p.push(v[0], v[1], v[2]); this.n.push(want[0], want[1], want[2]);
+      if (e) this.p.push(e[0] * v[0] + e[4] * v[1] + e[8] * v[2] + e[12], e[1] * v[0] + e[5] * v[1] + e[9] * v[2] + e[13], e[2] * v[0] + e[6] * v[1] + e[10] * v[2] + e[14]); else this.p.push(v[0], v[1], v[2]);
+      this.n.push(wn[0], wn[1], wn[2]);
       const k = col[i]; this.c.push(k.r, k.g, k.b);
       if (this.u) { const q = [ua, ub, uc][i] || [0, 0]; this.u.push(q[0], q[1]); }
     });
@@ -347,6 +350,7 @@ export function createScenery({ World, venue, roles, baked, preset }) {
     mesh(b.geometry(), gm, 'green');
   }
 
+  let pierData = null;
   // ---- breakwaters by role (view3d/data/roles.json, index -> role)
   const bws = G.breakwaters || [];
   {
@@ -392,6 +396,7 @@ export function createScenery({ World, venue, roles, baked, preset }) {
       return (dx / l) > 0 ? 1 : -1; // left normal (-dz, dx)/l has y-component dx/l: positive dx puts the left side to the south
     })();
     deck(cl, W, MOLE_DECK, 'boardwalk');
+    pierData = { cl, W, southSign, deckY: MOLE_DECK, lamps: [] };
     // rail on the south side: two bars and uprights every ~2.4 m
     const nrm = i => { const a = cl[Math.max(0, i - 1)], b = cl[Math.min(cl.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; return [-dz / l * southSign, dx / l * southSign]; };
     const rail = new Buf(false), rc = tint(COL.rail, 1);
@@ -411,6 +416,7 @@ export function createScenery({ World, venue, roles, baked, preset }) {
     for (let k = 0; k <= count; k++) { const p = at(total * k / count); for (const sd of [-1, 1]) piles.push([p[0] + p[2] * sd * (W / 2 - 0.2), p[1] + p[3] * sd * (W / 2 - 0.2)]); }
     for (let k = 1; k < Math.max(2, Math.round(total / 48)); k++) { const p = at(total * k / Math.max(2, Math.round(total / 48))); lamps.push([p[0] - p[2] * southSign * (W / 2 - 0.2), p[1] - p[3] * southSign * (W / 2 - 0.2)]); }
     instancedPiles(piles, 0.16, -1.8, MOLE_DECK, 'boardwalk-posts');
+    pierData.lamps = lamps;
     if (lamps.length) { // lamp posts: thin dark pole + small emissive head
       const pole = own(new THREE.CylinderGeometry(0.05, 0.06, 3.0, 6)), head = own(new THREE.SphereGeometry(0.16, 8, 6));
       const pm = new THREE.InstancedMesh(pole, matStd({ color: 0x2a2a2c, roughness: 0.6 }), lamps.length), hm = new THREE.InstancedMesh(head, matStd({ color: 0xfff1c9, emissive: 0xffe6a0, emissiveIntensity: 0.9 }), lamps.length);
@@ -484,6 +490,7 @@ export function createScenery({ World, venue, roles, baked, preset }) {
     chunks.push({ mesh: m, x: s.center.x, z: s.center.z, r: s.radius });
   }
 
+  let slipData = null;
   // ---- slip: a concrete ramp from the quay edge down into the water (the slipway landmark's polygon, else a rectangle from `slip`)
   {
     const lmk = (G.landmarks || []).find(l => l.kind === 'slipway' && l.poly);
@@ -494,9 +501,13 @@ export function createScenery({ World, venue, roles, baked, preset }) {
       ring = cleanRing(ring);
       const dx = Math.sin(hd), dz = -Math.cos(hd); // heading points down the ramp, into the water
       const ts = ring.map(p => p[0] * dx + p[1] * dz), t0 = Math.min(...ts), t1 = Math.max(...ts);
-      const b = new Buf(false), c = tint(COL.slip, 1);
-      for (const t of triangulate(ring)) { const v = t.map(i => [ring[i][0], 0.03 + LAND_Y - (LAND_Y + 0.3) * ((ts[i] - t0) / ((t1 - t0) || 1)), ring[i][1]]); b.tri(v[0], v[1], v[2], UP, c); }
-      const sm = matStd({ vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }); sm.side = THREE.DoubleSide;
+      const b = new Buf(true), conc = own(concreteTexture());
+      for (const t of triangulate(ring)) { // concrete slabs (planar uv, 4 m per tile) that darken and green towards the water
+        const v = t.map(i => [ring[i][0], 0.03 + LAND_Y - (LAND_Y + 0.3) * ((ts[i] - t0) / ((t1 - t0) || 1)), ring[i][1]]), cs = t.map(i => { const f = (ts[i] - t0) / ((t1 - t0) || 1), k = 1 - 0.28 * f; return new THREE.Color(k * (1 - 0.1 * f), k, k * (1 - 0.2 * f)); });
+        b.tri(v[0], v[1], v[2], UP, cs[0], cs[1], cs[2], [ring[t[0]][0] / 4, ring[t[0]][1] / 4], [ring[t[1]][0] / 4, ring[t[1]][1] / 4], [ring[t[2]][0] / 4, ring[t[2]][1] / 4]);
+      }
+      slipData = { ring, hd };
+      const sm = matStd({ map: conc, vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }); sm.side = THREE.DoubleSide;
       mesh(b.geometry(), sm, 'slip');
     }
   }
@@ -507,7 +518,7 @@ export function createScenery({ World, venue, roles, baked, preset }) {
   const info = { clubhouse: null, chimneys: [], powerstation: null, sheds: [], landmarks: 0, lights: [], buildingCount: 0 };
   const blinkers = []; // {fn(t)}: lamps animated by update(camPos, t)
   const pointLights = [];
-  const cladTex = own(claddingTexture()), winTex = own(windowTexture()), glassTex = own(glassTexture()), bandTex = own(bandTexture());
+  const winTex = own(windowTexture()), bandTex = own(bandTexture());
   if (bandTex) bandTex.repeat.set(1, 1);
   const stdMat = o => matStd(Object.assign({ vertexColors: true, roughness: 0.9 }, o));
 
@@ -532,102 +543,7 @@ export function createScenery({ World, venue, roles, baked, preset }) {
   const heightOfBuilding = l => { const e = lmBaked[l.osm]; return Math.max(3, e && e.h ? e.h : (l.h || 6)); };
   const BASE = LAND_Y - 0.1;
 
-  // ---- the KØS clubhouse (reference notes): two storeys, black horizontal timber, flat roof, first-floor window band, a one-storey wing at the
-  // right whose roof is the terrace (glass balustrade, three blue parasols) reached by an external steel stair; glass doors at ground level.
-  // Local frame: x along the long side (rot degrees), z across; the front faces north (-z), so "right" is -x.
-  function clubhouse(l) {
-    const W = l.w, D = depthOf(l), H = l.h, h1 = 4.6, wing = Math.min(12, W * 0.3), xm = -W / 2 + wing, x0 = -W / 2, x1 = W / 2, z0 = -D / 2, z1 = D / 2;
-    const g = localGroup('clubhouse', l.x, l.y, l.rot, BASE);
-    const body = new Buf(true), deckB = new Buf(true), steel = new Buf(false), glassB = new Buf(true), signB = new Buf(true);
-    walls(body, xm, x1, z0, z1, 0, H, WHITE, 1.2);
-    walls(body, x0, xm, z0, z1, 0, h1, WHITE, 1.2);
-    const roof = new Buf(false), dark = new THREE.Color(0x26282b);
-    roofTop(roof, xm, x1, z0, z1, H, dark);
-    for (const [a, b, c, d] of [[xm, x1, z0, z0 + 0.3], [xm, x1, z1 - 0.3, z1], [x1 - 0.3, x1, z0, z1], [xm, xm + 0.3, z0, z1]]) slab(roof, a, b, c, d, H, H + 0.4, dark); // parapet
-    // terrace deck on the wing roof: planks run across the walk
-    deckB.quad([x0, h1 + 0.02, z0], [xm, h1 + 0.02, z0], [xm, h1 + 0.02, z1], [x0, h1 + 0.02, z1], UP, WHITE, [0, (x0) / 4], [0, xm / 4], [1, xm / 4], [1, x0 / 4]);
-    // glass balustrade: panels between steel posts on the front, back and outer end; the corner above the stair stays open
-    const glass = new Buf(false), gc = new THREE.Color(0xa9cfe2), steelC = new THREE.Color(0x5c636b);
-    const run = (ax, az, bx, bz) => {
-      const n = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / 2));
-      for (let i = 0; i <= n; i++) { const t = i / n, px = ax + (bx - ax) * t, pz = az + (bz - az) * t; slab(steel, px - 0.04, px + 0.04, pz - 0.04, pz + 0.04, h1, h1 + 1.15, steelC); }
-      const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz), nx = -dz / L, nz = dx / L;
-      glass.quad([ax, h1 + 0.1, az], [bx, h1 + 0.1, bz], [bx, h1 + 1.05, bz], [ax, h1 + 1.05, az], [nx, 0, nz], gc);
-      slab(steel, Math.min(ax, bx) - 0.03, Math.max(ax, bx) + 0.03, Math.min(az, bz) - 0.03, Math.max(az, bz) + 0.03, h1 + 1.1, h1 + 1.18, steelC);
-    };
-    run(x0, z0, xm, z0); run(x0, z1, xm, z1); run(x0, z0, x0, z1 - 1.8);
-    // three blue parasols
-    const pm = [], cones = [];
-    for (let i = 0; i < 3; i++) { const px = x0 + wing * (0.2 + 0.3 * i), pz = z0 + D * (i === 1 ? 0.62 : 0.4); pm.push([px, pz]); cones.push([px, pz]); }
-    // external steel stair on the outer end of the wing: 26 treads rising 4.6 m towards the back, landing at the terrace corner
-    const steps = 26, rise = h1 / steps, run0 = z0 + 0.4, tread = Math.min(0.3, (D - 3.4) / steps), sx0 = x0 - 1.5, sx1 = x0 - 0.3;
-    for (let k = 0; k < steps; k++) { const zz = run0 + k * tread; slab(steel, sx0, sx1, zz, zz + tread, k * rise + rise - 0.05, k * rise + rise, steelC); }
-    const zTop = run0 + steps * tread;
-    slab(steel, sx0, sx1, zTop, zTop + 1.2, h1 - 0.05, h1, steelC); slab(steel, sx1, x0, zTop + 0.4, zTop + 1.2, h1 - 0.05, h1, steelC);
-    for (const sx of [sx0, sx1 - 0.08]) { // stringers and handrails as thin sloped slabs (quads)
-      const q0 = [sx, 0, run0], q1 = [sx, h1, zTop];
-      steel.quad(q0, q1, [q1[0] + 0.08, q1[1], q1[2]], [q0[0] + 0.08, q0[1], q0[2]], [-1, 0, 0], steelC);
-      steel.quad([q0[0], 1.0, q0[2]], [q1[0], h1 + 1.0, q1[2]], [q1[0] + 0.06, h1 + 1.0, q1[2]], [q0[0] + 0.06, 1.0, q0[2]], [-1, 0, 0], steelC);
-      for (let k = 0; k <= steps; k += 5) slab(steel, sx, sx + 0.06, run0 + k * tread, run0 + k * tread + 0.06, k * rise, k * rise + 1.0, steelC);
-    }
-    // glazing: ground-floor glass doors and windows, the first-floor window band, a name board over the doors (front, north) and a quieter back
-    const gz = z0 - 0.04, bz = z1 + 0.04;
-    pane(glassB, xm + 5.2, xm + 8.0, gz, 0.15, 3.1, -1); pane(glassB, xm + 8.4, xm + 11.2, gz, 0.15, 3.1, -1);
-    pane(glassB, xm + 13.5, xm + 16.0, gz, 0.9, 3.0, -1); pane(glassB, xm + 16.6, xm + 19.4, gz, 0.9, 3.0, -1);
-    pane(glassB, x0 + 2.5, x0 + 5.0, gz, 0.9, 3.0, -1); pane(glassB, x0 + 5.6, x0 + 8.0, gz, 0.9, 3.0, -1);
-    const bx0 = xm + 2.0, bx1 = x1 - 2.5, np = Math.max(4, Math.round((bx1 - bx0) / 2.6));
-    for (let i = 0; i < np; i++) { const a = bx0 + (bx1 - bx0) * i / np + 0.1, b = bx0 + (bx1 - bx0) * (i + 1) / np - 0.1; pane(glassB, a, b, gz, 5.7, 8.9, -1); pane(glassB, a, b, bz, 5.7, 8.9, 1); }
-    pane(glassB, x0 + 1, x0 + 3.2, gz, 1.0, 2.8, -1);
-    pane(signB, xm + 5.2, xm + 11.2, gz - 0.02, 3.4, 4.2, -1);
-    const bodyM = stdMat({ map: cladTex, roughness: 0.95 }); bodyM.side = THREE.DoubleSide;
-    addMesh(g, body, bodyM, 'clubhouse-walls');
-    addMesh(g, roof, stdMat({ roughness: 1 }), 'clubhouse-roof');
-    addMesh(g, deckB, matStd({ map: plank, roughness: 0.9 }), 'clubhouse-terrace');
-    addMesh(g, steel, stdMat({ roughness: 0.55, metalness: 0.5 }), 'clubhouse-steel');
-    const glM = matStd({ color: 0xa9cfe2, transparent: true, opacity: 0.3, roughness: 0.08, side: THREE.DoubleSide, depthWrite: false });
-    addMesh(g, glass, glM, 'clubhouse-balustrade');
-    const gm = stdMat({ map: glassTex, roughness: 0.2, metalness: 0.2 }); gm.side = THREE.DoubleSide; gm.polygonOffset = true; gm.polygonOffsetFactor = -2; gm.polygonOffsetUnits = -2;
-    addMesh(g, glassB, gm, 'clubhouse-windows');
-    const st = own(signTexture('KØS Sejlsport', '#14161a', '#e9ecef'));
-    const sm = stdMat({ map: st, roughness: 0.6 }); sm.side = THREE.DoubleSide; addMesh(g, signB, sm, 'clubhouse-sign');
-    // parasols: pole + blue cone
-    const poleG = own(new THREE.CylinderGeometry(0.04, 0.04, 2.4, 6)), coneG = own(new THREE.ConeGeometry(1.5, 0.55, 12, 1, true));
-    const poleM = matStd({ color: 0xd8dde0, roughness: 0.5 }), coneM = matStd({ color: 0x1b5fc4, roughness: 0.7, side: THREE.DoubleSide });
-    for (const [px, pz] of pm) {
-      const pole = new THREE.Mesh(poleG, poleM); pole.position.set(px, h1 + 1.2, pz); pole.name = 'parasol-pole';
-      const cone = new THREE.Mesh(coneG, coneM); cone.position.set(px, h1 + 2.65, pz); cone.name = 'parasol';
-      g.add(pole, cone);
-    }
-    info.clubhouse = { x: l.x, y: l.y, w: W, d: D, h: H, rot: l.rot, floors: l.floors || 2, parasols: pm.length };
-  }
-
-  // ---- two black timber sheds with dark gable roofs (the dinghy park); the smaller one carries the KØS sign and a life ring
-  function shed(l, withSign) {
-    const W = l.w, D = depthOf(l), eave = 2.5, ridge = 4.4, g = localGroup('shed-' + (l.osm || 'fixed'), l.x, l.y, l.rot, BASE);
-    const body = new Buf(true), roof = new Buf(false), rc = new THREE.Color(0x2a2c30), x0 = -W / 2, x1 = W / 2, z0 = -D / 2, z1 = D / 2;
-    walls(body, x0, x1, z0, z1, 0, eave, WHITE, 1.2);
-    for (const x of [x0, x1]) body.tri([x, eave, z0], [x, eave, z1], [x, ridge, 0], [x === x0 ? -1 : 1, 0, 0], WHITE, WHITE, WHITE, [0, 0], [D / 1.2, 0], [D / 2.4, 0.8]);
-    const o = 0.35;
-    roof.quad([x0 - o, eave - 0.1, z0 - o], [x1 + o, eave - 0.1, z0 - o], [x1 + o, ridge, 0], [x0 - o, ridge, 0], [0, 0.7, -0.7], rc);
-    roof.quad([x0 - o, eave - 0.1, z1 + o], [x1 + o, eave - 0.1, z1 + o], [x1 + o, ridge, 0], [x0 - o, ridge, 0], [0, 0.7, 0.7], rc);
-    const bm = stdMat({ map: cladTex, roughness: 0.95 }); bm.side = THREE.DoubleSide;
-    addMesh(g, body, bm, 'shed-walls'); const rm = stdMat({ roughness: 1 }); rm.side = THREE.DoubleSide; addMesh(g, roof, rm, 'shed-roof');
-    if (withSign) {
-      const sb = new Buf(true); pane(sb, -1.6, 1.6, z0 - 0.03, 1.5, 2.1, -1);
-      const sm = stdMat({ map: own(signTexture('KØS', '#1b5fc4', '#ffffff')), roughness: 0.6 }); sm.side = THREE.DoubleSide; addMesh(g, sb, sm, 'shed-sign');
-      const ring = new THREE.Mesh(own(new THREE.TorusGeometry(0.28, 0.08, 6, 14)), matStd({ color: 0xd8321f, roughness: 0.6 })); ring.position.set(x1 - 1.5, 1.3, z0 - 0.08); ring.name = 'life-ring'; g.add(ring);
-    }
-    info.sheds.push({ x: l.x, y: l.y, w: W, d: D, osm: l.osm || 0 });
-  }
-
-  // ---- a plain building landmark: an extruded box with a window texture, colour varied by id
   const PALETTE = [0xcdb48a, 0xd8d2c4, 0xb9b2a6, 0xa65c45, 0xc8c4ba, 0xd9c9a0];
-  function plainBuilding(l) {
-    const W = l.w, D = depthOf(l), H = heightOfBuilding(l), g = localGroup('building-' + l.osm, l.x, l.y, l.rot, BASE);
-    const b = new Buf(true), c = tint(PALETTE[Math.floor(hash2(l.x, l.y) * PALETTE.length)], 1);
-    walls(b, -W / 2, W / 2, -D / 2, D / 2, 0, H, c, 3.2); roofTop(b, -W / 2, W / 2, -D / 2, D / 2, H, tint(0x6e6a64, 1));
-    addMesh(g, b, stdMat({ map: winTex, roughness: 0.9 }), 'building');
-  }
 
   // ---- Svanemølleværket: a brick boiler house and turbine hall and the three banded chimneys with blinking red lights (always drawn)
   function powerstation(l) {
@@ -678,11 +594,10 @@ export function createScenery({ World, venue, roles, baked, preset }) {
 
   // ---- landmarks by kind
   {
-    const shedIds = new Set(((baked && baked.club && baked.club.sheds) || []).filter(id => lmBaked[id]));
     for (const l of G.landmarks || []) {
-      if (l.kind === 'clubhouse') { clubhouse(l); info.landmarks++; }
+      if (l.kind === 'clubhouse') info.landmarks++; // built by club.js below
       else if (l.kind === 'powerstation') { powerstation(l); info.landmarks++; }
-      else if (l.kind === 'building') { if (shedIds.has(l.osm)) shed(l, l.osm === [...shedIds][0]); else plainBuilding(l); info.landmarks++; }
+      else if (l.kind === 'building') info.landmarks++; // sheds and houses: club.js
       else if (l.kind === 'silo') {
         const r = l.w / 2, h = l.w > 10 ? (l.floors || 17) * 4 : 20, geo = own(new THREE.CylinderGeometry(r, r, h, 20));
         const st = own(siloTexture()); if (st) st.repeat.set(Math.round(r * 6.28 / 4), Math.max(1, Math.round(h / 4)));
@@ -697,13 +612,12 @@ export function createScenery({ World, venue, roles, baked, preset }) {
         if (b.tris) { const sm = matStd({ vertexColors: true, roughness: 1, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }); mesh(b.geometry(), sm, 'beach'); }
       }
     }
-    // fallback: no baked club sheds (an old data file) -> two fixed boxes at the club anchor offsets
-    if (!info.sheds.length) {
-      const club = (G.landmarks || []).find(l => l.kind === 'clubhouse');
-      if (club) [[-6.5, -28, true], [7.7, -31.1, false]].forEach(([dx, dy, s]) => shed({ x: club.x + dx, y: club.y + dy, w: 10.5, rot: club.rot, osm: 0 }, s));
-    }
   }
   for (const c of (baked && baked.chimneys) || []) chimney(c);
+
+  // ---- the KØS club area (C1): clubhouse, gear sheds, houses, dinghy park, sauna, flags, rock revetment, jetty / bathing pier furniture (club.js)
+  const club = createClub({ THREE, Buf, tint, hash2, own, group, G, World, venue, baked, roles, lmBaked, depthOf, heightOfBuilding, BASE, LAND_Y, ROCK_CREST, JETTY_DECK, isQuay, lands, slipData, pierData, jettyIds: deckIds, plank, preset: cur, cleanRing, area, outward });
+  info.clubhouse = club.info.clubhouse; info.sheds = club.info.sheds; info.club = club.info; info.placements = club.placements;
 
   // ---- baked buildings: 500 m chunks, one merged BufferGeometry each (vertex colours + window tile), tallest first so a draw range keeps the skyline
   const bchunks = []; // {mesh, x, z, r, all, tall}
@@ -766,12 +680,13 @@ export function createScenery({ World, venue, roles, baked, preset }) {
     for (const m of treeMeshes) { m.count = cap; m.visible = cap > 0; }
     for (const pl of pointLights) pl.visible = cur.id !== 'low';
     if (skyline) skyline.setPreset(cur);
+    club.setPreset(cur);
     update(null);
   }
   const cam = new THREE.Vector3();
   /** Distance culling of the pier chunks by the preset's range (spec 13.2 `buildingsKm`): outside it nothing is drawn. */
   function update(camPos, t) {
-    if (camPos) cam.copy(camPos);
+    if (camPos) { cam.copy(camPos); club.update(camPos); }
     const range = (cur.buildingsKm || 4) * 1000;
     for (const c of chunks) c.mesh.visible = Math.hypot(cam.x - c.x, cam.z - c.z) < range + c.r;
     // building chunks: out of range nothing; beyond 55 % of the range only the tall buildings (the draw range keeps the skyline)
