@@ -6,6 +6,7 @@
 //   crewFigure(opts)             an articulated figure (hips, torso, head, arms, legs) posed from rig.createBodyPoser points
 //   numberTexture(text, ...)     the sail-number canvas texture (class letters + number, optional window panel); null when there is no DOM (node tests)
 //   lowModel(spec)               hull box + one sail triangle (13 triangles) for far AI boats
+//   buildPerson(kit, kind, opts)  (M4) a low-poly figure for the people layer: swimmer, coach, mob dummy, SUP, flamingo float, dock-hand
 //   makeMaterials(colors)        one material set per model (so ghosting one boat never touches another)
 //   buildDinghy(opts, M)         the builder every class model shares: tera/ilca (una rig), zest, feva (main + jib, crew figures, gennaker), 29er (trapeze, turtle), hboat, j70 (fin keel, coachroof,
 //                                spinnaker pole / retractable bowsprit, rail crew); M is the class description
@@ -797,3 +798,100 @@ export function buildDinghy(opts, M) {
 }
 // A neutral sail state (boom on the centreline, no wind): the flat cloth, for measuring the modelled area.
 export function sailState0() { return { boom: 0, luff: 0, flog: 0, depth: 0, side: 1, t: 0, awaLocal: 0, aws: 0, stall: 0 }; }
+
+// ------------------------------------------------------------------ people (M4; layers/people.js)
+const SKINS3 = [0xd9a58a, 0xe2b48f, 0xb98563];
+/**
+ * A low-poly person for the `people` layer (modes spec 3.2 / 6.5): procedural, no faces, built from the shared geometries of `kit` (a layers/common.js makeKit) so a figure
+ * owns nothing: removing its group frees it. kind: swimmer | coach | mob | sup | flamingo | dockhand. o = { cap (cap / shirt colour), skin (index), board (SUP board colour) }.
+ * Origin: the waterline for floating kinds (the layer rides it on the waves), the feet for standing kinds (coach, dockhand). Forward is -Z.
+ * Returns { group, update(el, t), kind }; update animates from el.ph (phase) and el.state ('swim' | 'tread' | 'wave' | 'catch' ...).
+ */
+export function buildPerson(kit, kind, o) {
+  o = o || {};
+  const group = new THREE.Group();
+  const geo = {
+    head: kit.geo('p.head', () => new THREE.SphereGeometry(0.1, 10, 8)),
+    cap: kit.geo('p.cap', () => new THREE.SphereGeometry(0.108, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2)),
+    limb: kit.geo('p.limb', () => new THREE.CylinderGeometry(0.05, 0.042, 1, 8)),
+    torso: kit.geo('p.torso', () => new THREE.CylinderGeometry(0.17, 0.14, 1, 10)),
+    ball: kit.geo('p.ball', () => new THREE.SphereGeometry(0.5, 10, 8)),
+    box: kit.geo('p.box', () => new THREE.BoxGeometry(1, 1, 1)),
+    cone: kit.geo('p.cone', () => new THREE.ConeGeometry(0.5, 1, 8)),
+  };
+  const skin = kit.std(SKINS3[(o.skin | 0) % 3 < 0 ? 0 : (o.skin | 0) % 3], 0.7), trousers = kit.std(0x23304a, 0.85);
+  const accent = kit.std(o.cap == null ? 0x1b2f5c : o.cap, 0.6);
+  const mesh = (g, m) => { const x = new THREE.Mesh(g, m); group.add(x); return x; };
+  const limb = m => mesh(geo.limb, m);
+  const V = (x, y, z) => new THREE.Vector3(x, y, z), tmp = new THREE.Vector3();
+  const head = (x, y, z, capped) => { const h = mesh(geo.head, skin); h.position.set(x, y, z); if (capped) { const c = mesh(geo.cap, accent); c.position.set(x, y + 0.012, z); } return h; };
+  let upd = () => {};
+
+  if (kind === 'coach' || kind === 'dockhand') { // standing: legs, torso, head, two arms; a coach in a dark jacket and cap, a dock-hand in a yellow hi-vis vest
+    const jacket = kit.std(kind === 'dockhand' ? 0xf2d21b : (o.cap == null ? 0x2b3f6b : o.cap), 0.7);
+    const legs = [limb(trousers), limb(trousers)], arms = [limb(jacket), limb(jacket)];
+    const torso = mesh(geo.torso, jacket);
+    stretch(legs[0], V(-0.09, 0.95, 0), V(-0.09, 0.02, 0)); stretch(legs[1], V(0.09, 0.95, 0), V(0.09, 0.02, 0));
+    stretch(torso, V(0, 0.95, 0), V(0, 1.47, 0));
+    head(0, 1.6, 0, true);
+    const sh = [V(-0.21, 1.42, 0), V(0.21, 1.42, 0)];
+    upd = (el, t) => {
+      const ph = (el.ph || 0) + t, st = el.state;
+      // the right arm waves overhead while 'wave' (dock-hand: come in), both reach forward while 'catch' (take the line); otherwise the arms hang a little forward
+      if (st === 'wave') tmp.set(0.34, 1.78 + Math.sin(ph * 6) * 0.08, 0.02); else if (st === 'catch') tmp.set(0.2, 1.2, -0.45); else tmp.set(0.27, 0.72, -0.05);
+      stretch(arms[1], sh[1], tmp);
+      if (st === 'catch') tmp.set(-0.2, 1.2, -0.45); else tmp.set(-0.27, 0.72, -0.05 + (kind === 'coach' ? 0.1 * Math.sin(ph * 0.8) : 0));
+      stretch(arms[0], sh[0], tmp);
+    };
+  } else if (kind === 'swimmer') { // head and a cap above the water, the back just breaking it, arms in a crawl while swimming
+    const body = mesh(geo.ball, kit.std(0xe8462e, 0.75)); body.scale.set(0.36, 0.2, 0.85); body.position.set(0, -0.04, 0.05);
+    head(0, 0.03, -0.5, true);
+    const arms = [limb(skin), limb(skin)];
+    upd = (el, t) => {
+      const ph = (el.ph || 0) + t, swim = el.state === 'swim' || el.state == null;
+      for (let i = 0; i < 2; i++) {
+        const a = ph * (swim ? 4.5 : 1.6) + i * Math.PI, lift = Math.max(0, Math.sin(a));
+        const sx = i ? 0.2 : -0.2;
+        tmp.set(sx * 1.1, swim ? -0.05 + 0.3 * lift : -0.12, swim ? -0.35 - 0.45 * Math.cos(a) : -0.35);
+        stretch(arms[i], V(sx, -0.02, -0.3), tmp);
+      }
+      body.rotation.z = Math.sin(ph * 4.5) * (swim ? 0.12 : 0.03);
+    };
+  } else if (kind === 'mob') { // the man-overboard dummy: an orange vest, head and arms flung out, riding half under the water
+    const vest = kit.std(0xff6a00, 0.6), torso = mesh(geo.torso, vest), arms = [limb(vest), limb(vest)];
+    stretch(torso, V(0, -0.3, 0), V(0, 0.28, 0)); torso.scale.x = torso.scale.z = 1.05;
+    head(0, 0.42, 0, false);
+    const collar = mesh(geo.ball, kit.std(0xffffff, 0.6)); collar.scale.set(0.36, 0.1, 0.3); collar.position.set(0, 0.3, 0);
+    stretch(arms[0], V(-0.2, 0.22, 0), V(-0.55, 0.02, -0.1)); stretch(arms[1], V(0.2, 0.22, 0), V(0.55, 0.02, -0.1));
+    upd = (el, t) => { const ph = (el.ph || 0) + t; group.rotation.z = Math.sin(ph * 1.3) * 0.08; };
+  } else if (kind === 'sup') { // a stand-up paddle board with a rider, paddle in both hands
+    const board = mesh(geo.box, kit.std(o.board == null ? 0xf4f4ee : o.board, 0.45)); board.scale.set(0.76, 0.11, 3.2); board.position.set(0, 0.0, 0);
+    const nose = mesh(geo.cone, kit.std(o.board == null ? 0xf4f4ee : o.board, 0.45)); nose.scale.set(0.76, 0.5, 0.11); nose.rotation.x = -Math.PI / 2; nose.position.set(0, 0, -1.78);
+    const stripe = mesh(geo.box, accent); stripe.scale.set(0.2, 0.115, 2.4); stripe.position.set(0, 0.002, 0);
+    const shirt = kit.std(o.cap == null ? 0x1b9ad6 : o.cap, 0.7), legs = [limb(trousers), limb(trousers)], arms = [limb(shirt), limb(shirt)];
+    const torso = mesh(geo.torso, shirt), shaft = mesh(geo.limb, kit.std(0x2a2d31, 0.5)), blade = mesh(geo.box, kit.std(0xe8462e, 0.6));
+    shaft.scale.set(0.5, 1, 0.5); blade.scale.set(0.2, 0.42, 0.03);
+    stretch(legs[0], V(-0.12, 0.92, 0.0), V(-0.2, 0.06, 0.18)); stretch(legs[1], V(0.12, 0.92, 0.0), V(0.2, 0.06, -0.18));
+    stretch(torso, V(0, 0.92, 0), V(0, 1.4, 0));
+    head(0, 1.54, 0, true);
+    upd = (el, t) => {
+      const ph = (el.ph || 0) + t, st = el.state === 'paddle' || el.state == null, k = st ? Math.sin(ph * 1.5) : 0;
+      const hand0 = V(0.3, 1.45, -0.05), hand1 = V(0.2, 1.0, -0.05 - 0.05 * k);
+      const tip = V(0.34, -0.02, -0.55 + 0.9 * (0.5 + 0.5 * k)); // the blade swings back and forth beside the board
+      stretch(arms[0], V(0.2, 1.38, 0), hand0); stretch(arms[1], V(-0.2, 1.38, 0), hand1);
+      stretch(shaft, V(0.3, 1.55, -0.1), tip); blade.position.copy(tip); blade.position.y += 0.1; blade.rotation.x = -0.4 * k;
+    };
+  } else if (kind === 'flamingo') { // a pink pool float: body, S-neck, head with an orange beak, tail
+    const pink = kit.std(o.cap == null ? 0xff7fb0 : o.cap, 0.55), beak = kit.std(0xff8a1a, 0.6);
+    const body = mesh(geo.ball, pink); body.scale.set(0.95, 0.5, 1.25); body.position.set(0, 0.12, 0.05);
+    const ring = mesh(geo.ball, kit.std(0xffffff, 0.55)); ring.scale.set(0.72, 0.12, 1.0); ring.position.set(0, 0.0, 0.05);
+    const n1 = limb(pink), n2 = limb(pink); n1.scale.set(1.2, 1, 1.2); n2.scale.set(1.0, 1, 1.0);
+    stretch(n1, V(0, 0.3, -0.5), V(0, 0.82, -0.62)); stretch(n2, V(0, 0.82, -0.62), V(0, 1.18, -0.7));
+    const hd = mesh(geo.ball, pink); hd.scale.set(0.26, 0.24, 0.3); hd.position.set(0, 1.24, -0.74);
+    const bk = mesh(geo.cone, beak); bk.scale.set(0.12, 0.26, 0.12); bk.rotation.x = -Math.PI / 2; bk.rotation.z = 0; bk.position.set(0, 1.2, -0.95);
+    const tail = mesh(geo.cone, pink); tail.scale.set(0.3, 0.45, 0.2); tail.rotation.x = Math.PI / 2; tail.position.set(0, 0.2, 0.75);
+    for (const s of [-1, 1]) { const w = mesh(geo.ball, pink); w.scale.set(0.1, 0.34, 0.6); w.position.set(s * 0.46, 0.3, 0.1); w.rotation.z = s * 0.35; }
+    upd = (el, t) => { const ph = (el.ph || 0) + t; group.rotation.y = Math.sin(ph * 0.4) * 0.05; };
+  } else throw new Error('buildPerson: unknown kind ' + kind);
+  return { group, update: upd, kind };
+}
