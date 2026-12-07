@@ -790,6 +790,7 @@ export function createScenery({ World, venue, roles, baked, preset }) {
     return { meshes, triangles: Math.round(tris), instances: inst, pierChunks: chunks.length, greenRings, jetties: [...deckIds], buildings: info.buildingCount, buildingChunks: bchunks.length, trees: treeMeshes.length ? treeMeshes[0].count : 0, lights: info.lights.length, chimneys: info.chimneys.length, skyline: skyline ? skyline.stats() : null };
   }
   function dispose() {
+    if (skyline) skyline.dispose();
     group.parent && group.parent.remove(group);
     for (const d of disposables) if (d && d.dispose) d.dispose();
     group.traverse(o => { if (o.isInstancedMesh) o.dispose(); });

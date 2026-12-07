@@ -258,7 +258,10 @@ async function sceneryDataTests() {
     const b0 = sk(hi).children.find(o => o.name === 'turbine-blades'), m0 = b0.instanceMatrix.array.slice(0, 16); hi.update(clubPos, 1.3);
     ok(b0.instanceMatrix.array.some((v, i) => i < 16 && Math.abs(v - m0[i]) > 1e-4), 'the rotors turn at high');
     ok(['middelgrundsfort', 'flakfortet', 'trekroner', 'copenhill', 'amagerstack'].every(id => baked7.skyline.items.some(it => it.id === id)) && baked7.skyline.turbines.length === 20, 'skyline anchors: Middelgrundsfort, Flakfortet, Trekroner, CopenHill, Amagerværket stack and 20 turbines baked');
+    const skg = sk(hi);
+    ok(skg && skg.parent === hi.group, 'skyline group is attached before dispose');
     hi.dispose(); lo.dispose();
+    ok(skg.parent === null, 'scenery.dispose() also disposes the skyline (its group is detached)');
   }
   // lights: 5 towers, blinking, point lights off at low
   {
