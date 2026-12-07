@@ -472,7 +472,7 @@
 
     // ==================================================================== small helpers
     function sfx(name, o) { try { KOS.Audio && KOS.Audio.play(name, o); } catch (e) { /* audio optional */ } }
-    function floatText(str, color, x, y) { if (scene.effects) scene.effects.text(x != null ? x : boat.x, y != null ? y : boat.y - 2, str, { color: color || '#fff', size: 22 }); }
+    function floatText(str, color, x, y) { if (scene.effects) scene.effects.text(x != null ? x : boat.x, y != null ? y : boat.y - 2, str, { color: color || '#fff', size: 22 }); if (KOS.View3D && KOS.View3D.active) KOS.View3D.text(str, color, x, y); }
     function tip(key, force) {  // each coach tip once per run, not too often
       if (S.tips[key] && !force) return;
       if (S.time - S.tipT < 6 && !force) return;
@@ -891,7 +891,7 @@
     function view3dFeed() {
       return {
         venue, wind, boats: [boat], me: boat, course: null, marks: [], state: S, assist, clsId, t: env.t,
-        hud: { nextMark() { return null; }, place() { return 0; }, raceT() { return S.time; } },
+        hud: { nextMark() { return null; }, place() { return 0; }, raceT() { return S.time; }, noGo() { return false; }, laylines() { return null; } },
       };
     }
 

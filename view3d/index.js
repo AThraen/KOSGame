@@ -16,6 +16,8 @@ import { make as makeBoat } from './boats/registry.js';
 import { createMarks3d } from './marks3d.js';
 import { createWake, createSpray } from './effects.js';
 import { createCameras, fovFor, IDS } from './cameras.js';
+import { createMinimap } from './minimap.js';
+import { createHud } from './hud.js';
 
 // the data the scenery needs, fetched once per page (same-origin; the service worker's view3d cache serves it offline)
 let dataPromise = null;
@@ -27,6 +29,7 @@ function loadSceneryData() {
   return dataPromise;
 }
 
+let mapOn = true; // the minimap's M toggle, kept for the rest of the session
 const HAZE = 0xb7c9d6;
 const SUN_AZ = 245, SUN_EL = 33;
 
@@ -36,7 +39,7 @@ export function create(host, feed, opts) {
   let preset = setPreset(opts.preset || 'med');
   let renderer = null, scene = null, camera = null, ocean = null, sky = null, sun = null, hemi = null, waves = null;
   let views = new Map(), marks = null;
-  let camId = IDS.includes(opts.camera) ? opts.camera : 'cockpit', cams = null, lookPtr = null;
+  let camId = IDS.includes(opts.camera) ? opts.camera : 'cockpit', cams = null, lookPtr = null, hud = null, minimap = null;
   let lost = false, lostCount = 0, destroyed = false;
   let feedMe = null, lastT = 0, windKey = '', lastWall = 0, pending = null;
   let scenery = null, sceneryGen = 0, credit = null, poseOverride = null, sceneryReady = Promise.resolve(false);
@@ -186,7 +189,7 @@ export function create(host, feed, opts) {
     const mv = boatView(me, true);
     mv.model.root.updateMatrixWorld(true);
     camera.layers.enable(0); if (camId === 'cockpit') camera.layers.disable(1); else camera.layers.enable(1); // the player's vest and arms show from outside only
-    if (marks && f.course) marks.update(t, waves, f.wind.dir != null ? f.wind.dir : f.wind.base.dir, f.hud.nextMark());
+    if (marks && f.course) { marks.update(t, waves, f.wind.dir != null ? f.wind.dir : f.wind.base.dir, f.hud.nextMark()); if (preset.id === 'low') marks.beacon.visible = false; } // the beacon is high and med only (spec 11.2)
     if (poseOverride) {
       const p = poseOverride;
       camera.position.set(p.x, p.eye, p.y); camera.lookAt(p.tx, p.th, p.ty);
@@ -194,6 +197,9 @@ export function create(host, feed, opts) {
     } else {
       cams.update(dt, { me, model: mv.model, t, windDir: f.wind.dir != null ? f.wind.dir : f.wind.base.dir, course: f.course, phase: f.state && f.state.phase });
     }
+    camera.updateMatrixWorld(true);
+    if (hud) hud.update(f, dt, camera);
+    if (minimap) minimap.update(f, dt);
     centre.set(me.x, 0, me.y);
     if (scenery) scenery.update(camera.position, now);
     ocean.update(t, camera.position, centre);
@@ -207,6 +213,8 @@ export function create(host, feed, opts) {
     const w = Math.max(1, canvas.clientWidth | 0), h = Math.max(1, canvas.clientHeight | 0);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.dprCap));
     renderer.setSize(w, h, false);
+    if (minimap) minimap.resize();
+    if (hud) hud.resize();
     if (camera) {
       const a = w / h;
       camera.aspect = a;
@@ -270,10 +278,18 @@ export function create(host, feed, opts) {
   canvas.addEventListener('webglcontextrestored', onRestored);
 
   buildScene();
+  if (layer && typeof document !== 'undefined') { // the HUD additions and the minimap live in the mode's layer, above the canvas, below the controls
+    const KOS_ = globalThis.KOS, tr = KOS_ && KOS_.t ? k => KOS_.t(k) : k => k, f0 = feed(), W = KOS_ && KOS_.World;
+    hud = createHud({ layer, tr });
+    minimap = createMinimap({ layer, World: W, venue: f0.venue || (W && W.venues[W.ids[0]]), course: f0.course, me: f0.me, tr });
+    minimap.show(mapOn);
+  }
 
   function destroy() {
     if (destroyed) return;
     destroyed = true;
+    if (hud) { hud.dispose(); hud = null; }
+    if (minimap) { minimap.dispose(); minimap = null; }
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis);
     if (layer) layer.removeEventListener('pointerdown', onLookDown);
     lookPtr = { id: -1 }; onLookUp({ pointerId: -1 });
@@ -286,9 +302,11 @@ export function create(host, feed, opts) {
 
   const api = {
     frame, resize, setCamera, setQuality, destroy, parts,
+    text(str, color, x, y) { const me = feedMe; if (hud && (x == null || !me || Math.hypot(x - me.x, y - me.y) < 25)) hud.text(str, color); },
+    toggleMap() { if (!minimap) return null; mapOn = minimap.toggle(); return mapOn; },
     get preset() { return preset.id; },
     debug: {
-      get renderer() { return renderer; }, get scenery() { return scenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get views() { return views; }, get cam() { return cams; }, get waves() { return waves; },
+      get renderer() { return renderer; }, get scenery() { return scenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get views() { return views; }, get cam() { return cams; }, get hud() { return hud; }, get minimap() { return minimap; }, get waves() { return waves; },
       // fixed camera pose for tests and reference shots: {x, y, eye, tx, ty, th, fov} in game metres (y south), or null to release it
       setPose(p) { poseOverride = p || null; if (!p) resize(); }, get scene() { return scene; }, loseContext() { const x = renderer.getContext().getExtension('WEBGL_lose_context'); if (x) x.loseContext(); return !!x; }, restoreContext() { const x = renderer.getContext().getExtension('WEBGL_lose_context'); if (x) x.restoreContext(); } },
   };

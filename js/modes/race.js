@@ -488,7 +488,7 @@
 
     // ==================================================================== small helpers
     function sfx(name, o) { try { KOS.Audio && KOS.Audio.play(name, o); } catch (e) { /* audio optional */ } }
-    function floatText(str, color, x, y, size) { if (scene.effects) scene.effects.text(x != null ? x : me.x, y != null ? y : me.y - 2, str, { color: color || '#fff', size: size || 22 }); }
+    function floatText(str, color, x, y, size) { if (scene.effects) scene.effects.text(x != null ? x : me.x, y != null ? y : me.y - 2, str, { color: color || '#fff', size: size || 22 }); if (KOS.View3D && KOS.View3D.active) KOS.View3D.text(str, color, x, y); }
     function tip(key, force, vars) {
       if (S.tips[key] && !force) return;
       if (env.t - S.tipT < 5 && !force) return;
@@ -1997,6 +1997,14 @@
           },
           place() { return S.place; },
           raceT() { return S.raceT; },
+          // the no-go wedge condition of scene.showNoGo (update(), easy assist only)
+          noGo() { return assist === 'easy' && (Math.abs(me.twa) < cls.noGo + 0.12 || me.inIrons); },
+          // the mark the laylines belong to while L is on and a beat is being sailed (the 2D scene.showLaylines / laylineTarget), else null
+          laylines() {
+            if (!S.laylines || S.phase === 'finish' || (me.rc && me.rc.finT != null)) return null;
+            const tg = currentTarget(), lk = legKind(me.rc.leg);
+            return tg && (lk === 'beat' || (lk === 'start' && S.phase !== 'pre')) ? (tg.mark || FL.mid) : null;
+          },
         },
       };
     }

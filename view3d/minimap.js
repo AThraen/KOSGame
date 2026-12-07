@@ -1,6 +1,6 @@
 // KØS SEJL 3D - minimap.js (spec 11.3): the corner map. A plain 2D canvas, no three.js.
 //   createMinimap({ layer, World, venue, course, tr, onTap }) -> { update(f, dt), toggle(), show(on), enlarge(), resize(), dispose(), el, debug }
-// North up. The water and land silhouette (venue.land, breakwaters, piers from KOS.World) is pre-rendered into an offscreen canvas for the
+// Placement (css/view3d.css): landscape = left edge, 125 px above the bottom (the steering pads and the tiller own the corner), portrait = top-left. North up. The water and land silhouette (venue.land, breakwaters, piers from KOS.World) is pre-rendered into an offscreen canvas for the
 // current window: the course box + 20 m in a race, 300 m around the player in free sailing (re-rendered when the player leaves the middle).
 // On top, every frame: start and finish lines, marks, the next mark (ring + dotted line), laylines (the mode's L toggle), AI dots by hull
 // colour, the player arrow, a wind arrow and the N. Reads the feed only. The OSM credit is the view's (index.js), it covers this data too.

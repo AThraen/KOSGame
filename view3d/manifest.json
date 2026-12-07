@@ -1,5 +1,5 @@
 {
- "v3": "eb9ec8883ac1",
+ "v3": "71d7de7d5bb0",
  "files": [
   "CREDITS.md",
   "boats/generic.js",
@@ -9,6 +9,7 @@
   "data/roles.json",
   "data/scenery-true.json",
   "effects.js",
+  "hud.js",
   "index.js",
   "marks3d.js",
   "minimap.js",

@@ -30,3 +30,36 @@ body.v3d-on #game-canvas, #screen-play.v3d ~ #game-canvas { visibility: hidden !
   min-width: 78px; height: 30px; padding: 0 14px; border-radius: 15px; font: 800 .74rem/1 system-ui, sans-serif; letter-spacing: .03em; color: #fff;
   background: rgba(13, 19, 33, .66); border: 1px solid rgba(255, 255, 255, .24); cursor: pointer; touch-action: manipulation;
 }
+
+/* ---- 3D HUD additions (view3d/hud.js) and the minimap (view3d/minimap.js): all inside the mode's layer, above the canvas, below .kc */
+.v3d-hud { position: absolute; inset: 0; z-index: 19; pointer-events: none; }
+.v3d-compass {
+  position: absolute; left: 50%; transform: translateX(-50%); top: calc(var(--safe-t, 0px) + 68px);
+  border-radius: 8px; border: 1px solid rgba(255, 255, 255, .22); pointer-events: none;
+}
+@media (orientation: portrait) { .v3d-compass { top: calc(var(--safe-t, 0px) + 128px); } }
+.v3d-trim { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--safe-b, 0px) + 48px); pointer-events: none; }
+.v3d-arrow { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
+.v3d-arrow-tip {
+  position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; display: block;
+  background: #ffe14a; clip-path: polygon(100% 50%, 18% 4%, 38% 50%, 18% 96%); filter: drop-shadow(0 0 3px rgba(0, 0, 0, .8));
+}
+.v3d-arrow-txt {
+  position: absolute; left: 0; top: 17px; transform: translateX(-50%); font: 800 .72rem/1 system-ui, sans-serif; color: #fff; white-space: nowrap;
+  text-shadow: 0 0 3px rgba(0, 0, 0, .9), 0 0 1px #000;
+}
+.v3d-float {
+  position: absolute; left: 50%; top: 34%; transform: translateX(-50%); font: 900 clamp(1.1rem, 4.4vmin, 2rem)/1.1 system-ui, sans-serif; white-space: nowrap;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, .85), 0 0 2px #000; animation: v3dFloat 1.6s ease-out both;
+}
+@keyframes v3dFloat { 0% { opacity: 0; transform: translate(-50%, 12px) scale(.8); } 15% { opacity: 1; transform: translate(-50%, 0) scale(1.05); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -30px); } }
+@media (prefers-reduced-motion: reduce) { .v3d-float { animation: v3dFade 1.6s linear both; } @keyframes v3dFade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } } }
+
+/* the minimap: left edge above the steering pads / tiller on landscape (they own the bottom-left corner on every landscape layout, so the map sits
+   125 px above the bottom edge), top-left under the HUD on portrait; a tap enlarges it for 4 s */
+.v3d-map {
+  position: absolute; z-index: 29; left: calc(var(--safe-l, 0px) + 10px); bottom: calc(var(--safe-b, 0px) + 125px);
+  border-radius: 50%; background: rgba(13, 19, 33, .5); box-shadow: 0 2px 10px rgba(0, 0, 0, .4); pointer-events: auto; touch-action: manipulation; cursor: pointer;
+}
+.v3d-map.v3d-map-portrait { bottom: auto; top: calc(var(--safe-t, 0px) + 168px); }
+.v3d-map-big { z-index: 33; }

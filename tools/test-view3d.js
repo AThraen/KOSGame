@@ -853,6 +853,125 @@ async function partB() {
       await pctx.close();
     }
 
+    // ---- 7. 3D HUD and minimap (S9b)
+    {
+      const errs = [], reqs = [];
+      const ctx = await browser.newContext(Object.assign({}, DESK));
+      await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const page = await openPage(ctx, BASE + '#perf=3', errs, reqs);
+      const race = async (id, assist) => {
+        await page.evaluate(([id, assist]) => { KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, view3d: false, assist }); KOS.App.play(id, { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro(); }, [id, assist || 'easy']);
+        await page.waitForTimeout(400);
+      };
+      const frames = n => page.evaluate(async n => { for (let i = 0; i < n; i++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(0.5); } }, n);
+      await race('race.opti.2');
+      await page.evaluate(() => KOS.App.run.inst.setAutopilot(true));
+      await tap(page); await waitActive(page, true);
+      await page.evaluate(() => { const i = KOS.App.run.inst; for (let k = 0; k < 60 * 60 && i.state.phase !== 'race'; k++) i.update(KOS.DT); for (let k = 0; k < 60 * 10; k++) i.update(KOS.DT); });
+      await frames(6);
+      // the elements exist, are visible, and never take a touch
+      const el = await page.evaluate(() => {
+        const q = s => document.querySelector(s), vis = e => !!e && getComputedStyle(e).display !== 'none' && getComputedStyle(e).visibility !== 'hidden' && e.getBoundingClientRect().width > 10;
+        const c = q('.v3d-compass'), tr = q('.v3d-trim'), m = q('.v3d-map'), cr = q('.v3d-credit');
+        return { compass: vis(c), trim: vis(tr), map: vis(m), credit: vis(cr) && /OpenStreetMap/.test(cr.textContent), hudPE: getComputedStyle(q('.v3d-hud')).pointerEvents, compassPE: getComputedStyle(c).pointerEvents, trimPE: getComputedStyle(tr).pointerEvents, mapPE: getComputedStyle(m).pointerEvents, parentOk: q('.v3d-hud').parentNode.id === 'play-layer' && m.parentNode.id === 'play-layer' };
+      });
+      ok(el.compass && el.trim && el.map && el.parentOk, 'HUD: compass ribbon, trim indicator and minimap are present and sized in the play layer (' + JSON.stringify(el) + ')');
+      ok(el.credit, 'the OSM credit is visible in 3D');
+      ok(el.hudPE === 'none' && el.compassPE === 'none' && el.trimPE === 'none' && el.mapPE === 'auto', 'HUD overlays let touches through; only the minimap takes a tap');
+      // minimap placement and size: ~22 % of the short side, bottom-left on landscape
+      const mp = await page.evaluate(() => { const r = document.querySelector('.v3d-map').getBoundingClientRect(); return { l: r.left, b: innerHeight - r.bottom, w: r.width, short: Math.min(innerWidth, innerHeight), portrait: document.querySelector('.v3d-map').classList.contains('v3d-map-portrait') }; });
+      ok(!mp.portrait && mp.l < 40 && mp.b > 100 && mp.b < 140 && Math.abs(mp.w - mp.short * 0.22) <= 3, 'minimap: left edge above the steering pads on landscape, 22% of the short side (' + JSON.stringify(mp) + ')');
+      // the compass really draws (not a blank canvas) and the trim indicator shows in assist easy
+      const px = await page.evaluate(() => { const c = document.querySelector('.v3d-compass'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let b = 0, y = 0; for (let p = 0; p < d.length; p += 4) { if (d[p + 3] > 200 && d[p] > 230 && d[p + 1] > 210 && d[p + 2] < 120) y++; if (d[p] + d[p + 1] + d[p + 2] > 600) b++; } return { white: b, yellow: y, state: JSON.parse(JSON.stringify(__v3dView.debug.hud.debug.state)) }; });
+      ok(px.white > 40 && px.yellow > 5 && px.state.markBearing !== null && px.state.trimShown, 'compass ribbon draws ticks and the yellow next-mark tick; the trim indicator is shown in easy (' + JSON.stringify(px) + ')');
+      // the minimap highlights the next mark and follows setLeg
+      const nx = () => page.evaluate(async () => { for (let i = 0; i < 3; i++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(0.5); } const i = KOS.App.run.inst, f = i.view3dFeed(), n = f.hud.nextMark(), d = __v3dView.debug.minimap.debug.next; return { n, d, win: __v3dView.debug.minimap.debug.window }; });
+      const n0 = await nx();
+      ok(n0.d && n0.n && n0.d.x === n0.n.x && n0.d.y === n0.n.y && n0.d.leg === n0.n.leg, 'minimap: the highlighted next mark is the feed\'s next mark (leg ' + (n0.d && n0.d.leg) + ')');
+      await page.evaluate(() => KOS.App.run.inst.debug.setLeg(2));
+      const n2 = await nx();
+      ok(n2.d && n2.d.leg === 2 && n2.n.leg === 2 && (n2.d.x !== n0.d.x || n2.d.y !== n0.d.y), 'minimap: the highlight advances when the leg changes (debug.setLeg 2: leg ' + n2.d.leg + ', ' + n2.d.label + ')');
+      await page.evaluate(() => KOS.App.run.inst.debug.setLeg(1));
+      // the minimap pixels: not blank, and the highlight ring is yellow near the mark
+      const mm = await page.evaluate(() => { const c = document.querySelector('.v3d-map'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let land = 0, water = 0, ring = 0; for (let p = 0; p < d.length; p += 4) { if (!d[p + 3]) continue; if (d[p] > 200 && d[p + 1] > 190 && d[p + 2] < 80) ring++; else if (d[p] > 190 && d[p + 1] > 170 && d[p + 2] > 120 && d[p + 2] < 190) land++; else if (d[p + 2] > d[p] + 40) water++; } return { land, water, ring }; });
+      ok(mm.water > 500 && mm.ring > 15, 'minimap draws water and the yellow next-mark highlight (' + JSON.stringify(mm) + ')');
+      // M toggles, a tap enlarges for 4 s
+      await page.keyboard.press('m');
+      ok(await page.evaluate(() => getComputedStyle(document.querySelector('.v3d-map')).display === 'none' && !__v3dView.debug.minimap.visible), 'key M hides the minimap');
+      await page.keyboard.press('m');
+      ok(await page.evaluate(() => getComputedStyle(document.querySelector('.v3d-map')).display !== 'none'), 'key M shows it again');
+      const sz0 = await page.evaluate(() => document.querySelector('.v3d-map').getBoundingClientRect().width);
+      await page.click('.v3d-map');
+      await frames(2);
+      const sz1 = await page.evaluate(() => ({ w: document.querySelector('.v3d-map').getBoundingClientRect().width, big: __v3dView.debug.minimap.debug.big, ly: __v3dView.debug.cam.state.lookYaw }));
+      ok(sz1.big && sz1.w > sz0 * 2 && sz1.ly === 0, 'a tap on the minimap enlarges it (' + sz0 + ' -> ' + sz1.w + ' px) and does not start a look-drag');
+      await page.waitForTimeout(4300); await frames(3);
+      ok(await page.evaluate(() => !__v3dView.debug.minimap.debug.big && document.querySelector('.v3d-map').getBoundingClientRect().width < 250), 'the enlarged map shrinks back after 4 s');
+      // float texts: the mode's floatText reaches the 3D view; a far-away boat's text is not shown
+      await page.evaluate(() => { const i = KOS.App.run.inst; KOS.Events.emit('boat:plane', { boat: i.boat }); });
+      ok(await page.evaluate(() => { const e = document.querySelector('.v3d-float'); return !!e && e.textContent.length > 0 && getComputedStyle(e).pointerEvents === 'none'; }), 'fx.text: the mode\'s float text ("Plane!") shows in the 3D HUD');
+      await page.evaluate(() => { document.querySelectorAll('.v3d-float').forEach(e => e.remove()); const m = KOS.App.run.inst.boat; KOS.View3D.text('far', '#fff', m.x + 300, m.y); });
+      ok(await page.evaluate(() => !document.querySelector('.v3d-float')), 'fx.text: a float text 300 m away is ignored');
+      // the off-screen arrow: looking away from the mark shows it, a pose aimed at the mark hides it
+      await page.evaluate(() => { __v3dView.debug.cam.state.lookYaw = 2.2; __v3dView.debug.cam.state.dragging = true; });
+      await frames(4);
+      const ar1 = await page.evaluate(() => ({ on: __v3dView.debug.hud.debug.state.arrow, txt: document.querySelector('.v3d-arrow-txt').textContent, disp: getComputedStyle(document.querySelector('.v3d-arrow')).display }));
+      ok(ar1.on && ar1.disp !== 'none' && /^\d+ m$/.test(ar1.txt), 'next-mark arrow: shown at the screen edge when the mark is behind the camera (' + ar1.txt + ')');
+      await page.evaluate(() => { __v3dView.debug.cam.state.lookYaw = 0; __v3dView.debug.cam.state.dragging = false; const i = KOS.App.run.inst, n = i.view3dFeed().hud.nextMark(), b = i.boat; __v3dView.debug.setPose({ x: b.x, y: b.y, eye: 2, tx: n.x, ty: n.y, th: 1.2 }); });
+      await frames(4);
+      ok(await page.evaluate(() => !__v3dView.debug.hud.debug.state.arrow), 'next-mark arrow: hidden when the mark is on screen');
+      await page.evaluate(() => __v3dView.debug.setPose(null));
+      // the beacon is on at high and gone at low
+      ok(await page.evaluate(() => __v3dView.debug.marks.beacon.visible), 'beacon: visible at high');
+      await page.evaluate(() => { __v3dView.setQuality('low'); }); await frames(3);
+      ok(await page.evaluate(() => !__v3dView.debug.marks.beacon.visible), 'beacon: hidden at low');
+      await page.evaluate(() => { __v3dView.setQuality('high'); }); await frames(2);
+      // no-go wedge: only with the easy assist's condition; head to wind and run the physics
+      const ng = await page.evaluate(async () => {
+        const i = KOS.App.run.inst, f = i.view3dFeed(), b = i.boat, was = f.hud.noGo();
+        i.setAutopilot(false); b.heading = f.wind.dir; b.speed = 0.2; for (let k = 0; k < 30; k++) i.update(KOS.DT);
+        const on = f.hud.noGo(); for (let k = 0; k < 3; k++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(0.5); await new Promise(r => requestAnimationFrame(r)); }
+        return { was, on, wedge: __v3dView.debug.hud.debug.state.noGoWedge, twa: b.twa, inIrons: b.inIrons };
+      });
+      const ngOff = await page.evaluate(async () => { const i = KOS.App.run.inst, f = i.view3dFeed(), b = i.boat; b.heading = f.wind.dir + Math.PI; b.speed = 2; for (let k = 0; k < 30; k++) i.update(KOS.DT); for (let k = 0; k < 3; k++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(0.5); await new Promise(r => requestAnimationFrame(r)); } return { off: f.hud.noGo(), wedge: __v3dView.debug.hud.debug.state.noGoWedge }; });
+      ok(ngOff.off === false && ngOff.wedge === false, 'no-go wedge: gone when running downwind');
+      ok(ng.on === true && ng.wedge === true, 'no-go wedge: shown on the ribbon when the boat is head to wind in easy (' + JSON.stringify(ng) + ')');
+      // laylines belong to the minimap: the feed names the mark only while L is on and a beat is sailed
+      const ll = await page.evaluate(() => {
+        const i = KOS.App.run.inst, f = i.view3dFeed(); i.debug.setLeg(1); const S = i.state;
+        S.laylines = false; const off = f.hud.laylines(); S.laylines = true; const on = f.hud.laylines(); const n = f.hud.nextMark();
+        const ph = S.phase; S.laylines = false;
+        return { off, on: on && { x: on.x, y: on.y }, n: n && { x: n.x, y: n.y }, phase: ph, kind: f.course.seq[1] && f.course.legKind(1) };
+      });
+      ok(ll.off === null && ll.on && ll.on.x === ll.n.x && ll.on.y === ll.n.y && ll.kind === 'beat', 'laylines: hud.laylines() is null with L off and the beat mark with L on (' + JSON.stringify(ll) + ')');
+      // pro assist: no trim indicator, no wedge
+      await page.keyboard.press('v'); await waitActive(page, false, 5000);
+      await race('race.opti.2', 'pro');
+      await tap(page); await waitActive(page, true);
+      await frames(6);
+      ok(await page.evaluate(() => { const s = __v3dView.debug.hud.debug.state; return !s.trimShown && getComputedStyle(document.querySelector('.v3d-trim')).display === 'none' && !s.noGoWedge; }), 'pro assist: no trim indicator and no no-go wedge');
+      // leaving 3D removes every element
+      await page.keyboard.press('v'); await waitActive(page, false, 5000);
+      ok(await page.evaluate(() => !document.querySelector('.v3d-hud') && !document.querySelector('.v3d-map') && !document.querySelector('.v3d-camchip')), 'leaving 3D removes the HUD, the minimap and the chip');
+      ok(errs.filter(e => /pageerror|console\.error/.test(e)).length === 0, 'hud: no page errors (' + errs.join(' | ') + ')');
+      await ctx.close();
+
+      // portrait phone: the map sits top-left; free sail shows a window around the player
+      const pctx = await browser.newContext(Object.assign({}, PHONE));
+      await pctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const pe = [], pp = await openPage(pctx, BASE + '#perf=3', pe, []);
+      await pp.evaluate(() => { KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, view3d: false }); KOS.App.play('sail.free.opti', { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro(); });
+      await pp.waitForTimeout(500);
+      await pp.evaluate(() => KOS.View3D.set(true)); await waitActive(pp, true);
+      await pp.evaluate(async () => { for (let i = 0; i < 4; i++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(0.5); } });
+      const pm = await pp.evaluate(() => { const m = document.querySelector('.v3d-map'), r = m.getBoundingClientRect(); const mm = __v3dView.debug.minimap.debug; return { top: r.top, left: r.left, w: r.width, portrait: m.classList.contains('v3d-map-portrait'), half: mm.window && mm.window.half, next: mm.next, trimShown: __v3dView.debug.hud.debug.state.trimShown, cam: KOS.View3D.cam() }; });
+      ok(pm.portrait && pm.top < 300 && pm.left < 30 && pm.w >= 86 && pm.w <= 90, 'portrait phone: the minimap is at the top-left, 22% of the short side (' + JSON.stringify(pm) + ')');
+      ok(pm.half === 150 && pm.next === null, 'free sail: the map shows 300 m around the player and has no next mark');
+      ok(await pp.evaluate(() => { const r = document.querySelector('.v3d-compass').getBoundingClientRect(), m = document.querySelector('.v3d-map').getBoundingClientRect(); return r.bottom <= m.top + 1 || r.left >= m.right || r.right <= m.left; }), 'portrait: the compass ribbon and the minimap do not overlap');
+      ok(pe.filter(e => /pageerror|console\.error/.test(e)).length === 0, 'portrait hud: no page errors (' + pe.join(' | ') + ')');
+      await pctx.close();
+    }
+
     // ---- 4. offline after the first open (service worker + warm-up manifest)
     {
       const errs = [], reqs = [];
