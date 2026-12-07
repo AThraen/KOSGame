@@ -1,14 +1,16 @@
 // KØS SEJL 3D - marks3d.js: the race marks, start and finish lines, committee boats and the next-mark beacon.
 //   createMarks3d(scene, feed) -> { update(t, waves, wind, nextMark), items, dispose() }
+//   The builders (std, labelTexture, flagMesh, buoyBody, buoy, committeeBoat, pinBuoy) are exported: the `marks` layer (layers/marks.js, M5) builds the mode-laid marks of
+//   sail time trials and the school with the very same code, so a race looks as it did.
 // Reads the KOS.RaceCourse object directly (spec 6.5): course.marks (every buoy incl. both gate buoys), course.pin / com (start line),
 // course.fpin / fcom (a separate finish line, DSU triangle). No race logic is replicated: positions are the course's own numbers
 // (object.position = (m.x, y, m.y), x east, y south), the committee boats lie head to wind (com.heading), the beacon follows hud.nextMark().
 // Ported from the prototype's race/marks3d.js.
 import * as THREE from './vendor/three.module.min.js';
 
-const std = (c, o = {}) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: 0.5 }, o));
+export const std = (c, o = {}) => new THREE.MeshStandardMaterial(Object.assign({ color: c, roughness: 0.5 }, o));
 
-function labelTexture(text, bg = '#ffffff', fg = '#111') {
+export function labelTexture(text, bg = '#ffffff', fg = '#111') {
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d');
   g.fillStyle = bg; g.beginPath(); g.arc(64, 64, 60, 0, 7); g.fill();
@@ -18,16 +20,16 @@ function labelTexture(text, bg = '#ffffff', fg = '#111') {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
-function flagMesh(color, w = 0.9, h = 0.6) {
+export function flagMesh(color, w = 0.9, h = 0.6) {
   const g = new THREE.Group();
   const pl = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
   pl.position.x = w / 2; g.add(pl);
   return g;
 }
 
-function buoy(m, scale = 1) {
+/** The race buoy in any colour (the shared builder): drum with a domed top and a white band, size `scale`. */
+export function buoyBody(col, scale = 1) {
   const g = new THREE.Group();
-  const col = m.kind === 'yellow' || m.kind === 'finish' ? 0xffd21f : 0xff6a13;
   const body = new THREE.Mesh(new THREE.CylinderGeometry(0.55 * scale, 0.7 * scale, 1.5 * scale, 20), std(col, { emissive: col, emissiveIntensity: 0.12 }));
   body.position.y = 0.45 * scale; g.add(body);
   const top = new THREE.Mesh(new THREE.SphereGeometry(0.55 * scale, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), body.material);
@@ -37,7 +39,11 @@ function buoy(m, scale = 1) {
   return g;
 }
 
-function committeeBoat(finish) {
+export function buoy(m, scale = 1) {
+  return buoyBody(m.kind === 'yellow' || m.kind === 'finish' ? 0xffd21f : 0xff6a13, scale);
+}
+
+export function committeeBoat(finish) {
   const g = new THREE.Group();
   const hullShape = new THREE.Shape();
   hullShape.moveTo(0, -4.2); hullShape.quadraticCurveTo(1.7, -1.5, 1.45, 2.2); hullShape.lineTo(-1.45, 2.2); hullShape.quadraticCurveTo(-1.7, -1.5, 0, -4.2);
@@ -55,7 +61,7 @@ function committeeBoat(finish) {
   return g;
 }
 
-function pinBuoy(finish) {
+export function pinBuoy(finish) {
   const g = buoy({ kind: 'pin' }, 0.9);
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 2.4, 6), std(0xcfd3d6)); pole.position.y = 2.2; g.add(pole);
   const f = flagMesh(finish ? 0x0b5fd0 : 0xff6a13, 0.9, 0.6); f.position.set(0, 3.1, 0); g.add(f);

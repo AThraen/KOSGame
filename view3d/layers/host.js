@@ -42,7 +42,7 @@ export function syncList(list, state, make, drop) {
   let w = 0;
   for (let i = 0; i < state.live.length; i++) {
     const o = state.live[i];
-    if (o.gen === g) state.live[w++] = o; else drop(o);
+    if (o.gen === g) state.live[w++] = o; else { if (o.el) state.wm.delete(o.el); drop(o); } // forget the element too: the same object may come back (the school's one target ring)
   }
   state.live.length = w;
   return state.live;
