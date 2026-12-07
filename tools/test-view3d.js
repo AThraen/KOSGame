@@ -180,6 +180,96 @@ async function sceneryDataTests() {
   const far = sl.group.children.filter(c => c.name.startsWith('pontoons') && c.visible).length;
   ok(near > 10 && far === 0, 'low preset: pier chunks within 1 km are drawn (' + near + '), none from 4 km away (' + far + ')');
   sl.dispose(); sc.dispose();
+
+  // ---------------------------------------------------------------- S7: landmarks, lights, buildings, chimneys, trees, skyline (data layer, node)
+  console.log('-- part A, scenery B and C (S7)');
+  const lmClub = G.landmarks.find(l => l.kind === 'clubhouse');
+  const baked7 = baked;
+  // light characters
+  const PL = SC.parseLight;
+  ok(JSON.stringify(PL('Fl W 3s')) === JSON.stringify({ kind: 'Fl', period: 3, on: 0.6 }) && PL('Iso R 2s').kind === 'Iso' && PL('Iso R 2s').on === 1 && PL('Oc W 6s').kind === 'Oc' && PL('Oc W 6s').on === 4.5 && PL('Fl(2) W 6s').period === 6 && PL('F').kind === 'steady' && PL('').kind === 'steady' && PL(undefined).kind === 'steady' && PL('Q W').kind === 'steady', 'light characters: Fl / Iso / Oc parse into period and on-time, anything else is steady');
+  ok(SC.lightOn(PL('Fl W 3s'), 0.3) && !SC.lightOn(PL('Fl W 3s'), 1.0) && SC.lightOn(PL('Fl W 3s'), 3.2) && SC.lightOn(PL('Iso R 2s'), 0.5) && !SC.lightOn(PL('Iso R 2s'), 1.5) && SC.lightOn(PL('Oc W 6s'), 1) && !SC.lightOn(PL('Oc W 6s'), 5) && SC.lightOn(PL('F'), 99), 'lightOn(): flash, isophase, occulting and steady states over time');
+  ok(G.lights.length === 5 && G.lights.every(l => PL(l.light).kind !== 'steady'), 'all five world lights have a parseable Fl/Iso character (' + G.lights.map(l => l.light).join(', ') + ')');
+
+  // clubhouse: one landmark, its centre is the landmark's, depth from the baked OSM way
+  const eLm = baked7.lm[lmClub.osm];
+  ok(!!eLm && eLm.r.length >= 10, 'the clubhouse OSM way (' + lmClub.osm + ') is baked as a landmark footprint');
+  {
+    const a = lmClub.rot * Math.PI / 180, c = Math.cos(a), sn = Math.sin(a); let x = 0, y = 0, u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+    for (let i = 0; i + 1 < eLm.r.length; i += 2) { x += eLm.r[i]; y += eLm.r[i + 1]; const u = (x * c + y * sn) / 10, v = (-x * sn + y * c) / 10; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+    const uc = (u0 + u1) / 2, vc = (v0 + v1) / 2, cx = uc * c - vc * sn, cy = uc * sn + vc * c;
+    ok(Math.hypot(cx - lmClub.x, cy - lmClub.y) <= 1, 'clubhouse: the centre of the baked OSM footprint is within 1 m of the landmark (' + Math.hypot(cx - lmClub.x, cy - lmClub.y).toFixed(2) + ' m)');
+    ok(Math.abs((u1 - u0) - lmClub.w) < 1.2 && Math.abs(SC.landmarkDepth(eLm, lmClub) - (v1 - v0)) < 1e-6, 'clubhouse: width matches the landmark (' + (u1 - u0).toFixed(1) + ' vs ' + lmClub.w + '), depth ' + SC.landmarkDepth(eLm, lmClub).toFixed(1) + ' m comes from the OSM way');
+  }
+  ok(SC.landmarkDepth(null, { w: 40, rot: 0 }) === 20, 'landmarkDepth(): without an OSM way the depth is w * 0.5');
+  const s7 = mk({ id: 'high', buildingsKm: 4, trees: 1500, skyline: 'animated' }), clubG = s7.group.children.find(c => c.name === 'clubhouse');
+  ok(clubG && Math.hypot(clubG.position.x - lmClub.x, clubG.position.z - lmClub.y) <= 1 && s7.info.clubhouse.floors === 2 && Math.abs(s7.info.clubhouse.h - 10.9) < 1e-9, 'clubhouse group sits within 1 m of the landmark centroid, 2 floors, height ' + s7.info.clubhouse.h + ' m');
+  ok(['clubhouse-walls', 'clubhouse-roof', 'clubhouse-terrace', 'clubhouse-steel', 'clubhouse-balustrade', 'clubhouse-windows', 'clubhouse-sign'].every(n => clubG.children.some(c => c.name === n)) && clubG.children.filter(c => c.name === 'parasol').length === 3, 'clubhouse parts: timber walls, flat roof, terrace deck, steel stair, glass balustrade, window band, sign, 3 parasol cones');
+  ok(s7.info.sheds.length === 2 && s7.info.sheds.every(sh => Math.hypot(sh.x - lmClub.x, sh.y - lmClub.y) < 45) && JSON.stringify(baked7.club.sheds.slice().sort()) === JSON.stringify(s7.info.sheds.map(x => x.osm).sort()), 'two black gable sheds are drawn from the baked club data (' + baked7.club.sheds.join(', ') + ')');
+  { const nb = JSON.parse(JSON.stringify(baked7)); delete nb.club; const sf = SC.createScenery({ World: K.World, venue, roles, baked: nb, preset: { id: 'high', buildingsKm: 4, trees: 1500 } }); ok(sf.info.sheds.length === 2 && sf.info.sheds.every(x => x.osm === 0), 'without baked shed data two fixed boxes are placed at the club anchor offsets'); sf.dispose(); }
+  const lmKinds = {}; G.landmarks.forEach(l => { lmKinds[l.kind] = (lmKinds[l.kind] || 0) + 1; });
+  ok(s7.info.landmarks === G.landmarks.filter(l => ['clubhouse', 'building', 'powerstation', 'silo'].includes(l.kind)).length && ['powerstation', 'silo', 'lighthouse', 'beach'].every(k => lmKinds[k]) && ['powerstation', 'silo'].every(n => s7.group.children.some(c => c.name === n)), 'every sized landmark is built (' + s7.info.landmarks + '): clubhouse, buildings, powerstation, silo; lighthouse and beach by their own parts');
+
+  // chimneys: exactly three, 40..110 m, near the powerstation landmark, never culled
+  const ps = G.landmarks.find(l => l.kind === 'powerstation');
+  ok(baked7.chimneys.length === 3 && baked7.chimneys.every(c => c.h >= 40 && c.h <= 110 && Math.hypot(c.x - ps.x, c.y - ps.y) <= 250), 'exactly 3 chimneys baked, each 40..110 m and within 250 m of the powerstation (' + baked7.chimneys.map(c => c.h).join('/') + ' m)');
+  const chimMeshes = s7.group.children.filter(c => c.name === 'chimney');
+  ok(chimMeshes.length === 3 && s7.info.chimneys.length === 3 && chimMeshes.every(c => c.frustumCulled === false), 'the scene has exactly 3 chimney meshes, never frustum-culled');
+  { const sl = mk({ id: 'low', buildingsKm: 1, trees: 0, skyline: 'ring' }); sl.update(new T3.Vector3(-1600, 0, -2300), 5); ok(sl.group.children.filter(c => c.name === 'chimney').length === 3 && sl.group.children.filter(c => c.name === 'chimney').every(c => c.visible), 'chimneys stay drawn at the low preset from 4 km away'); sl.dispose(); }
+
+  // baked buildings
+  const B = SC.decodeBuildings(baked7.buildings);
+  ok(B.length >= 3000 && B.every(b => b.ring.length >= 3 && b.h >= 2 && b.h <= 130 && inBox(b.cx, b.cy)), 'baked buildings: ' + B.length + ' footprints, heights 2..130 m, centroids inside the world box');
+  ok(B.some(b => b.guess === 1) && B.some(b => b.guess === 0) && B.filter(b => b.guess).length < B.length, 'building heights: OSM height / levels (guess 0) and area guesses (guess 1: ' + B.filter(b => b.guess).length + ') are both present and flagged');
+  const eqArea = ring => Math.abs(SC.area(ring));
+  ok(B.every(b => eqArea(b.ring) >= 11), 'no baked building is smaller than 12 m2');
+  // 7.6: no building overlaps water (3 m tolerance, except on piers), none inside the 2D start-area zones, none doubles a landmark
+  const D8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7071, 0.7071], [-0.7071, 0.7071], [0.7071, -0.7071], [-0.7071, -0.7071]];
+  const isLand = (x, y) => K.World.isLand(venue, x, y);
+  const wet = (x, y) => !isLand(x, y) && D8.every(d => !isLand(x + d[0] * 3, y + d[1] * 3));
+  const pip = (x, y, ring) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const a = ring[i], b = ring[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+  const onPier = (x, y) => G.piers.some(p => pip(x, y, p));
+  const bad = B.filter(b => !onPier(b.cx, b.cy) && (wet(b.cx, b.cy) || b.ring.some((p, i) => { const n = b.ring[(i + 1) % b.ring.length]; return wet(p[0], p[1]) || wet((p[0] + n[0]) / 2, (p[1] + n[1]) / 2); })));
+  ok(bad.length === 0, 'no baked building overlaps water (3 m tolerance, except those on piers): ' + bad.length + ' offenders' + (bad.length ? ' e.g. ' + bad.slice(0, 3).map(b => b.cx.toFixed(0) + ',' + b.cy.toFixed(0)).join(' ') : ''));
+  const zones = []; const ca = venue.courseArea || (venue.anchors && venue.anchors.courseArea); if (ca) zones.push(ca); (venue.zones || []).forEach(z => zones.push(z));
+  const inZone = (x, y) => zones.some(z => z.poly ? pip(x, y, z.poly) : Math.hypot(x - z.x, y - z.y) <= z.r);
+  ok(zones.length >= 1 && B.every(b => !inZone(b.cx, b.cy)), 'no baked building centroid is inside a 2D start-area zone (' + zones.length + ' zone(s) checked, the course area at ' + (ca ? ca.x + ',' + ca.y + ' r' + ca.r : 'none') + ')');
+  const sized = G.landmarks.filter(l => ['clubhouse', 'building', 'powerstation', 'silo'].includes(l.kind) && l.w);
+  const rOf = l => Math.sqrt(l.w * (l.kind === 'silo' ? l.w : SC.landmarkDepth(baked7.lm[l.osm], l)) / Math.PI);
+  ok(sized.every(l => B.every(b => Math.hypot(b.cx - l.x, b.cy - l.y) >= rOf(l))), 'no baked building doubles a landmark building (centroid outside every landmark footprint radius, ' + sized.length + ' landmarks)');
+  ok(G.landmarks.filter(l => l.osm).every(l => baked7.lm[l.osm]), 'every landmark with an osm id has its OSM footprint baked (' + Object.keys(baked7.lm).length + ')');
+
+  // chunks, trees, draw ranges and presets
+  const chunksB = SC.chunkBuildings(B, 500);
+  ok(chunksB.length > 5 && chunksB.reduce((n, c) => n + c.list.length, 0) === B.length && chunksB.every(c => c.list.every(b => Math.floor(b.cx / 500) === c.i && Math.floor(b.cy / 500) === c.j)) && chunksB.every(c => c.list.every((b, i) => i === 0 || c.list[i - 1].h >= b.h)), 'buildings are grouped in ' + chunksB.length + ' 500 m chunks (each building in exactly one, tallest first)');
+  ok(s7.info.buildingCount === B.length && s7.buildingChunks.length === chunksB.length && s7.buildingChunks.every(c => c.mesh.geometry.attributes.color && c.mesh.geometry.attributes.uv && c.tall <= c.all), 'scenery builds one merged geometry per chunk with vertex colours and window uvs (' + s7.buildingChunks.length + ' meshes for ' + B.length + ' buildings)');
+  const tc = p => { const x = mk(p), n = x.stats().trees; x.dispose(); return n; };
+  ok(tc({ id: 'high', buildingsKm: 4, trees: 1500 }) === 1500 && tc({ id: 'med', buildingsKm: 2.5, trees: 600 }) === 600 && tc({ id: 'low', buildingsKm: 1, trees: 0 }) === 0, 'tree caps: 1500 high / 600 med / 0 low');
+  ok(SC.decodeTrees(baked7.trees).length >= 1500 && SC.decodeTrees(baked7.trees).every(p => inBox(p[0], p[1]) && isLand(p[0], p[1])), 'baked trees: at least 1500 points, all on land inside the world box');
+  {
+    const hi = mk({ id: 'high', buildingsKm: 4, trees: 1500, skyline: 'animated' }), lo = mk({ id: 'low', buildingsKm: 1, trees: 0, skyline: 'ring' });
+    const clubPos = new T3.Vector3(0, 0, 60);
+    hi.update(clubPos, 0); lo.update(clubPos, 0);
+    const vis = x => x.buildingChunks.filter(c => c.mesh.visible).length, drawn = x => x.buildingChunks.reduce((n, c) => n + (c.mesh.visible ? c.mesh.geometry.drawRange.count === Infinity ? c.all : Math.min(c.all, c.mesh.geometry.drawRange.count) : 0), 0);
+    ok(vis(hi) > vis(lo) && vis(lo) >= 1 && drawn(hi) > drawn(lo), 'draw-range culling by preset from the club: chunks drawn high ' + vis(hi) + ' > low ' + vis(lo) + ', vertices ' + drawn(hi) + ' > ' + drawn(lo));
+    lo.update(new T3.Vector3(3000, 0, -2300), 0); ok(vis(lo) < 3, 'low preset far from the buildings draws almost none (' + vis(lo) + ' chunks)');
+    const sk = c => c.group.children.find(o => o.name === 'skyline');
+    ok(hi.stats().skyline.turbines === 20 && hi.stats().skyline.animated === true && lo.stats().skyline.animated === false && sk(lo).children.filter(o => o.name.startsWith('turbine-')).every(o => !o.visible) && sk(hi).children.filter(o => o.name.startsWith('turbine-')).every(o => o.visible), 'skyline: 20 Middelgrunden turbines, animated at high only, hidden at low');
+    const b0 = sk(hi).children.find(o => o.name === 'turbine-blades'), m0 = b0.instanceMatrix.array.slice(0, 16); hi.update(clubPos, 1.3);
+    ok(b0.instanceMatrix.array.some((v, i) => i < 16 && Math.abs(v - m0[i]) > 1e-4), 'the rotors turn at high');
+    ok(['middelgrundsfort', 'flakfortet', 'trekroner', 'copenhill', 'amagerstack'].every(id => baked7.skyline.items.some(it => it.id === id)) && baked7.skyline.turbines.length === 20, 'skyline anchors: Middelgrundsfort, Flakfortet, Trekroner, CopenHill, Amagerværket stack and 20 turbines baked');
+    hi.dispose(); lo.dispose();
+  }
+  // lights: 5 towers, blinking, point lights off at low
+  {
+    const lt = s7.group.children.filter(c => c.name.startsWith('light-tower-')).length, pls = x => x.group.children.filter(c => c.name.endsWith('-pl'));
+    const lo = mk({ id: 'low', buildingsKm: 1, trees: 0, skyline: 'ring' });
+    ok(lt === 5 && s7.info.lights.length === 5 && pls(s7).length === 5 && pls(s7).every(p => p.visible) && pls(lo).every(p => !p.visible), 'lights: 5 towers with the real character; point lights on at high, off at low');
+    const lampOf = id => s7.group.children.find(c => c.name === 'light-' + id), onAt = t => { s7.update(null, t); const m = lampOf('mole'); return m.material.color.r > 0.5; };
+    const seq = []; for (let t = 0; t < 6; t += 0.25) seq.push(onAt(t)); ok(seq.includes(true) && seq.includes(false), 'the mole light (Fl W 3s) blinks: on and off within one period');
+    lo.dispose();
+  }
+  s7.dispose();
   K.World.use('legacy');
   if (savedVariant !== undefined) process.env.KOS_WORLD = savedVariant;
 }
@@ -192,11 +282,48 @@ async function loadEsm(rel) {
     fs.mkdirSync(path.join(esmDir, 'vendor'));
     fs.writeFileSync(path.join(esmDir, 'package.json'), '{"type":"module"}');
     for (const f of ['three.module.min.js', 'three.core.min.js']) fs.copyFileSync(path.join(ROOT, 'view3d/vendor', f), path.join(esmDir, 'vendor', f));
-    fs.copyFileSync(path.join(ROOT, 'view3d/scenery.js'), path.join(esmDir, 'scenery.js'));
+    for (const f of ['scenery.js', 'skyline.js']) fs.copyFileSync(path.join(ROOT, 'view3d', f), path.join(esmDir, f));
   }
   const f = rel.replace(/^view3d\//, '');
   return import(require('url').pathToFileURL(path.join(esmDir, f)).href);
 }
+
+// shared by the S6 and S7 shot blocks: render a fixed pose and measure it in the page (the function is serialised, it has no closure)
+const measurePose = async P => {
+  const v = window.__v3dView, d = v.debug;
+  d.setPose({ x: P.x, y: P.y, eye: P.eye, tx: P.tx, ty: P.ty, th: P.th, fov: P.fov });
+  for (let i = 0; i < 3; i++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+  const c = document.getElementById('view3d-canvas'), W = c.width, H = c.height;
+  const probe = document.createElement('canvas'); probe.width = 64; probe.height = 48; const x = probe.getContext('2d', { willReadFrequently: true });
+  // 1. non-uniform regions: a 4 x 4 grid of the frame, count the cells whose luminance varies
+  x.drawImage(c, 0, 0, 64, 48); const dd = x.getImageData(0, 0, 64, 48).data; let busy = 0;
+  for (let gy = 0; gy < 4; gy++) for (let gx = 0; gx < 4; gx++) {
+    let s = 0, s2 = 0, n = 0;
+    for (let yy = gy * 12; yy < gy * 12 + 12; yy++) for (let xx = gx * 16; xx < gx * 16 + 16; xx++) { const i = (yy * 64 + xx) * 4, l = dd[i] * 0.3 + dd[i + 1] * 0.59 + dd[i + 2] * 0.11; s += l; s2 += l * l; n++; }
+    if (Math.sqrt(Math.max(0, s2 / n - (s / n) * (s / n))) > 3) busy++;
+  }
+  // 2. how many pixels does each scenery part own? paint just that part magenta (unlit, no fog, no tone mapping), render and count
+  const THREE = await import('/view3d/vendor/three.module.min.js'), g = d.scenery.group;
+  const out = { busy, parts: {}, W, H }, PW = 640, PH = 400;
+  const big = document.createElement('canvas'); big.width = PW; big.height = PH; const bx = big.getContext('2d', { willReadFrequently: true });
+  for (const [part, prefixes] of Object.entries(P.parts)) {
+    const saved = [], paint = new THREE.MeshBasicMaterial({ color: 0xff00ff, toneMapped: false, fog: false });
+    g.traverse(o => { if (o.isMesh && prefixes.some(p => o.name.startsWith(p))) { saved.push([o, o.material]); o.material = paint; } });
+    d.renderer.render(d.scene, d.camera);
+    bx.drawImage(c, 0, 0, PW, PH);
+    const px = bx.getImageData(0, 0, PW, PH).data; let n = 0;
+    for (let i = 0; i < px.length; i += 4) if (px[i] > 200 && px[i + 2] > 200 && px[i + 1] < 70) n++;
+    for (const [o, m] of saved) o.material = m;
+    paint.dispose();
+    out.parts[part] = { px: Math.round(n * W * H / (PW * PH)), meshes: saved.length };
+  }
+  if (P.project) { // spec 20.4: project named points through the live camera; ndc inside +-1 and in front of it means in frame
+    out.proj = {};
+    for (const [k, pts] of Object.entries(P.project)) out.proj[k] = pts.map(p => { const v = new THREE.Vector3(p[0], p[1], p[2]).project(d.camera); return { x: v.x, y: v.y, z: v.z, inside: v.z > -1 && v.z < 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 }; });
+  }
+  KOS.View3D.frame(0.5);
+  return out;
+};
 
 // ====================================================================== part B
 async function partB() {
@@ -354,37 +481,7 @@ async function partB() {
       const shots = process.env.KOS_V3D_SHOTS ? path.join(ROOT, 'docs', 'superpowers', 'specs', 'view3d-shots') : null;
       if (shots) fs.mkdirSync(shots, { recursive: true });
       for (const [name, P] of Object.entries(POSES)) {
-        const r = await page.evaluate(async P => {
-          const v = window.__v3dView, d = v.debug;
-          d.setPose({ x: P.x, y: P.y, eye: P.eye, tx: P.tx, ty: P.ty, th: P.th, fov: P.fov });
-          for (let i = 0; i < 3; i++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
-          const c = document.getElementById('view3d-canvas'), W = c.width, H = c.height;
-          const probe = document.createElement('canvas'); probe.width = 64; probe.height = 48; const x = probe.getContext('2d', { willReadFrequently: true });
-          // 1. non-uniform regions: a 4 x 4 grid of the frame, count the cells whose luminance varies
-          x.drawImage(c, 0, 0, 64, 48); const dd = x.getImageData(0, 0, 64, 48).data; let busy = 0;
-          for (let gy = 0; gy < 4; gy++) for (let gx = 0; gx < 4; gx++) {
-            let s = 0, s2 = 0, n = 0;
-            for (let yy = gy * 12; yy < gy * 12 + 12; yy++) for (let xx = gx * 16; xx < gx * 16 + 16; xx++) { const i = (yy * 64 + xx) * 4, l = dd[i] * 0.3 + dd[i + 1] * 0.59 + dd[i + 2] * 0.11; s += l; s2 += l * l; n++; }
-            if (Math.sqrt(Math.max(0, s2 / n - (s / n) * (s / n))) > 3) busy++;
-          }
-          // 2. how many pixels does each scenery part own? paint just that part magenta (unlit, no fog, no tone mapping), render and count
-          const THREE = await import('/view3d/vendor/three.module.min.js'), g = d.scenery.group;
-          const out = { busy, parts: {}, W, H }, PW = 640, PH = 400;
-          const big = document.createElement('canvas'); big.width = PW; big.height = PH; const bx = big.getContext('2d', { willReadFrequently: true });
-          for (const [part, prefixes] of Object.entries(P.parts)) {
-            const saved = [], paint = new THREE.MeshBasicMaterial({ color: 0xff00ff, toneMapped: false, fog: false });
-            g.traverse(o => { if (o.isMesh && prefixes.some(p => o.name.startsWith(p))) { saved.push([o, o.material]); o.material = paint; } });
-            d.renderer.render(d.scene, d.camera);
-            bx.drawImage(c, 0, 0, PW, PH);
-            const px = bx.getImageData(0, 0, PW, PH).data; let n = 0;
-            for (let i = 0; i < px.length; i += 4) if (px[i] > 200 && px[i + 2] > 200 && px[i + 1] < 70) n++;
-            for (const [o, m] of saved) o.material = m;
-            paint.dispose();
-            out.parts[part] = { px: Math.round(n * W * H / (PW * PH)), meshes: saved.length };
-          }
-          KOS.View3D.frame(0.5);
-          return out;
-        }, P);
+        const r = await page.evaluate(measurePose, P);
         ok(r.busy >= 8, name + ': the frame is not uniform (' + r.busy + ' of 16 grid cells vary)');
         for (const [part, min] of Object.entries(P.min)) ok(r.parts[part].meshes > 0 && r.parts[part].px >= min, name + ': ' + part + ' is visible in the fixed pose (' + r.parts[part].px + ' px >= ' + min + ')');
         if (shots) await page.screenshot({ path: path.join(shots, 's6-' + name + '.jpg'), type: 'jpeg', quality: 78 });
@@ -392,6 +489,51 @@ async function partB() {
       const credit = await page.evaluate(() => { const e = document.querySelector('.v3d-credit'); if (!e) return null; const r = e.getBoundingClientRect(), cs = getComputedStyle(e); return { text: e.textContent, ok: r.width > 20 && r.height > 6 && r.right <= innerWidth && r.bottom <= innerHeight && cs.visibility === 'visible' && cs.display !== 'none' && cs.pointerEvents === 'none', want: KOS.t('view3d.credit.osm') }; });
       ok(credit && credit.ok && credit.text === credit.want && /OpenStreetMap/.test(credit.text), 'the OSM credit line is on screen, readable, pointer-events none (' + (credit && credit.text) + ')');
       ok(errs.length === 0, 'scenery session: no console.error / pageerror / failed request' + (errs.length ? ' (' + errs.slice(0, 4).join(' | ') + ')' : ''));
+      await ctx.close();
+    }
+
+    // ---- 3c. scenery B and C (S7): five fixed poses (club, mole, marina entrance, Nordhavn side, towards Svanemølleværket); landmark presence by
+    // projection and by pixel counts, non-uniform regions, screenshots for the reviewer (spec 20.4)
+    {
+      const errs = [], reqs = [];
+      const ctx = await browser.newContext(DESK);
+      await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const page = await openPage(ctx, BASE + '#perf=3', errs, reqs);
+      await sail(page);
+      await tap(page); await waitActive(page, true);
+      await page.waitForFunction(() => window.__v3dView, null, { timeout: 10000 });
+      ok(await page.evaluate(() => window.__v3dView.debug.sceneryReady), 'S7: the scenery (with buildings, landmarks, skyline) loaded');
+      const info = await page.evaluate(() => { const i = window.__v3dView.debug.scenery.info; return { club: i.clubhouse, chimneys: i.chimneys, lights: i.lights, powerstation: i.powerstation }; });
+      const LANDY = 0.9, tops = info.chimneys.map(c => [c.x, c.top, c.y]), clubC = [[info.club.x, LANDY + info.club.h / 2, info.club.y]];
+      const POSES = {
+        club: { x: 20, y: -30, eye: 2.4, tx: 25, ty: 300, th: 35, fov: 70, parts: { chimney: ['chimney'], clubhouse: ['clubhouse'], hall: ['powerstation'] }, min: { chimney: 25, clubhouse: 600, hall: 400 }, project: { chimneys: tops, clubhouse: clubC } },
+        mole: { x: -160, y: -176, eye: 2.6, tx: 31, ty: 64, th: 6, fov: 60, parts: { clubhouse: ['clubhouse'], buildings: ['buildings '] }, min: { clubhouse: 800, buildings: 300 }, project: { clubhouse: clubC } },
+        marina: { x: 300, y: 30, eye: 3, tx: 300, ty: 200, th: 3, fov: 65, parts: { lights: ['light-'], pontoons: ['pontoons'], land: ['land', 'quay-wall'] }, min: { lights: 60, pontoons: 100, land: 1000 } },
+        nordhavn: { x: 700, y: -300, eye: 2.5, tx: 200, ty: 150, th: 8, fov: 70, parts: { buildings: ['buildings '], chimney: ['chimney'], land: ['land'] }, min: { buildings: 300, chimney: 40, land: 500 }, project: { chimneys: tops } },
+        svanemolle: { x: 60, y: 300, eye: 2, tx: 18, ty: 541, th: 40, fov: 60, parts: { hall: ['powerstation'], chimney: ['chimney'], land: ['land'] }, min: { hall: 3000, chimney: 400, land: 200 }, project: { chimneys: tops } },
+      };
+      const shots = process.env.KOS_V3D_SHOTS ? path.join(ROOT, 'docs', 'superpowers', 'specs', 'view3d-shots') : null;
+      if (shots) fs.mkdirSync(shots, { recursive: true });
+      // developer aid (not part of the suite): KOS_V3D_POSE='{"x":..,"y":..,"eye":..,"tx":..,"ty":..,"th":..,"fov":..}' saves one more bare frame to tools/tmp/pose.jpg
+      const extra = process.env.KOS_V3D_POSE ? JSON.parse(process.env.KOS_V3D_POSE) : null;
+      if (extra) {
+        await page.evaluate(measurePose, Object.assign({ parts: {} }, extra));
+        const url = await page.evaluate(() => document.getElementById('view3d-canvas').toDataURL('image/jpeg', 0.9));
+        fs.writeFileSync(path.join(ROOT, 'tools', 'tmp', 'pose.jpg'), Buffer.from(url.split(',')[1], 'base64'));
+      }
+      for (const [name, P] of Object.entries(POSES)) {
+        const r = await page.evaluate(measurePose, P);
+        ok(r.busy >= 8, 's7 ' + name + ': the frame is not uniform (' + r.busy + ' of 16 grid cells vary)');
+        for (const [part, min] of Object.entries(P.min)) ok(r.parts[part].meshes > 0 && r.parts[part].px >= min, 's7 ' + name + ': ' + part + ' is visible in the fixed pose (' + r.parts[part].px + ' px >= ' + min + ')');
+        for (const [k, arr] of Object.entries(r.proj || {})) ok(arr.length > 0 && arr.every(p => p.inside), 's7 ' + name + ': projection of ' + k + ' (' + arr.length + ' point' + (arr.length > 1 ? 's' : '') + ') lies inside the frame (' + arr.map(p => p.x.toFixed(2) + ',' + p.y.toFixed(2)).join(' ') + ')');
+        if (shots) { // the bare 3D frame (no HUD, no coach bubble): the canvas keeps its drawing buffer in test mode
+          const url = await page.evaluate(() => { window.__v3dView.frame(0.5); return document.getElementById('view3d-canvas').toDataURL('image/jpeg', 0.86); });
+          fs.writeFileSync(path.join(shots, 's7-' + name + '.jpg'), Buffer.from(url.split(',')[1], 'base64'));
+        }
+      }
+      ok(await page.evaluate(() => { const c = window.__v3dView.debug.scenery.stats(); return c.chimneys === 3 && c.buildings > 3000 && c.lights === 5; }), 'S7: the live scene has 3 chimneys, over 3000 buildings and 5 lights');
+      ok(reqs.filter(u => u.includes('/view3d/data/')).length === 2 && reqs.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')), 'S7: still only the two same-origin data files, no third-party request');
+      ok(errs.length === 0, 'S7 scenery session: no console.error / pageerror / failed request' + (errs.length ? ' (' + errs.slice(0, 4).join(' | ') + ')' : ''));
       await ctx.close();
     }
 

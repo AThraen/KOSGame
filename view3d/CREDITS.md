@@ -22,6 +22,9 @@ Both addons import `from '../three.module.min.js'` instead of `from 'three'` (th
 
 Map and building data baked into `data/` (from step S6) is (c) OpenStreetMap contributors, Open Database Licence.
 Every such file carries `meta.license` and `meta.attribution`; the in-game credit line is `view3d.credit.osm`.
+Step S7 adds the OSM building footprints (heights from OSM tags or a flagged area guess), the tree points sampled in OSM green areas, the three
+Svanemølleværket chimneys and the far-skyline anchors (`tools/skyline-osm.json`: the positions of the Middelgrunden turbines, the forts and
+Amager Bakke are approximations of OSM nodes, flagged `approx`, until an Overpass extract replaces them). No photograph was used.
 
 ## Not used
 

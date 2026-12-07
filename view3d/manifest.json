@@ -1,5 +1,5 @@
 {
- "v3": "689e826dd34a",
+ "v3": "943c8e7c8147",
  "files": [
   "CREDITS.md",
   "data/roles.json",
@@ -8,6 +8,7 @@
   "ocean.js",
   "quality.js",
   "scenery.js",
+  "skyline.js",
   "vendor/LICENSE-three.txt",
   "vendor/addons/Sky.js",
   "vendor/addons/Water.js",

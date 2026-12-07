@@ -199,7 +199,7 @@ export function create(host, feed, opts) {
       camera.lookAt(me.x + sn * 2, mv.pose.heave + 0.6, me.y + cs * 2);
     }
     centre.set(me.x, 0, me.y);
-    if (scenery) scenery.update(camera.position);
+    if (scenery) scenery.update(camera.position, now);
     ocean.update(t, camera.position, centre);
     renderer.render(scene, camera);
     if (pending) { const run = pending; pending = null; run(); }

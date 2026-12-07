@@ -1,0 +1,19 @@
+{
+  "_comment": "Far-skyline anchors for tools/bake-view3d.js (design spec 7.1/7.3): positions of landmarks beyond the cached OSM bbox (s55.700 w12.560 n55.740 e12.640). OSM-derived, ODbL, (c) OpenStreetMap contributors. Never taken from photos. NOTE: the public Overpass endpoints were at capacity when step S7 was built, so these lat/lon values are the builder's best public-knowledge approximations of the OSM nodes (approx:true). Replace them with an Overpass extract (power=generator generator:source=wind, and the named forts / stacks) when one can be fetched; the bake and tests do not depend on exact values.",
+  "approx": true,
+  "turbines": {
+    "count": 20,
+    "from": { "lat": 55.7062, "lon": 12.6690 },
+    "to": { "lat": 55.6790, "lon": 12.6775 },
+    "bulgeEastM": 120,
+    "hub": 64,
+    "rotor": 76
+  },
+  "items": [
+    { "id": "middelgrundsfort", "kind": "fort", "name": "Middelgrundsfort", "lat": 55.7040, "lon": 12.6515, "r": 190, "h": 9 },
+    { "id": "flakfortet", "kind": "fort", "name": "Flakfortet", "lat": 55.7060, "lon": 12.6960, "r": 140, "h": 8 },
+    { "id": "trekroner", "kind": "fort", "name": "Trekroner", "lat": 55.6960, "lon": 12.6100, "r": 75, "h": 12 },
+    { "id": "copenhill", "kind": "copenhill", "name": "Amager Bakke / CopenHill", "lat": 55.6860, "lon": 12.6130, "w": 400, "d": 90, "h": 85, "rot": 20 },
+    { "id": "amagerstack", "kind": "stack", "name": "Amagerværket", "lat": 55.6850, "lon": 12.6095, "r": 5, "h": 125 }
+  ]
+}
