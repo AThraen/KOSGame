@@ -87,7 +87,7 @@ async function capture(browser, baseUrl) {
         }
         const rr = recorder(); draw(rr.ctx, view);
         c.hash = await sha(rr.log.join('\n'));
-        if (typeof inst.debug.stageTargets === 'function') c.info = inst.debug.stageTargets();
+        if (typeof inst.debug.stageTargets === 'function') c.info = inst.debug.stageTargets(view.t)[S.si].zones;
         cases.push(c);
       };
       for (const id of ACTS) {

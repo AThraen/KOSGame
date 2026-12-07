@@ -536,8 +536,8 @@
       }
       return { pos: Math.hypot(lon, lat * 1.2), ang, d: Math.hypot(dx, dy), lon, lat };
     }
-    function tolPos() { const k = stage().kind; return (k === 'buoy' ? 0.7 : k === 'slip' ? 0.9 : k === 'dock' ? 0.4 + L * 0.3 : 0.4 + L * 0.06) * AK; }
-    function tolAng() { const k = stage().kind; return (k === 'slip' ? 22 : k === 'box' || k === 'stern' ? 9 : 13) * D2R * AK; }
+    function tolPos(k) { k = k || stage().kind; return (k === 'buoy' ? 0.7 : k === 'slip' ? 0.9 : k === 'dock' ? 0.4 + L * 0.3 : 0.4 + L * 0.06) * AK; }
+    function tolAng(k) { k = k || stage().kind; return (k === 'slip' ? 22 : k === 'box' || k === 'stern' ? 9 : 13) * D2R * AK; }
     function distToTarget() {
       const sg = stage(); if (!sg) return 0;
       if (sg.kind === 'leave') return Math.hypot(boat.x - sg.gateLine.c.x, boat.y - sg.gateLine.c.y);
@@ -860,33 +860,43 @@
       ctx.strokeStyle = '#f2e3b8'; ctx.lineWidth = Math.max(0.045, 1.8 * mpp);
       ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.quadraticCurveTo(mx, my, b.x, b.y); ctx.stroke();
     }
-    function drawRope(ctx, r, mpp) {
+    // The state of a line as 2D draws it (and 3D animates it), from the line r = {state: 'made'|'retract'|'fly'|'miss', a: boat-local anchor, b: point ashore, t: seconds in this
+    // state}: { mode: 'made' | 'retract' | 'flight' | 'float' | 'gone', a: the anchor on the hull in world metres, tip: the free end on the water, hgt: how high the coil flies
+    // (flight only; 2D draws it as a y shift, 3D as height), sag: the quadratic control offset of the line (the 2D formula), alpha, coil: the size of the coil at the tip (0 = none),
+    // k: progress 0..1 }. A pure function of r and the boat's pose.
+    function ropeShape(r) {
       const a = local(r.a.lx, r.a.ly);
-      if (r.state === 'made') { rope(ctx, a, r.b, 0.25, mpp); return; }
+      if (r.state === 'made') return { mode: 'made', a, tip: r.b, hgt: 0, sag: 0.25, alpha: 1, coil: 0, k: 1 };
       if (r.state === 'retract') {
         const k = easeOut(r.t / 0.6);
-        const tip2 = { x: U.lerp(r.b.x, a.x, k), y: U.lerp(r.b.y, a.y, k) };
-        if (k < 1) rope(ctx, a, tip2, 0.4 * (1 - k), mpp);
-        return;
+        if (!(k < 1)) return { mode: 'gone', a, tip: r.b, hgt: 0, sag: 0, alpha: 1, coil: 0, k };
+        return { mode: 'retract', a, tip: { x: U.lerp(r.b.x, a.x, k), y: U.lerp(r.b.y, a.y, k) }, hgt: 0, sag: 0.4 * (1 - k), alpha: 1, coil: 0, k };
       }
       const dur = r.state === 'fly' ? 0.45 : 0.4;
       const k = U.clamp(r.t / dur, 0, 1);
-      const tip2 = { x: U.lerp(a.x, r.b.x, easeOut(k)), y: U.lerp(a.y, r.b.y, easeOut(k)) };
-      const hgt = Math.sin(k * Math.PI) * 1.4;
       if (r.state === 'miss' && k >= 1) { // floating in the water, then hauled back
         const back = U.clamp((r.t - 0.9) / 0.6, 0, 1);
-        const fl = { x: U.lerp(r.b.x, a.x, back), y: U.lerp(r.b.y, a.y, back) };
-        ctx.globalAlpha = 1 - back * 0.3;
-        rope(ctx, a, fl, 0.5, mpp);
-        coil(ctx, fl, mpp, 0.7);
+        return { mode: 'float', a, tip: { x: U.lerp(r.b.x, a.x, back), y: U.lerp(r.b.y, a.y, back) }, hgt: 0, sag: 0.5, alpha: 1 - back * 0.3, coil: 0.7, k: back };
+      }
+      const hgt = Math.sin(k * Math.PI) * 1.4;
+      return { mode: 'flight', a, tip: { x: U.lerp(a.x, r.b.x, easeOut(k)), y: U.lerp(a.y, r.b.y, easeOut(k)) }, hgt, sag: -hgt * 0.4, alpha: 1, coil: 1, k };
+    }
+    function drawRope(ctx, r, mpp) {
+      const s = ropeShape(r);
+      if (s.mode === 'gone') return;
+      if (s.mode === 'made' || s.mode === 'retract') { rope(ctx, s.a, s.tip, s.sag, mpp); return; }
+      if (s.mode === 'float') {
+        ctx.globalAlpha = s.alpha;
+        rope(ctx, s.a, s.tip, s.sag, mpp);
+        coil(ctx, s.tip, mpp, s.coil);
         ctx.globalAlpha = 1;
         return;
       }
       ctx.save();
-      rope(ctx, a, { x: tip2.x, y: tip2.y - hgt }, -hgt * 0.4, mpp);
-      coil(ctx, { x: tip2.x, y: tip2.y - hgt }, mpp, 1);
+      rope(ctx, s.a, { x: s.tip.x, y: s.tip.y - s.hgt }, s.sag, mpp);
+      coil(ctx, { x: s.tip.x, y: s.tip.y - s.hgt }, mpp, s.coil);
       // shadow of the coil on the water
-      ctx.fillStyle = 'rgba(0,30,60,0.25)'; ctx.beginPath(); ctx.ellipse(tip2.x, tip2.y, 0.3, 0.18, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = 'rgba(0,30,60,0.25)'; ctx.beginPath(); ctx.ellipse(s.tip.x, s.tip.y, 0.3, 0.18, 0, 0, TAU); ctx.fill();
       ctx.restore();
     }
     function coil(ctx, p, mpp, k) {
@@ -929,39 +939,51 @@
     }
     function rr(ctx, x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 
-    function drawTarget(ctx, sg, tm, mpp, lw) {
-      const tg = sg.target, q = S.lineQ, pulse = 0.5 + 0.5 * Math.sin(tm * 4);
-      const col = q >= 2 ? '62,224,143' : q >= 1 ? '255,210,94' : '255,255,255';
+    // The numbers drawTarget draws (the berth tolerance box, the angle wedge, the chevrons, or the buoy rings and the approach arrow), in the target's own frame
+    // (x across to starboard, y along the keel towards the stern; the box and its wedge are drawn rotated by heading). Pure: a function of the stage, the hull and the
+    // assist. The 3D view reads the same numbers (box / ring decals); tools/fixtures/dock-target-golden.json pins them. pulse (0..1) only moves the chevron.
+    function targetZones(sg, pulse) {
+      const tg = sg.target, tp = tolPos(sg.kind), ta = tolAng(sg.kind), pl = pulse || 0;
       if (sg.kind === 'buoy') {
-        const tp = tolPos();
         const r0 = B * 0.45 + sg.buoy.r + 0.15;
+        return { kind: 'buoy', x: sg.buoy.x, y: sg.buoy.y, tp, r0, fillR: r0 + tp * 2, rimR: r0 + tp,
+          arrow: { a: add(sg.buoy, vec(windDir), -(L + 4)), b: add(sg.buoy, vec(windDir), -(r0 + tp + 0.6)) } };
+      }
+      const fwd = tg.type === 'stern' ? 1 : -1, cy = -L * 0.12 - pl * 0.2, w = B + tp, h = L + tp * 2;
+      return { kind: 'box', x: tg.x, y: tg.y, heading: tg.heading, tp, ta,
+        rect: { x: -B / 2 - tp * 0.5, y: -L / 2 - tp, w, h, r: Math.min(Math.min(B, 1), w / 2, h / 2) },
+        wedge: { r: L * 0.7, a0: -Math.PI / 2 - ta + (fwd > 0 ? Math.PI : 0), a1: -Math.PI / 2 + ta + (fwd > 0 ? Math.PI : 0) },
+        chevron: [[-B * 0.22, cy + B * 0.18], [0, cy - B * 0.06], [B * 0.22, cy + B * 0.18]],
+        rev: tg.type === 'stern' ? [[-B * 0.22, L * 0.22 - B * 0.12], [0, L * 0.22 + B * 0.12], [B * 0.22, L * 0.22 - B * 0.12]] : null };
+    }
+    function drawTarget(ctx, sg, tm, mpp, lw) {
+      const q = S.lineQ, pulse = 0.5 + 0.5 * Math.sin(tm * 4);
+      const col = q >= 2 ? '62,224,143' : q >= 1 ? '255,210,94' : '255,255,255';
+      const z = targetZones(sg, pulse);
+      if (z.kind === 'buoy') {
         ctx.fillStyle = 'rgba(' + col + ',' + (0.1 + 0.08 * pulse) + ')';
-        ctx.beginPath(); ctx.arc(sg.buoy.x, sg.buoy.y, r0 + tp * 2, 0, TAU); ctx.fill();
+        ctx.beginPath(); ctx.arc(z.x, z.y, z.fillR, 0, TAU); ctx.fill();
         ctx.strokeStyle = 'rgba(' + col + ',0.85)'; ctx.lineWidth = lw; ctx.setLineDash([lw * 3, lw * 2.5]);
-        ctx.beginPath(); ctx.arc(sg.buoy.x, sg.buoy.y, r0 + tp, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+        ctx.beginPath(); ctx.arc(z.x, z.y, z.rimR, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
         // arrow from downwind showing "come in head to wind"
-        const a = add(sg.buoy, vec(windDir), -(L + 4)), b = add(sg.buoy, vec(windDir), -(r0 + tp + 0.6));
-        arrow(ctx, a, b, 'rgba(255,255,255,' + (0.4 + 0.3 * pulse) + ')', lw * 1.2, mpp);
+        arrow(ctx, z.arrow.a, z.arrow.b, 'rgba(255,255,255,' + (0.4 + 0.3 * pulse) + ')', lw * 1.2, mpp);
         return;
       }
-      ctx.save(); ctx.translate(tg.x, tg.y); ctx.rotate(tg.heading);
-      const tp = tolPos(), ta = tolAng();
+      ctx.save(); ctx.translate(z.x, z.y); ctx.rotate(z.heading);
       // tolerance zone: a soft box the hull centre should be inside
       ctx.fillStyle = 'rgba(' + col + ',' + (0.1 + 0.07 * pulse) + ')';
-      rr(ctx, -B / 2 - tp * 0.5, -L / 2 - tp, B + tp, L + tp * 2, Math.min(B, 1)); ctx.fill();
+      rr(ctx, z.rect.x, z.rect.y, z.rect.w, z.rect.h, z.rect.r); ctx.fill();
       // the berth outline (hull shape)
       ctx.strokeStyle = 'rgba(' + col + ',' + (0.7 + 0.3 * pulse) + ')'; ctx.lineWidth = lw * 1.2; ctx.setLineDash([lw * 3, lw * 2.2]);
       hullPath(ctx, L, B); ctx.stroke(); ctx.setLineDash([]);
       // angle tolerance wedge at the bow
-      const fwd = tg.type === 'stern' ? 1 : -1;
       ctx.fillStyle = 'rgba(' + col + ',0.18)';
-      ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, L * 0.7, -Math.PI / 2 - ta + (fwd > 0 ? Math.PI : 0), -Math.PI / 2 + ta + (fwd > 0 ? Math.PI : 0)); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, z.wedge.r, z.wedge.a0, z.wedge.a1); ctx.closePath(); ctx.fill();
       // chevron showing which way the bow points
       ctx.strokeStyle = 'rgba(' + col + ',0.9)'; ctx.lineWidth = lw * 1.5; ctx.lineJoin = 'round';
-      const cy = -L * 0.12 - pulse * 0.2;
-      ctx.beginPath(); ctx.moveTo(-B * 0.22, cy + B * 0.18); ctx.lineTo(0, cy - B * 0.06); ctx.lineTo(B * 0.22, cy + B * 0.18); ctx.stroke();
-      if (tg.type === 'stern') { // reverse arrows
-        ctx.beginPath(); ctx.moveTo(-B * 0.22, L * 0.22 - B * 0.12); ctx.lineTo(0, L * 0.22 + B * 0.12); ctx.lineTo(B * 0.22, L * 0.22 - B * 0.12); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(z.chevron[0][0], z.chevron[0][1]); ctx.lineTo(z.chevron[1][0], z.chevron[1][1]); ctx.lineTo(z.chevron[2][0], z.chevron[2][1]); ctx.stroke();
+      if (z.rev) { // reverse arrows
+        ctx.beginPath(); ctx.moveTo(z.rev[0][0], z.rev[0][1]); ctx.lineTo(z.rev[1][0], z.rev[1][1]); ctx.lineTo(z.rev[2][0], z.rev[2][1]); ctx.stroke();
       }
       ctx.restore();
     }
@@ -1236,6 +1258,18 @@
     function resume() { ambient(); if (isRib) { try { KOS.Audio.engine(boat.throttle); } catch (e) { /* optional */ } } }
     function onResize() { scene.resize(); camera(false); }
 
+    // ---- debug: where every stage of this activity ends, without playing it (tools: the 3D berth-on-deck test, the dock target golden). tm = the overlay clock (moves the chevron only)
+    function stageTargets(tm) {
+      const pulse = tm == null ? 0 : 0.5 + 0.5 * Math.sin(tm * 4);
+      return stages.map((sg, i) => ({
+        stage: i, kind: sg.kind, target: { x: sg.target.x, y: sg.target.y, heading: sg.target.heading, side: sg.target.side, type: sg.target.type },
+        zones: sg.kind === 'leave' ? null : targetZones(sg, pulse), L, B, face: sg.face ? { p0: sg.face.p0, dir: sg.face.dir, n: sg.face.n, len: sg.face.len, wid: sg.face.wid, jetty: sg.face.jetty && sg.face.jetty.id } : null,
+        buoy: sg.buoy ? { x: sg.buoy.x, y: sg.buoy.y, r: sg.buoy.r } : null, poles: (sg.poles || []).map(q => ({ x: q.x, y: q.y })),
+        moor: sg.moor.map(m => { const c = KOS.Boats.get(m.cls); return { cls: m.cls, pose: m.pose, L: c.length, B: c.beam }; }),
+        gate: sg.gateLine ? { a: sg.gateLine.a, b: sg.gateLine.b, c: sg.gateLine.c } : null,
+      }));
+    }
+
     // ---- test hooks: a kinematic "perfect helm" that drives the boat into the berth (tools/autoplay.js, own checks)
     let autopilot = false;
     function setAutopilot(on) { autopilot = !!on; }
@@ -1276,6 +1310,6 @@
     function skipIntro() { if (introCd) { introCd.cancel(); introCd = null; } if (S.phase === 'intro') { S.phase = 'go'; paintAction(true); } }
 
     return { start, update, render, destroy, pause, resume, onResize, boat, scene, state: S, ctrl, stages, setAutopilot, skipIntro, get controls() { return controls; },
-      debug: { get unsafeStarts() { return stages.filter(g => g.unsafeStart).length; }, errors, tolPos, tolAng, vPerfect, vOk, throwLine, onAction, snapCamera: () => camera(true) } };
+      debug: { get unsafeStarts() { return stages.filter(g => g.unsafeStart).length; }, errors, tolPos, tolAng, vPerfect, vOk, throwLine, onAction, snapCamera: () => camera(true), stageTargets, targetZones, ropeShape } };
   }
 })(typeof window !== 'undefined' ? window : globalThis);
