@@ -1116,7 +1116,8 @@
       if (run.running && run.inst && run.inst.render) run.inst.render(Math.min(1, run.acc / step));
       if (run.tiltSync) run.tiltSync();
     } catch (e) { crash(e); }
-    govern(dt * 1000, performance.now() - w0);
+    // the 3D view's own draw is not the game's cost: quality.js owns frame-cost control while 3D is up (view3d spec 13.3)
+    govern(dt * 1000, Math.max(0, performance.now() - w0 - (KOS.View3D && KOS.View3D.active ? KOS.View3D.drawMs || 0 : 0)));
   }
 
   function crash(e) {
@@ -1363,6 +1364,8 @@
       '<section class="panel glass"><h2>' + ico('tilt') + esc(t('app.settings.tilt')) + '</h2>' +
       seg('tilt', [{ v: 'auto', label: t('app.tilt.auto'), icon: 'sparkle' }, { v: 'on', label: t('app.tilt.on'), icon: 'tilt' }, { v: 'off', label: t('app.tilt.off'), icon: 'map' }]) +
       '<p class="set-help">' + esc(t('app.tilt.help')) + '</p></section>' +
+      (KOS.View3D && KOS.View3D.capable && KOS.View3D.capable() ? '<section class="panel glass"><h2>' + ico('cube') + esc(t('view3d.settings.label')) + '</h2>' + sw('view3dOn', t('view3d.settings.label'), 'cube') +
+        '<p class="set-help">' + esc(t('view3d.settings.sub')) + '</p></section>' : '') +
       '<section class="panel glass panel-coach"><h2>' + ico('whistle') + esc(t('app.settings.coach')) + '</h2>' +
       '<p class="set-help">' + esc(t('app.settings.coachHelp')) + '</p>' +
       '<div class="set-row"><span class="set-ico">' + ico(s.unlockAll ? 'unlock' : 'lock') + '</span><span class="set-label">' + esc(t('app.settings.unlockAll')) + '</span>' +
@@ -1394,6 +1397,7 @@
         sfx('tap');
         b.classList.toggle('on', !!ns[k]);
         b.setAttribute('aria-checked', String(!!ns[k]));
+        if (k === 'view3dOn' && ns[k] && KOS.View3D) KOS.View3D.reenable(); // also clears 'switched off because it was too heavy' (view3dQ)
       },
       reset: () => {
         UI().dialog({
@@ -1648,6 +1652,7 @@
       '<li><b>' + esc(t('app.credits.thanks')) + '</b><span>' + esc(t('app.credits.thanksWho')) + '</span></li></ul>' +
       '<button type="button" class="btn btn-glass btn-wide" data-act="club">' + ico('sail') + '<span>' + esc(t('app.club.link')) + '</span></button></section>' +
       '<section class="panel glass">' + KOS.Feedback.html(esc, ico) + '</section>' +
+      (KOS.View3D && KOS.View3D.capable && KOS.View3D.capable() ? '<section class="panel glass credits-3d"><h2>' + ico('cube') + esc(t('view3d.credits.title')) + '</h2><p>' + esc(t('view3d.credits.body')) + '</p></section>' : '') +
       '<section class="panel glass safety"><h2>' + ico('life') + esc(t('app.credits.safetyTitle')) + '</h2><p>' + esc(t('app.credits.safety')) + '</p></section>' +
       '<div class="coach-inline">' + UI().coachSvg(null, 'jesper') + '<p>' + esc(t('app.credits.coach')) + '</p></div>' +
       '<p class="version" title="' + esc(App.version || '') + '">KØS SEJL · ' + esc(KOS.Feedback.versionText()) + '</p>' +

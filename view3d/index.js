@@ -2,10 +2,12 @@
 //   create(host, feed, opts) -> { frame(alpha) -> bool, resize(), setCamera(id), setQuality(preset), destroy(), debug }
 //     host   the mode's host (read only; not used for drawing)
 //     feed   function returning the mode's view feed ({boats, me, wind, t, clsId, ...}); read every frame, never written
-//     opts   { canvas, preset: 'high'|'med'|'low', onGiveUp(reason), preserveDrawingBuffer (tests only) }
+//     opts   { canvas, preset: 'high'|'med'|'low', onGiveUp(reason), onQuality(id) (the FPS governor stepped down), govern (default true),
+//              preserveDrawingBuffer (tests only) }
+// quality.js owns frame-cost control (spec 13.3): frame() feeds its governor. Scenery registers with parts.add({ setPreset(preset) }).
 // The bundle holds no simulation state. S4 draws sky, water and a placeholder boat; scenery, boats, marks and HUD come in later steps.
 import * as THREE from './vendor/three.module.min.js';
-import { PRESETS, setPreset } from './quality.js';
+import { PRESETS, setPreset, createGovernor, createParts } from './quality.js';
 import { Waves, createOcean, createSky, sunDirection } from './ocean.js';
 
 const HAZE = 0xb7c9d6;
@@ -47,7 +49,16 @@ export function create(host, feed, opts) {
   let views = new Map();
   let camId = opts.camera || 'chase';
   let lost = false, lostCount = 0, destroyed = false;
-  let lastT = 0, windKey = '';
+  let lastT = 0, windKey = '', lastWall = 0, pending = null;
+  const parts = createParts(preset);
+  const gov = opts.govern === false ? null : createGovernor({
+    preset: preset.id,
+    // decisions are carried out after the frame has drawn: a give-up closes (destroys) this view, a step rebuilds the ocean
+    onStep: id => { pending = () => { setQuality(id); if (opts.onQuality) opts.onQuality(id); }; },
+    onGiveUp: () => { pending = () => { if (opts.onGiveUp) opts.onGiveUp('slow'); }; },
+  });
+  const onVis = () => { if (gov) gov.reset(); lastWall = 0; };
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVis);
 
   const sunDir = sunDirection(SUN_AZ, SUN_EL);
   const tmp = new THREE.Vector3(), look = new THREE.Vector3(), centre = new THREE.Vector3();
@@ -122,6 +133,9 @@ export function create(host, feed, opts) {
     const now = performance.now() / 1000;
     const dt = Math.min(0.1, Math.max(0.001, lastT ? now - lastT : 0.016));
     lastT = now;
+    const wall = performance.now();
+    if (gov && lastWall) gov.tick(wall - lastWall);
+    lastWall = wall;
     const t = f.t || 0;
     const wk = f.wind.base.dir + ':' + f.wind.base.speed;
     if (wk !== windKey) { windKey = wk; waves.set(f.wind.base.dir, f.wind.base.speed); }
@@ -139,6 +153,7 @@ export function create(host, feed, opts) {
     centre.set(me.x, 0, me.y);
     ocean.update(t, camera.position, centre);
     renderer.render(scene, camera);
+    if (pending) { const run = pending; pending = null; run(); }
     return true;
   }
 
@@ -162,6 +177,8 @@ export function create(host, feed, opts) {
     const next = setPreset(id);
     if (next === preset) return preset.id;
     preset = next;
+    if (gov && gov.preset !== next.id) gov.preset = next.id; // a step from outside (a Perf.level drop) restarts the window
+    parts.apply(next);
     if (scene) {
       scene.remove(ocean);
       if (ocean.dispose) ocean.dispose();
@@ -189,6 +206,7 @@ export function create(host, feed, opts) {
   function destroy() {
     if (destroyed) return;
     destroyed = true;
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis);
     canvas.removeEventListener('webglcontextlost', onLost);
     canvas.removeEventListener('webglcontextrestored', onRestored);
     disposeScene();
@@ -197,7 +215,7 @@ export function create(host, feed, opts) {
   }
 
   return {
-    frame, resize, setCamera, setQuality, destroy,
+    frame, resize, setCamera, setQuality, destroy, parts,
     get preset() { return preset.id; },
     debug: { get renderer() { return renderer; }, get scene() { return scene; }, loseContext() { const x = renderer.getContext().getExtension('WEBGL_lose_context'); if (x) x.loseContext(); return !!x; }, restoreContext() { const x = renderer.getContext().getExtension('WEBGL_lose_context'); if (x) x.restoreContext(); } },
   };

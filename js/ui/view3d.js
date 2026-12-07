@@ -5,7 +5,8 @@
 //   if (!KOS.View3D || !KOS.View3D.frame(alpha)) scene.render(alpha);
 // and calls KOS.View3D.attach(inst, host) at the end of create(), KOS.View3D.detach() first thing in destroy(), KOS.View3D.resize() in onResize().
 //   inst.view3dFeed() -> {venue, wind, boats, me, course, marks, state, assist, clsId, t, hud}   read only, no copies
-// API: available() eligible(host, activity) wanted() attach(inst, host) set(on) frame(alpha) detach() quality() resize() active
+// API: available() capable() eligible(host, activity) wanted() attach(inst, host) set(on) frame(alpha) detach() quality() resize() active
+//      reenable() (Settings switch on again) drawMs (cost of the last 3D draw; app.js subtracts it from the work it hands to govern())
 //      predicate(env) (pure, for tests)   cam()/setCam(id)   warm (offline warm-up state)
 // A failure of any kind (load, WebGL, an exception while drawing) closes 3D, falls back to 2D, makes available() false for the rest of
 // the session and is never persisted: 2D is unaffected by construction.
@@ -26,7 +27,7 @@
       map: { aria: 'Kort', next: 'Næste mærke' },
       q: { lowered: 'Billedkvalitet sænket for at holde farten oppe.', back2d: 'Tilbage til 2D, 3D var for tungt.' },
       credit: { osm: '© OpenStreetMap-bidragydere' },
-      settings: { label: '3D-visning', sub: 'Vis 3D-knappen når du sejler Optimist.' },
+      settings: { label: '3D-visning tilgængelig', sub: 'Slå fra for at skjule 3D-knappen helt. Slå til igen, hvis 3D blev slået fra, fordi det var for tungt.' },
       credits: { title: '3D-visning', body: 'Tegnet med three.js (MIT). Kort og bygninger: © OpenStreetMap-bidragydere (ODbL).' },
       compass: { n: 'N' },
     },
@@ -41,7 +42,7 @@
       map: { aria: 'Map', next: 'Next mark' },
       q: { lowered: 'Picture quality lowered to keep it smooth.', back2d: 'Back to 2D, 3D was too heavy.' },
       credit: { osm: '© OpenStreetMap contributors' },
-      settings: { label: '3D view', sub: 'Show the 3D button when you sail an Optimist.' },
+      settings: { label: '3D view available', sub: 'Turn off to hide the 3D button completely. Turn on again if 3D was switched off because it was too heavy.' },
       credits: { title: '3D view', body: 'Drawn with three.js (MIT). Map and buildings: © OpenStreetMap contributors (ODbL).' },
       compass: { n: 'N' },
     },
@@ -56,12 +57,14 @@
   const presetFor = lvl => (lvl >= 3 ? 'high' : lvl === 2 ? 'med' : lvl === 1 ? 'low' : null);
 
   let failed = false;            // a failed load / draw this session: never persisted
+  let gaveUp = false;            // the FPS governor gave up on 3D (view3dQ = 'off' is remembered per device)
   let gl2 = null;                // cached WebGL2 probe
   let mod = null, loading = null; // the bundle module, and the in-flight import
   let cur = null;                // {inst, host, view, canvas, preset, sceneEl, token}
   let warmed = false, warmWait = false;
   const V = {
     active: false,
+    drawMs: 0,
     warm: { state: 'idle', n: 0 },
     predicate,
   };
@@ -79,10 +82,24 @@
   const perfLevel = () => (KOS.Perf && typeof KOS.Perf.level === 'number' ? KOS.Perf.level : 3);
   const nav = root.navigator || {};
 
+  const store = { get: (k, d) => { try { return KOS.Storage.get(k, d); } catch (e) { return d; } }, set: (k, v) => { try { KOS.Storage.set(k, v); } catch (e) { /* storage blocked */ } } };
+  const storedQ = () => { const v = store.get('view3dQ', null); return v === 'high' || v === 'med' || v === 'low' ? v : null; };
+  // the preset a session starts at: the Perf-level mapping, lowered to what an earlier session remembered (view3dQ, per device)
+  function startPreset(lvl) {
+    const base = presetFor(lvl) || 'low', q = storedQ();
+    return q && RANK[q] < RANK[base] ? q : base;
+  }
+  // can this device show 3D at all (Settings shows the switch only then): the gate without the player's choice, the session flags or Perf
+  V.capable = function () {
+    const http = !!root.location && /^https?:$/.test(root.location.protocol), tr = !!KOS.World && KOS.World.variant === 'true';
+    return predicate({ protocol: http ? root.location.protocol : '', variant: tr ? 'true' : '', webgl2: http && tr && webgl2(), perfLevel: 3, deviceMemory: nav.deviceMemory, failed: false });
+  };
+  V.reenable = function () { gaveUp = false; store.set('view3dQ', null); syncButton(); };
   V.available = function () {
-    if (failed || !root.location || !/^https?:$/.test(root.location.protocol)) return false;
+    if (failed || gaveUp || !root.location || !/^https?:$/.test(root.location.protocol)) return false;
     if (!KOS.World || KOS.World.variant !== 'true') return false;
     if (perfLevel() < 1 || (nav.deviceMemory && nav.deviceMemory <= 2)) return false;
+    if (settings().view3dOn === false || store.get('view3dQ', null) === 'off') return false;
     return predicate({ protocol: root.location.protocol, variant: KOS.World.variant, webgl2: webgl2(), perfLevel: perfLevel(), deviceMemory: nav.deviceMemory, failed });
   };
   // v1: the Optimist in free sailing only (rings, clean-up, time trial and school levels get no button; races come in step S8)
@@ -98,7 +115,7 @@
     try { KOS.Storage.saveSettings({ view3dCam: id }); } catch (e) { /* storage blocked */ }
     if (cur && cur.view) { try { cur.view.setCamera(id); } catch (e) { /* ignore */ } }
   };
-  V.quality = function () { return cur && cur.view && cur.view.preset || presetFor(perfLevel()) || 'low'; };
+  V.quality = function () { return cur && cur.view && cur.view.preset || startPreset(perfLevel()); };
 
   const toast = (key, kind) => { try { KOS.UI.toast(t(key), { kind: kind || 'info', icon: 'cube', ms: 4200 }); } catch (e) { /* optional */ } };
   const remember = on => { try { KOS.Storage.saveSettings({ view3d: !!on }); } catch (e) { /* storage blocked */ } };
@@ -107,7 +124,9 @@
   function syncButton() {
     const on = V.active;
     try { cur && cur.inst && cur.inst.ctrl && cur.inst.ctrl.highlight('view3d', on); } catch (e) { /* ignore */ }
-    const b = doc && doc.querySelector('.kc [data-btn="view3d"] b');
+    const btn = doc && doc.querySelector('.kc [data-btn="view3d"]');
+    if (btn) btn.style.display = on || V.available() ? '' : 'none'; // given up on or switched off mid-session: the button goes away
+    const b = btn && btn.querySelector('b');
     if (b) b.textContent = t(on ? 'view3d.btn.off' : 'view3d.btn.on'); // the button names where a tap takes you
   }
   function chip(host, on) {
@@ -158,8 +177,12 @@
       const lvl = perfLevel();
       try {
         mine.view = m.create(mine.host, () => mine.inst.view3dFeed(), {
-          canvas, preset: presetFor(lvl) || 'low', camera: V.cam(), preserveDrawingBuffer: !!root.__KOS_V3D_TEST,
-          onGiveUp: () => { close(false); toast('view3d.q.back2d', 'info'); failed = true; },
+          canvas, preset: startPreset(lvl), camera: V.cam(), preserveDrawingBuffer: !!root.__KOS_V3D_TEST,
+          onQuality: id => { store.set('view3dQ', id); toast('view3d.q.lowered', 'info'); }, // the FPS governor (quality.js) stepped down: remembered
+          onGiveUp: reason => {
+            if (reason === 'slow') { gaveUp = true; store.set('view3dQ', 'off'); } else failed = true; // too slow even at 'low': off on this device; a lost context: this session
+            close(false); toast('view3d.q.back2d', 'info');
+          },
         });
       } catch (e) { canvas.remove(); mine.canvas = null; fail('create', e); return false; }
       mine.view.resize();
@@ -203,7 +226,7 @@
     const wasActive = V.active;
     if (cur.view) { try { cur.view.destroy(); } catch (e) { /* already gone */ } cur.view = null; }
     if (cur.canvas) { cur.canvas.remove(); cur.canvas = null; }
-    V.active = false;
+    V.active = false; V.drawMs = 0;
     doc.body.classList.remove('v3d-on');
     const sp = doc.getElementById('screen-play'); if (sp) sp.classList.remove('v3d');
     if (wasActive) back2d();
@@ -226,7 +249,8 @@
   // called from the mode's render(): true when 3D drew this frame
   V.frame = function (alpha) {
     if (!V.active || !cur || !cur.view) return false;
-    try { return cur.view.frame(alpha) !== false; } catch (e) { fail('frame', e); return false; } // never reaches App's crash screen
+    const t0 = root.performance.now();
+    try { const r = cur.view.frame(alpha) !== false; V.drawMs = root.performance.now() - t0; return r; } catch (e) { fail('frame', e); return false; } // never reaches App's crash screen
   };
   V.resize = function () { if (V.active && cur && cur.view) { try { cur.view.resize(); } catch (e) { fail('frame', e); } } };
 
@@ -235,7 +259,7 @@
     KOS.Events.on('perf:tier', e => {
       if (!V.active || !cur || !cur.view) return;
       const lvl = e && e.level, next = presetFor(lvl);
-      if (!next) { close(false); failed = true; toast('view3d.q.back2d', 'info'); return; }
+      if (!next) { close(false); toast('view3d.q.back2d', 'info'); return; }
       if (RANK[next] < RANK[cur.view.preset]) { cur.view.setQuality(next); toast('view3d.q.lowered', 'info'); }
     });
   }

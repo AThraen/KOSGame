@@ -19,7 +19,7 @@ const walk = (rel, out = []) => {
 };
 
 // ====================================================================== part A
-function partA() {
+async function partA() {
   console.log('-- part A (node)');
   const sw = read('sw.js');
   const pre = [...sw.match(/const PRECACHE = \[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
@@ -84,6 +84,34 @@ function partA() {
   const size = walk('view3d').reduce((n, f) => n + fs.statSync(path.join(ROOT, f)).size, 0);
   console.log('     view3d/ raw size: ' + (size / 1048576).toFixed(3) + ' MB (' + size + ' bytes, budget 1.6 MB)');
   ok(size <= 1.6 * 1048576, 'view3d size <= 1.6 MB');
+
+  // quality.js: preset mapping and the FPS governor (spec 13.3), fed synthetic frame intervals
+  const Q = await import('data:text/javascript;base64,' + Buffer.from(read('view3d/quality.js')).toString('base64')); // quality.js is pure ESM with no imports; the dir has no package.json type
+  ok(Q.presetForLevel(3) === 'high' && Q.presetForLevel(2) === 'med' && Q.presetForLevel(1) === 'low' && Q.presetForLevel(0) === null, 'Perf level 3/2/1/0 -> high/med/low/none');
+  ok(Q.startPreset(3, null) === 'high' && Q.startPreset(3, 'med') === 'med' && Q.startPreset(2, 'high') === 'med' && Q.startPreset(3, 'off') === 'high' && Q.startPreset(1, 'med') === 'low', 'startPreset(): remembered view3dQ lowers, never raises; "off"/junk ignored');
+  ok(['high', 'med', 'low'].every(id => ['dprCap', 'water', 'shadows', 'far', 'buildingsKm', 'trees', 'skyline', 'wake', 'aiDetail', 'aiMax', 'antialias', 'fps'].every(k => k in Q.PRESETS[id])), 'preset table: every spec 13.2 row has a column in every preset');
+  const run = (start, ms, sec, cfg) => { // returns {steps, gaveUp, t} after sec seconds of frames at ms
+    const out = { steps: [], gaveUp: null }, g = Q.createGovernor({ preset: start, onStep: id => out.steps.push(id), onGiveUp: () => { out.gaveUp = t; } });
+    let t = 0; while (t < sec * 1000) { g.tick(ms); t += ms; if (out.gaveUp !== null) break; }
+    out.g = g; return out;
+  };
+  let g1 = run('high', 16.7, 60); ok(g1.steps.length === 0 && g1.gaveUp === null, 'governor: 60 fps on high never steps down');
+  g1 = run('high', 30, 7); ok(g1.steps.length === 0, 'governor: 33 fps on high does nothing inside the 5 s cool-down + 3 s window (7 s)');
+  g1 = run('high', 30, 12); ok(g1.steps.length === 1 && g1.steps[0] === 'med', 'governor: 33 fps on high steps down to med after cool-down + 3 s');
+  g1 = run('high', 30, 40); ok(g1.steps.join() === 'med,low' && g1.gaveUp === null, 'governor: 33 fps steps high -> med -> low (the low floor is 24 fps), then stays (' + g1.steps + ')');
+  g1 = run('high', 50, 60); ok(g1.steps.join() === 'med,low' && g1.gaveUp !== null && g1.gaveUp > 12000, 'governor: 20 fps steps to low and gives up after 4 s below 24 fps (at ' + g1.gaveUp + ' ms)');
+  g1 = run('low', 50, 12); ok(g1.gaveUp !== null, 'governor: low below 24 fps for 4 s gives up');
+  g1 = run('med', 22, 60); ok(g1.steps.length === 0, 'governor: 45 fps on med is within budget');
+  {
+    const out = []; const g = Q.createGovernor({ preset: 'high', onStep: id => out.push(id) });
+    for (let i = 0; i < 400; i++) { g.tick(30); if (i % 150 === 149) g.tick(5000); } // hidden-tab / pause gaps keep restarting the window
+    ok(out.length === 0, 'governor: a gap (hidden tab / pause) resets the window, so intermittent slow stretches never add up');
+  }
+  {
+    const parts = Q.createParts('high'), seen = [];
+    parts.add({ setPreset: p => seen.push(p) }); parts.apply('med'); parts.apply('low');
+    ok(seen.join() === 'high,med,low', 'createParts(): scenery parts get the current preset on add and every change');
+  }
 
   const yml = read('.github/workflows/pages.yml');
   ok(/cp -r [^\n]*\bview3d\b[^\n]*_site\//.test(yml) && /^# .*view3d/m.test(yml), 'pages.yml copies view3d to _site and says so in the header');
@@ -263,7 +291,7 @@ async function partB() {
 }
 
 (async () => {
-  partA();
+  await partA();
   await partB();
   if (fails) { console.error(fails + ' check(s) failed'); process.exit(1); }
   console.log('view3d test passed');
