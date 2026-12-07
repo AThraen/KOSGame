@@ -40,3 +40,10 @@ The raw OSM extracts used by `tools/bake-view3d.js` are not committed (`tools/da
 ## Club area (C1)
 
 `club.js` draws the KØS club area (clubhouse, gear sheds, houses, dinghy park, sauna, flags, rock revetment, jetty and pier furniture) from the OSM-derived footprints in `data/scenery-true.json` and the KOS.World map. All textures are drawn at runtime on a canvas by code (boards, glass, asphalt, gravel, concrete, facades, flags); no image file was added and no photograph, screenshot or Google imagery was used, copied, textured from or traced.
+
+## Boat models (M2a: tera, ilca; `boats/kit.js`, `boats/classes.json`)
+
+Procedural, built in code from `KOS.Boats` (length, beam, sail area, colours) and the sail number. No photographs, no imagery and no third-party models were used.
+The **mast heights and boom lengths are the builder's own rounded values**, not published class figures: Tera mast 3.4 m / boom 2.1 m, ILCA mast 4.9 m / boom 2.9 m
+(Optimist 2.36 m / 2.0 m, from the earlier model). The sail outlines are fitted so each cloth has the game's own sail area (`cls.sailArea`, within 8 percent, asserted by
+`tools/test-view3d-modes.js`); the hull stations, deck widths and body poses are likewise the builder's own approximations (the eye points follow the spec table 5.1).

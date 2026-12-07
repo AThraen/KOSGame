@@ -1,7 +1,8 @@
 // KØS SEJL 3D - rig.js: per-boat posing shared by every boat model (ported from the prototype's race/rig.js).
 //   hullPose(waves, b, view, dt, t)  rides the hull on the waves (visual only; never written back to the sim)
 //   sailState(b)                     the sail's look from the physics fields boom / awa / aws / twa / stalled (KOS.Physics.idealBoom)
-//   createCockpitBody(boatGroup)     the player's own sailor in first person: legs, arms, gloves, vest
+//   createCockpitBody(group, spec)   the player's own sailor in first person: legs, arms, gloves, vest (spec = a class body spec, default OPTI_BODY)
+//   createBodyPoser(spec)            the body points of one sailor from the physics boat (cockpit body and AI crew figures)
 //   stretch(mesh, a, b)              place a unit-height cylinder between two points
 // Boat-local frame: origin mid-hull on the waterline, -Z = bow, +X = starboard, +Y = up. Game frame: x east, y south; 3D: X = x, Z = y.
 import * as THREE from './vendor/three.module.min.js';
@@ -52,23 +53,26 @@ export function sailState(b) {
   return { boom: b.boom, luff: smoothstep(0.12, 0.6, luff), flog, side, depth, awaLocal: b.awa, aws: b.aws, stall: b.stalled ? 1 : smoothstep(0.35, 0.8, over) * (aAwa > rad(50) ? 1 : 0.3) };
 }
 
-/** The player's own sailor, drawn in first person. `group` is the boat-local group the body is added to. pose(b, dt) returns the head and hand points. */
-export function createCockpitBody(group) {
-  const body = new THREE.Group();
-  group.add(body);
-  const legMat = new THREE.MeshStandardMaterial({ color: 0x253246, roughness: 0.85 });
-  const vestMat = new THREE.MeshStandardMaterial({ color: 0xe8462e, roughness: 0.7 });
-  const gloveMat = new THREE.MeshStandardMaterial({ color: 0x1c2a3b, roughness: 0.8 });
-  const limb = (r, mat) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.85, 1, 10), mat); m.castShadow = true; body.add(m); return m; };
-  const legs = [limb(0.055, legMat), limb(0.055, legMat), limb(0.045, legMat), limb(0.045, legMat)];
-  const arms = [limb(0.04, vestMat), limb(0.04, vestMat)];
-  const gloves = [0, 1].map(() => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), gloveMat); body.add(m); return m; });
-  const vest = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.22, 4, 12), vestMat); vest.castShadow = true; body.add(vest);
-  const hidden = [vest, ...arms]; // hidden from the first-person camera (layer 0 only); the chase camera enables layer 1
-  hidden.forEach(o => o.layers.set(1));
+/** Body spec of the Optimist (the original constants, unchanged). Every point is boat-local metres; `x` is multiplied by the side (+1 starboard, -1 port),
+ *  `d*` is the extra at full hike (hike 0..1). Other classes pass their own spec (spec 6.4): head = the eye point of the table in spec 5.1. */
+export const OPTI_BODY = {
+  head: { x: 0.42, dx: 0.34, y: 0.95, dy: -0.22, z: 0.42, dz: 0.05 },
+  hip: { x: 0.56, dx: 0, y: 0.36, dy: 0, z: 0.42 },
+  sheet: { x: 0.22, dx: 0.1, y: 0.5, z: 0.08 },
+  tiller: { x: 0.3, dx: 0.25, y: 0.48, z: 0.32 },
+  knee: [[0.22, 0.38, 0.30], [0.22, 0.38, 0.56]],
+  foot: [[0.08, -0.02, 0.42], [0.08, -0.02, 0.66]],
+  hipOff: [[0, 0, -0.1], [0, 0, 0.12]],
+  shF: [-0.12, -0.3, -0.12], shA: [-0.02, -0.3, 0.18],
+  vest: [0.05, -0.38, 0.02], lean: [0.3, 0.6], duck: 0.3,
+};
 
+/** The side/duck/hike state machine and the body points of one sailor (a pure function of the physics boat). pose(b, dt) -> points. */
+export function createBodyPoser(spec) {
+  spec = spec || OPTI_BODY;
   let sideF = 0, lastSide = 0, duckT = 0;
   const A = new THREE.Vector3();
+  const V = (a, sx) => new THREE.Vector3(a[0] * sx, a[1], a[2]);
   function pose(b, dt) {
     const ws = b.capsized ? (sideF >= 0 ? 1 : -1) : (b.tack === 'starboard' ? 1 : -1);
     if (lastSide === 0) { lastSide = ws; sideF = ws; }
@@ -76,26 +80,66 @@ export function createCockpitBody(group) {
     const step = dt / 0.9;
     sideF += clamp(ws - sideF, -step * 2, step * 2);
     duckT = Math.max(0, duckT - dt / 1.0);
-    const hike = b.hike || 0, duck = Math.sin(Math.PI * duckT) * 0.3, s = sideF;
+    const hike = b.hike || 0, duck = Math.sin(Math.PI * duckT) * (spec.duck == null ? 0.3 : spec.duck), s = sideF;
+    const H = spec.head, P = spec.hip, SH = spec.sheet, T = spec.tiller;
     const p = {
       hike, side: s,
-      head: new THREE.Vector3(s * (0.42 + 0.34 * hike), 0.95 - 0.22 * hike - duck, 0.42 + 0.05 * hike),
-      hip: new THREE.Vector3(s * 0.56, 0.36, 0.42),
-      sheetHand: new THREE.Vector3(s * (0.22 + 0.1 * hike), 0.5 - duck * 0.5, 0.08),
-      tillerHand: new THREE.Vector3(s * (0.3 + 0.25 * hike), 0.48 - duck * 0.5, 0.32),
+      head: new THREE.Vector3(s * (H.x + H.dx * hike), H.y + H.dy * hike - duck, H.z + H.dz * hike),
+      hip: new THREE.Vector3(s * (P.x + (P.dx || 0) * hike), P.y + (P.dy || 0) * hike, P.z),
+      sheetHand: new THREE.Vector3(s * (SH.x + SH.dx * hike), SH.y - duck * 0.5, SH.z),
+      tillerHand: new THREE.Vector3(s * (T.x + T.dx * hike), T.y - duck * 0.5, T.z),
     };
     const sg = Math.sign(sideF) || 1;
-    const knee = [new THREE.Vector3(sg * 0.22, 0.38, 0.30), new THREE.Vector3(sg * 0.22, 0.38, 0.56)];
-    const foot = [new THREE.Vector3(sg * 0.08, -0.02, 0.42), new THREE.Vector3(sg * 0.08, -0.02, 0.66)];
-    const hipA = [p.hip.clone().add(A.set(0, 0, -0.1)), p.hip.clone().add(A.set(0, 0, 0.12))];
-    for (let i = 0; i < 2; i++) { stretch(legs[i], hipA[i], knee[i]); stretch(legs[i + 2], knee[i], foot[i]); }
-    const shF = p.head.clone().add(A.set(-sg * 0.12, -0.3, -0.12)), shA = p.head.clone().add(A.set(-sg * 0.02, -0.3, 0.18));
-    stretch(arms[0], shF, p.sheetHand); stretch(arms[1], shA, p.tillerHand);
-    gloves[0].position.copy(p.sheetHand); gloves[1].position.copy(p.tillerHand);
-    vest.position.copy(p.head).add(A.set(sg * 0.05, -0.38, 0.02));
-    vest.rotation.z = sg * (0.3 + 0.6 * p.hike);
+    p.sg = sg;
+    p.knee = [V(spec.knee[0], sg), V(spec.knee[1], sg)];
+    p.foot = [V(spec.foot[0], sg), V(spec.foot[1], sg)];
+    p.hipA = [p.hip.clone().add(A.set(spec.hipOff[0][0], spec.hipOff[0][1], spec.hipOff[0][2])), p.hip.clone().add(A.set(spec.hipOff[1][0], spec.hipOff[1][1], spec.hipOff[1][2]))];
+    p.shF = p.head.clone().add(A.set(sg * spec.shF[0], spec.shF[1], spec.shF[2]));
+    p.shA = p.head.clone().add(A.set(sg * spec.shA[0], spec.shA[1], spec.shA[2]));
+    p.vestPos = p.head.clone().add(A.set(sg * spec.vest[0], spec.vest[1], spec.vest[2]));
+    p.vestLean = sg * (spec.lean[0] + spec.lean[1] * hike);
     return p;
   }
-  function dispose() { body.traverse(o => { if (o.geometry) o.geometry.dispose(); }); [legMat, vestMat, gloveMat].forEach(m => m.dispose()); group.remove(body); }
-  return { body, pose, dispose, parts: [...legs, ...gloves], vest, arms, get sideF() { return sideF; } };
+  return { pose, get sideF() { return sideF; } };
+}
+
+/** The player's own sailor, drawn in first person. `group` is the boat-local group the body is added to. pose(b, dt) returns the head and hand points.
+ *  spec (optional, default OPTI_BODY): the class body spec; spec.vestColor / legColor / skin / helmet colour it; spec.showHead adds a head and helmet
+ *  that only the chase camera sees (layer 1, like the vest). */
+export function createCockpitBody(group, spec) {
+  spec = spec || OPTI_BODY;
+  const poser = createBodyPoser(spec);
+  const body = new THREE.Group();
+  group.add(body);
+  const legMat = new THREE.MeshStandardMaterial({ color: spec.legColor || 0x253246, roughness: 0.85 });
+  const vestMat = new THREE.MeshStandardMaterial({ color: spec.vestColor || 0xe8462e, roughness: 0.7 });
+  const gloveMat = new THREE.MeshStandardMaterial({ color: 0x1c2a3b, roughness: 0.8 });
+  const limb = (r, mat) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.85, 1, 10), mat); m.castShadow = true; body.add(m); return m; };
+  const legs = [limb(0.055, legMat), limb(0.055, legMat), limb(0.045, legMat), limb(0.045, legMat)];
+  const arms = [limb(0.04, vestMat), limb(0.04, vestMat)];
+  const gloves = [0, 1].map(() => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), gloveMat); body.add(m); return m; });
+  const vest = new THREE.Mesh(new THREE.CapsuleGeometry(0.15, 0.22, 4, 12), vestMat); vest.castShadow = true; body.add(vest);
+  const hidden = [vest, ...arms]; // hidden from the first-person camera (layer 0 only); the chase camera enables layer 1
+  let headMat = null, helmMat = null, headM = null, helmM = null;
+  if (spec.showHead) {
+    headMat = new THREE.MeshStandardMaterial({ color: spec.skin || 0xe2b48f, roughness: 0.7 });
+    helmMat = new THREE.MeshStandardMaterial({ color: spec.helmet || 0x1b2f5c, roughness: 0.6 });
+    headM = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 10), headMat);
+    helmM = new THREE.Mesh(new THREE.SphereGeometry(0.108, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), helmMat);
+    body.add(headM, helmM); hidden.push(headM, helmM);
+  }
+  hidden.forEach(o => o.layers.set(1));
+
+  function pose(b, dt) {
+    const p = poser.pose(b, dt);
+    for (let i = 0; i < 2; i++) { stretch(legs[i], p.hipA[i], p.knee[i]); stretch(legs[i + 2], p.knee[i], p.foot[i]); }
+    stretch(arms[0], p.shF, p.sheetHand); stretch(arms[1], p.shA, p.tillerHand);
+    gloves[0].position.copy(p.sheetHand); gloves[1].position.copy(p.tillerHand);
+    vest.position.copy(p.vestPos);
+    vest.rotation.z = p.vestLean;
+    if (headM) { headM.position.copy(p.head).add(tmpA.set(0, 0.04, 0)); helmM.position.copy(p.head).add(tmpA.set(0, 0.05, 0)); }
+    return p;
+  }
+  function dispose() { body.traverse(o => { if (o.geometry) o.geometry.dispose(); }); [legMat, vestMat, gloveMat, headMat, helmMat].forEach(m => m && m.dispose()); group.remove(body); }
+  return { body, pose, dispose, parts: [...legs, ...gloves], vest, arms, get sideF() { return poser.sideF; } };
 }

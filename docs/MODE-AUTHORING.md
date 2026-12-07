@@ -239,8 +239,8 @@ mode still works without `KOS.View3D` (and in a live race, where 3D is off):
    scene is skipped; it never throws.
 4. **Lifecycle.** `KOS.View3D.attach(inst, host)` at the end of `create()` (only when `v3d`), `KOS.View3D.detach()` as the first line of `destroy()`, `KOS.View3D.resize()` in `onResize()`.
    Float texts: also call `KOS.View3D.text(str, color, x, y)` while `KOS.View3D.active`.
-5. **Nothing else.** The 3D view never writes to the mode's state; input, HUD DOM, coach and results stay the mode's own. A different boat class needs a model in `view3d/boats/registry.js`
-   (`generic.js` exists but is unreachable in v1). Test with `tools/test-view3d.js` (http only; 3D does not run from `file://`).
+5. **Nothing else.** The 3D view never writes to the mode's state; input, HUD DOM, coach and results stay the mode's own. A different boat class needs a model: a lazy file `view3d/boats/<id>.js` (exports `dims`, `build`, built on `boats/kit.js`; see `tera.js`),
+   `declare('<id>', '<id>.js')` in `registry.js`, a row in `boats/classes.json`, and the id in the static `MODELS` list of `js/ui/view3d.js` (M2a: tera, ilca). `generic.js` stands in while a class loads. Test with `tools/test-view3d.js` (http only; 3D does not run from `file://`).
 
 ## 9. Rules of thumb
 

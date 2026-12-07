@@ -38,4 +38,7 @@ export function make(b, opts) {
 }
 
 register('generic', generic);
+// lazy classes (M2a: tera, ilca); a player with only Optimists never requests these files
+declare('tera', 'tera.js');
+declare('ilca', 'ilca.js');
 register('opti', opti);

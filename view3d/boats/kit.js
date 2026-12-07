@@ -1,0 +1,490 @@
+// KØS SEJL 3D - boats/kit.js: the shared boat kit of every non-Optimist model (modes spec 6.2). opti.js stays the reference model and does not import it.
+//   loft(L, stations)            hull from a table of stations [{f, half, keel, sheer}] (f 0 = bow, 1 = stern): outer/inner skins, deck panels, sheer outline, water mask
+//   sail(shape, opts)            a cambered, twisting four-corner sail (the Optimist's math generalised): luff on the mast, bubble and flog from rig.sailState, telltales, mast bend
+//   jib(shape, opts)             the same cloth on a forestay with its own sheet angle (b.jibAng, b.jibLuffing)
+//   kite(kind, areaM2, opts)     spinnaker / gennaker cloth patch (packed, full, collapsing)
+//   crewFigure(opts)             an articulated figure (hips, torso, head, arms, legs) posed from rig.createBodyPoser points
+//   numberTexture(text, ...)     the sail-number canvas texture (class letters + number, optional window panel); null when there is no DOM (node tests)
+//   lowModel(spec)               hull box + one sail triangle (13 triangles) for far AI boats
+//   makeMaterials(colors)        one material set per model (so ghosting one boat never touches another)
+//   buildDinghy(opts, M)         the una-rig single-hander builder tera.js and ilca.js share (hull + deck + rig + body); M is the class description
+// Boat-local frame: origin mid-hull on the waterline, -Z = bow, +X = starboard, +Y = up.
+import * as THREE from '../vendor/three.module.min.js';
+import { stretch, hullPose, sailState, createCockpitBody, createBodyPoser } from '../rig.js';
+
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const lerp2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+
+// ------------------------------------------------------------------ materials
+export function makeMaterials(colors) {
+  colors = colors || {};
+  const std = (color, roughness, extra) => new THREE.MeshStandardMaterial(Object.assign({ color, roughness }, extra || {}));
+  const m = {
+    hull: std(colors.hull || '#ffffff', 0.35), interior: std(0xbfc4c2, 0.8), deck: std(colors.deck || '#eeeeee', 0.6, { side: THREE.DoubleSide }),
+    sole: std(0xc8ccc6, 0.95), grey: std(0x7d8186, 0.6), wood: std(0xb07a45, 0.55), alu: std(0xc9ccd0, 0.35, { metalness: 0.8 }), black: std(0x1d1f22, 0.6),
+    strap: std(0x23408a, 0.8), rope: std(0xe8e2d0, 0.9), trim: std(colors.trim || '#1f5fbf', 0.5), blade: std(0x2e5f9e, 0.5), carbon: std(0x24272b, 0.5),
+  };
+  m.all = () => Object.keys(m).filter(k => k !== 'all').map(k => m[k]);
+  return m;
+}
+
+/** Dispose every geometry, map and material below `root` and detach it. */
+export function disposeTree(root) {
+  root.traverse(o => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m.map) m.map.dispose(); m.dispose(); });
+  });
+  if (root.parent) root.parent.remove(root);
+}
+
+/** Ghost look: translucent, no depth write. The water mask (colorWrite false) is left alone. */
+export function ghostTree(root, on) {
+  root.traverse(o => {
+    if (o.isMesh && o.material && o.material.colorWrite !== false) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.transparent = on; m.opacity = on ? 0.5 : 1; m.depthWrite = !on; m.needsUpdate = true; });
+  });
+}
+
+// ------------------------------------------------------------------ hull loft
+function hermite(pts, key, f) {
+  const n = pts.length;
+  if (f <= pts[0].f) return pts[0][key];
+  if (f >= pts[n - 1].f) return pts[n - 1][key];
+  let i = 0; while (i < n - 2 && f > pts[i + 1].f) i++;
+  const a = pts[i], b = pts[i + 1], h = b.f - a.f, t = (f - a.f) / h;
+  const slope = j => { const p = pts[Math.max(0, j - 1)], q = pts[Math.min(n - 1, j + 1)]; return q.f === p.f ? 0 : (q[key] - p[key]) / (q.f - p.f); };
+  const m0 = slope(i) * h, m1 = slope(i + 1) * h, t2 = t * t, t3 = t2 * t;
+  return (2 * t3 - 3 * t2 + 1) * a[key] + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2) * b[key] + (t3 - t2) * m1;
+}
+
+/** loft(L, stations, { chine = 0.8 }) -> { halfAt, keelAt, sheerAt, zAt, outer(), inner(), deck(panels), outline(n), length, beam }. */
+export function loft(L, stations, o) {
+  const chineK = (o && o.chine) || 0.8, S = 32;
+  const st = stations.slice().sort((a, b) => a.f - b.f);
+  const halfAt = f => Math.max(0, hermite(st, 'half', f)), keelAt = f => hermite(st, 'keel', f), sheerAt = f => hermite(st, 'sheer', f);
+  const zAt = f => -L / 2 + f * L;
+  let beam = 0; for (let i = 0; i <= 64; i++) beam = Math.max(beam, halfAt(i / 64) * 2);
+  const out = { halfAt, keelAt, sheerAt, zAt, length: L, beam };
+  out.outer = () => hullGeometry(false);
+  out.inner = () => hullGeometry(true);
+  function hullGeometry(inner) {
+    const pos = [];
+    const tri = (a, b, c) => { if (!inner) pos.push(...a, ...c, ...b); else pos.push(...a, ...b, ...c); };
+    const quad = (a, b, c, d) => { tri(a, b, c); tri(a, c, d); };
+    for (let side = -1; side <= 1; side += 2) {
+      for (let i = 0; i < S; i++) {
+        const f0 = i / S, f1 = (i + 1) / S;
+        const s0 = [side * halfAt(f0), sheerAt(f0), zAt(f0)], s1 = [side * halfAt(f1), sheerAt(f1), zAt(f1)];
+        const c0 = [side * halfAt(f0) * chineK, keelAt(f0) + 0.025, zAt(f0)], c1 = [side * halfAt(f1) * chineK, keelAt(f1) + 0.025, zAt(f1)];
+        const k0 = [0, keelAt(f0), zAt(f0)], k1 = [0, keelAt(f1), zAt(f1)];
+        if (side > 0) { quad(s0, c0, c1, s1); quad(c0, k0, k1, c1); } else { quad(s0, s1, c1, c0); quad(c0, c1, k1, k0); }
+      }
+    }
+    for (const f of [0, 1]) { // transoms (a pointed bow has none: zero-area triangles)
+      const z = zAt(f), sgn = f === 0 ? 1 : -1, h = halfAt(f);
+      const P = [[-h, sheerAt(f), z], [-h * chineK, keelAt(f) + 0.025, z], [0, keelAt(f), z], [h * chineK, keelAt(f) + 0.025, z], [h, sheerAt(f), z]];
+      for (let i = 1; i < P.length - 1; i++) { if (sgn > 0) tri(P[0], P[i + 1], P[i]); else tri(P[0], P[i], P[i + 1]); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    return g;
+  }
+  /** Deck panels [{f0, f1, w0, w1}]: strips of width w (a width >= the half beam covers the whole beam) along both sheers, slightly crowned. */
+  out.deck = (panels, crown) => {
+    crown = crown == null ? 0.025 : crown;
+    const pos = [];
+    for (const p of panels) {
+      const n = Math.max(2, Math.ceil((p.f1 - p.f0) * 24));
+      for (let i = 0; i < n; i++) {
+        const fa = p.f0 + (p.f1 - p.f0) * i / n, fb = p.f0 + (p.f1 - p.f0) * (i + 1) / n;
+        const wa = p.w0 + (p.w1 - p.w0) * i / n, wb = p.w0 + (p.w1 - p.w0) * (i + 1) / n;
+        for (const side of [-1, 1]) {
+          const pt = (f, w, inner) => { const h = halfAt(f), x = inner ? Math.max(0, h - w) : h; return [side * x, sheerAt(f) + 0.004 + crown * (1 - x / Math.max(h, 1e-3)), zAt(f)]; };
+          const A = pt(fa, wa, false), B = pt(fb, wb, false), C = pt(fb, wb, true), D = pt(fa, wa, true);
+          pos.push(...A, ...D, ...C, ...A, ...C, ...B);
+        }
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.computeVertexNormals();
+    return g;
+  };
+  /** The sheer outline polygon (water mask), counter-clockwise seen from above. */
+  out.outline = (n = 28) => {
+    const pts = [];
+    for (let i = 0; i <= n; i++) { const f = i / n; pts.push(new THREE.Vector2(halfAt(f), zAt(f))); }
+    for (let i = n; i >= 0; i--) { const f = i / n; pts.push(new THREE.Vector2(-halfAt(f), zAt(f))); }
+    return pts;
+  };
+  /** A colourless mesh at sheer height that keeps the water out of the hull (render order 1, no colour write), like the Optimist's. */
+  out.mask = y => {
+    const m = new THREE.Mesh(new THREE.ShapeGeometry(new THREE.Shape(out.outline().map(p => new THREE.Vector2(p.x, -p.y)))).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ colorWrite: false }));
+    m.position.y = y; m.renderOrder = 1; return m;
+  };
+  out.rail = (side, r, mat) => {
+    const pts = [];
+    for (let i = 0; i <= 24; i++) { const f = i / 24; pts.push(new THREE.Vector3(side * (halfAt(f) + 0.008), sheerAt(f) + 0.008, zAt(f))); }
+    return new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 48, r, 6, false), mat);
+  };
+  return out;
+}
+
+// ------------------------------------------------------------------ textures
+/** The sail face: cloth, panel seams, tapes, class stripe, the nation letters and number from "DEN 123", an optional window panel. null without a DOM. */
+export function numberTexture(text, trim, back, o) {
+  if (typeof document === 'undefined') return null;
+  o = o || {};
+  const raw = String(text == null ? '' : text).trim(), sm = /^([A-Za-z]{1,3})\s+(\S+)$/.exec(raw);
+  const nat = sm ? sm[1].toUpperCase() : 'DEN', num = sm ? sm[2] : raw;
+  const c = document.createElement('canvas'); c.width = 512; c.height = 512;
+  const g = c.getContext('2d');
+  g.fillStyle = o.cloth || '#f7f7f2'; g.fillRect(0, 0, 512, 512);
+  const img = g.getImageData(0, 0, 512, 512);
+  for (let i = 0; i < img.data.length; i += 4) { const n = (Math.random() - 0.5) * 10; img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n; }
+  g.putImageData(img, 0, 0);
+  g.strokeStyle = 'rgba(150,150,140,0.55)'; g.lineWidth = 2.5;
+  for (let k = 1; k < 7; k++) { const y = 512 - k * 72; g.beginPath(); g.moveTo(0, y + 18); g.lineTo(512, y - 10); g.stroke(); }
+  g.fillStyle = 'rgba(200,200,190,0.9)'; g.fillRect(0, 0, 10, 512);
+  g.fillStyle = 'rgba(225,225,215,1)';
+  g.beginPath(); g.moveTo(0, 512); g.lineTo(90, 512); g.lineTo(0, 420); g.fill();
+  g.beginPath(); g.moveTo(512, 512); g.lineTo(430, 512); g.lineTo(512, 440); g.fill();
+  if (o.window) { // clear window panel (a light, slightly blue film with a stitched border)
+    g.fillStyle = 'rgba(190,214,228,0.9)'; g.fillRect(185, 350, 150, 80);
+    g.strokeStyle = 'rgba(120,130,140,0.9)'; g.lineWidth = 3; g.strokeRect(185, 350, 150, 80);
+  }
+  g.fillStyle = trim; g.globalAlpha = 0.85; g.fillRect(o.bandX || 150, o.bandY || 70, 150, 20); g.globalAlpha = 1;
+  if (o.badge) { g.fillStyle = trim; g.beginPath(); g.moveTo(256, 110); g.lineTo(290, 170); g.lineTo(222, 170); g.closePath(); g.fill(); }
+  g.fillStyle = '#16233a'; g.font = 'bold 64px Arial, sans-serif'; g.textAlign = 'center';
+  const ny = o.numY == null ? 220 : o.numY;
+  if (back) { g.save(); g.translate(512, 0); g.scale(-1, 1); g.fillText(nat, 262, ny + 80); g.fillText(num, 262, ny + 150); g.restore(); }
+  else { g.fillText(nat, 250, ny); g.fillText(num, 250, ny + 70); }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+
+function telltaleMesh(color) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(6 * 2 * 3), 3));
+  const idx = [];
+  for (let i = 0; i < 5; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  g.setIndex(idx);
+  const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide }));
+  m.frustumCulled = false;
+  return m;
+}
+
+// ------------------------------------------------------------------ sails
+/** Area of a sail outline {tack, clew, peak, throat} (each [chord, height]): the flat quadrilateral the cloth fills. */
+export function polyArea(C) {
+  const P = [C.tack, C.clew, C.peak, C.throat];
+  let a = 0;
+  for (let i = 0; i < 4; i++) { const p = P[i], q = P[(i + 1) % 4]; a += p[0] * q[1] - q[0] * p[1]; }
+  return Math.abs(a) / 2;
+}
+
+/** The corners of a sail from a class row: foot (boom length used), luff (throat height above the boom), headX/headH (the peak). */
+export function cornersOf(r) {
+  return { tack: [0.02, 0], clew: [r.foot, r.clewH == null ? 0.02 : r.clewH], peak: [r.headX, r.headH], throat: [0.02, r.luff] };
+}
+
+/**
+ * sail(C, { mastZ, boomY, depth = 1, bend, rake = 0, cloth, accent, sailNo, window, low, tells, number, flatColor })
+ *   -> { meshes, geo, mats, corners, area, update(st, t, boomAngle), point(s, t, out), tellMeshes, dispose() }
+ * st = rig.sailState(b) (boom, luff, flog, side, depth, awaLocal, aws, stall). The vertex math is the Optimist's (twist, depth profile, luff bubble, flog).
+ * bend(y) -> z offset of the mast at height y (boat-local), applied to the luff region. rake: luff leans aft by `rake` m per m of height (jibs).
+ */
+export function sail(C, o) {
+  o = o || {};
+  const NU = o.low ? 12 : 18, NV = o.low ? 10 : 16;
+  const geo = new THREE.PlaneGeometry(1, 1, NU, NV);
+  const mk = back => {
+    const map = numberTexture(o.sailNo, o.accent || '#1f5fbf', back, { window: o.window, cloth: o.cloth, badge: o.badge, numY: o.numY });
+    const m = new THREE.MeshStandardMaterial({ map, side: back ? THREE.BackSide : THREE.FrontSide, color: map ? 0xd2d1ca : (o.cloth || 0xf2f2ea), roughness: 0.9, emissive: 0xfff6e0, emissiveIntensity: 0.02 });
+    return m;
+  };
+  const mats = [mk(false), mk(true)];
+  const front = new THREE.Mesh(geo, mats[0]), backM = new THREE.Mesh(geo, mats[1]);
+  for (const m of [front, backM]) { m.castShadow = true; m.receiveShadow = true; m.frustumCulled = false; }
+  const mastZ = o.mastZ || 0, boomY = o.boomY || 0, rake = o.rake || 0, bend = o.bend || null;
+  const H = C.peak[1], pos = geo.attributes.position;
+  const v3 = new THREE.Vector3(), p1 = new THREE.Vector3();
+  let state = { boom: 0, luff: 0, flog: 0, depth: 0.1, side: 1, t: 0, awaLocal: 0, aws: 0, stall: 0 };
+  const chordLen = t => C.clew[0] + (C.peak[0] - C.clew[0]) * t;
+  const depthK = o.depth == null ? 1 : o.depth;
+  function point(s, t, out) {
+    const bot = lerp2(C.tack, C.clew, s), top = lerp2(C.throat, C.peak, s);
+    const p = lerp2(bot, top, t), chord = p[0], h = p[1], ht = h / H;
+    const { boom, luff, flog, side, t: time } = state;
+    const twist = side * (0.06 + 0.12 * (1 - Math.min(1, Math.abs(boom) / 1.2))) * ht * ht;
+    const th = boom + twist, frac = s;
+    const prof = 4 * frac * (1 - frac) * (1 - 0.25 * frac);
+    const vprof = 0.75 + 0.5 * Math.sin(Math.PI * Math.min(1, t * 1.1));
+    let off = side * state.depth * depthK * prof * vprof * chordLen(t);
+    off -= side * Math.exp(-frac * 5) * luff * 0.09 * (0.6 + 0.4 * Math.sin(time * 18 - frac * 14 + t * 6));
+    if (flog > 0) off += flog * 0.12 * Math.sin(time * 13 - frac * 9 + t * 4) * Math.sin(Math.PI * frac) * (0.4 + 0.6 * ht);
+    const cs = Math.cos(th), sn = Math.sin(th);
+    const y = boomY + h;
+    out.set(chord * sn + off * cs, y, mastZ + chord * cs - off * sn + h * rake + (bend ? bend(y) * Math.pow(1 - s, 1.5) : 0));
+    return out;
+  }
+  // telltales (red starboard face, green port face), near the luff and on the leech; the masthead streamer belongs to the model
+  const tellMeshes = [];
+  if (o.tells) for (const [s, t] of [[0.22, 0.3], [0.22, 0.55], [0.2, 0.78], [0.97, 0.5]]) for (const face of [1, -1]) tellMeshes.push({ s, t, face, m: telltaleMesh(face > 0 ? 0xd62828 : 0x1f9d3a), ph: Math.random() * 10 });
+  const ahead = new THREE.Vector3(), nrm = new THREE.Vector3();
+  function updateTells(st, t) {
+    const flowAft = 1 - st.luff;
+    for (const tt of tellMeshes) {
+      const base = point(tt.s, tt.t, v3).clone();
+      ahead.copy(point(Math.min(1, tt.s + 0.05), tt.t, p1)).sub(base).normalize();
+      base.add(nrm.set(Math.cos(st.boom), 0, -Math.sin(st.boom)).multiplyScalar(tt.face * 0.012));
+      const windward = tt.face !== st.side;
+      let lift = 0;
+      if (tt.s < 0.5) lift = windward ? st.luff : st.stall; else lift = st.stall * 0.7;
+      lift = Math.min(1, lift + st.flog * 0.8 + (st.aws < 1.5 ? 0.8 : 0));
+      const arr = tt.m.geometry.attributes.position;
+      let px = base.x, py = base.y, pz = base.z;
+      const seg = 0.035;
+      for (let k = 0; k <= 5; k++) {
+        const wob = Math.sin(t * (9 + lift * 12) + tt.ph + k * 1.3) * (0.15 + lift * 1.6) * (k / 5);
+        const dirx = ahead.x * (1 - lift * 0.6), dirz = ahead.z * (1 - lift * 0.6);
+        const curl = lift * Math.sin(t * 5 + tt.ph + k) * 0.9;
+        const dx = dirx * Math.cos(wob) - dirz * Math.sin(wob), dz = dirx * Math.sin(wob) + dirz * Math.cos(wob);
+        if (k > 0) { px += dx * seg * flowAft + dx * seg * (1 - flowAft); py += (-0.15 + curl) * seg; pz += dz * seg; }
+        arr.setXYZ(k * 2, px, py + 0.006, pz); arr.setXYZ(k * 2 + 1, px, py - 0.006, pz);
+      }
+      arr.needsUpdate = true;
+    }
+  }
+  function update(st, t) {
+    state = st; state.t = t;
+    for (let iy = 0; iy <= NV; iy++) for (let ix = 0; ix <= NU; ix++) { point(ix / NU, 1 - iy / NV, v3); pos.setXYZ(iy * (NU + 1) + ix, v3.x, v3.y, v3.z); }
+    pos.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere();
+    if (tellMeshes.length) updateTells(st, t);
+  }
+  /** Surface area of the cloth mesh as it is now (the test's measure of "modelled area"). */
+  function meshArea() {
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), idx = geo.index; let s = 0;
+    for (let i = 0; i < idx.count; i += 3) { a.fromBufferAttribute(pos, idx.getX(i)); b.fromBufferAttribute(pos, idx.getX(i + 1)); c.fromBufferAttribute(pos, idx.getX(i + 2)); s += b.sub(a).cross(c.sub(a)).length() / 2; }
+    return s;
+  }
+  const api = { meshes: [front, backM], geo, mats, corners: C, area: polyArea(C), update, point, tellMeshes, meshArea, setNumber(text) { mats.forEach((m, i) => { if (m.map) m.map.dispose(); m.map = numberTexture(text, o.accent || '#1f5fbf', i === 1, { window: o.window, cloth: o.cloth, badge: o.badge, numY: o.numY }); m.needsUpdate = true; }); } };
+  return api;
+}
+
+/** A jib: the same cloth hanging from the forestay at (0, tackY, stayZ); its sheet angle is b.jibAng (sign by side). Used from M2b. */
+export function jib(C, o) { return sail(C, Object.assign({ tells: false, depth: 0.9 }, o)); }
+
+/** Spinnaker (`sym`) or gennaker (`asym`) cloth: a triangular patch of 14 x 10 vertices. dims(kind, area) -> { foot, luff } sized so the cloth area is areaM2. */
+export function kiteDims(kind, areaM2) {
+  const ratio = kind === 'sym' ? 1.0 : 2.0, foot = Math.sqrt(areaM2 * 2 / ratio); // triangle area = foot * luff / 2
+  return { foot, luff: ratio * foot };
+}
+export function kite(kind, areaM2, o) {
+  o = o || {};
+  const NU = 14, NV = 10, geo = new THREE.PlaneGeometry(1, 1, NU, NV), pos = geo.attributes.position;
+  const mat = new THREE.MeshStandardMaterial({ color: o.color || 0xe04030, side: THREE.DoubleSide, roughness: 0.8, emissive: o.color || 0xe04030, emissiveIntensity: 0.05 });
+  const mesh = new THREE.Mesh(geo, mat); mesh.frustumCulled = false; mesh.visible = false;
+  const d = kiteDims(kind, areaM2), a = new THREE.Vector3(), nrm = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), p = new THREE.Vector3();
+  /** update({tack, clew, head}, state 'packed'|'full'|'collapsing', t, side): corners in boat-local metres; side +1 flies to starboard. */
+  function update(c, state, t, side) {
+    mesh.visible = state !== 'packed';
+    if (!mesh.visible) return;
+    e1.subVectors(c.clew, c.tack); e2.subVectors(c.head, c.tack);
+    nrm.crossVectors(e1, e2).normalize().multiplyScalar(side || 1);
+    const bulge = state === 'full' ? 0.28 * d.foot : 0.07 * d.foot;
+    for (let iy = 0; iy <= NV; iy++) for (let ix = 0; ix <= NU; ix++) {
+      const u = ix / NU, v = 1 - iy / NV; // v 0 at the foot, 1 at the head
+      p.copy(c.tack).addScaledVector(e1, u * (1 - v)).addScaledVector(e2, v);
+      let b = bulge * Math.sin(Math.PI * Math.min(1, u * 1.0)) * Math.sin(Math.PI * Math.min(1, v * 0.95 + 0.04));
+      if (state === 'collapsing') { b = b * 0.4 + 0.12 * Math.sin(t * 9 + u * 11 + v * 7) * Math.sin(Math.PI * v); p.y -= 0.25 * v * (0.5 + 0.5 * Math.sin(t * 3 + u * 5)); }
+      a.copy(nrm).multiplyScalar(b);
+      pos.setXYZ(iy * (NU + 1) + ix, p.x + a.x, p.y + a.y, p.z + a.z);
+    }
+    pos.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere();
+  }
+  return { mesh, update, dims: d, area: areaM2, dispose() { geo.dispose(); mat.dispose(); } };
+}
+
+// ------------------------------------------------------------------ crew
+/** An articulated figure. setPose(p) takes the points of rig.createBodyPoser (head = the eye point, hip, hipA, knee, foot, shF, shA, sheetHand, tillerHand, vestLean). */
+export function crewFigure(o) {
+  o = o || {};
+  const g = new THREE.Group();
+  const vest = new THREE.MeshStandardMaterial({ color: o.vest || 0xe8462e, roughness: 0.7 }), leg = new THREE.MeshStandardMaterial({ color: o.legs || 0x23304a, roughness: 0.85 });
+  const skin = new THREE.MeshStandardMaterial({ color: o.skin || 0xe2b48f, roughness: 0.7 }), cap = new THREE.MeshStandardMaterial({ color: o.cap || 0x1b2f5c, roughness: 0.6 });
+  const limb = (r, mat) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.85, 1, 8), mat); m.castShadow = true; g.add(m); return m; };
+  const thighs = [limb(0.07, leg), limb(0.07, leg)], shins = [limb(0.055, leg), limb(0.055, leg)], arms = [limb(0.04, vest), limb(0.04, vest)];
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.13, 1, 10), vest); torso.castShadow = true; g.add(torso);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), skin), hat = new THREE.Mesh(new THREE.SphereGeometry(0.108, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), cap);
+  g.add(head, hat);
+  const A = new THREE.Vector3(), B = new THREE.Vector3();
+  function setPose(p) {
+    for (let i = 0; i < 2; i++) { stretch(thighs[i], p.hipA[i], p.knee[i]); stretch(shins[i], p.knee[i], p.foot[i]); }
+    stretch(arms[0], p.shF, p.sheetHand); stretch(arms[1], p.shA, p.tillerHand);
+    A.copy(p.hip).setY(p.hip.y + 0.04); B.copy(p.head).add({ x: 0, y: -0.22, z: 0 });
+    stretch(torso, A, B);
+    head.position.copy(p.head).add(A.set(0, 0.0, 0)); hat.position.copy(p.head).add(A.set(0, 0.015, 0));
+  }
+  return { group: g, setPose, dispose() { disposeTree(g); } };
+}
+
+// ------------------------------------------------------------------ low model
+/** Hull box and one sail triangle for far AI boats: 13 triangles. spec = { L, B, color, sailH, sailLen, mastZ }. userData.pivot rotates with the boom. */
+export function lowModel(spec) {
+  const g = new THREE.Group();
+  const hull = new THREE.Mesh(new THREE.BoxGeometry(spec.B * 0.88, 0.3, spec.L), new THREE.MeshLambertMaterial({ color: spec.color }));
+  hull.position.y = 0.12; g.add(hull);
+  const sg = new THREE.BufferGeometry();
+  sg.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.7, 0, 0, spec.sailH, 0, 0, 0.7, spec.sailLen], 3));
+  sg.computeVertexNormals();
+  const pivot = new THREE.Group(); pivot.position.set(0, 0, spec.mastZ);
+  pivot.add(new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: 0xf2f2ea, side: THREE.DoubleSide })));
+  g.add(pivot);
+  g.userData.pivot = pivot;
+  return g;
+}
+
+// ------------------------------------------------------------------ the una-rig dinghy builder
+/**
+ * M = { id, stations, deck: [panels], crown, mask, details(ctx) , row: the classes.json row, body: class body spec, tillerLen, rudderH, boardLen, bend(b) -> amplitude }
+ * opts = { boat, isPlayer, index } as registry.make gives them. Returns the BoatView (modes spec 6.1).
+ */
+export function buildDinghy(opts, M) {
+  opts = opts || {};
+  const b0 = opts.boat || {}, cls = b0.cls || {}, isPlayer = !!opts.isPlayer;
+  const col = Object.assign({}, cls.colors || {}, b0.colors || {});
+  const L = cls.length || M.L, B = cls.beam || M.B, R = M.row;
+  const hullDef = loft(L, M.stations(L, B));
+  const mats = makeMaterials(col);
+  const root = new THREE.Group(), boat = new THREE.Group();
+  root.add(boat); root.rotation.order = 'YXZ';
+  const hullOut = new THREE.Mesh(hullDef.outer(), mats.hull), hullIn = new THREE.Mesh(hullDef.inner(), mats.interior);
+  hullOut.castShadow = hullOut.receiveShadow = true; hullIn.receiveShadow = true;
+  const deck = new THREE.Mesh(hullDef.deck(M.deck, M.crown), mats.deck); deck.receiveShadow = true; deck.castShadow = true;
+  boat.add(hullOut, hullIn, deck);
+  for (const side of [-1, 1]) { const rl = hullDef.rail(side, 0.018, mats.trim); rl.castShadow = true; boat.add(rl); }
+  const sole = new THREE.Mesh(new THREE.PlaneGeometry(M.soleW || 0.6, M.soleL || 1.4), mats.sole);
+  sole.rotation.x = -Math.PI / 2; sole.position.set(0, M.soleY == null ? -0.06 : M.soleY, M.soleZ || 0.2); sole.receiveShadow = true; boat.add(sole);
+  const mask = hullDef.mask(Math.max(hullDef.sheerAt(0.5), 0.2) - 0.01); boat.add(mask);
+  // centreboard case + board (b.board lowers and raises the blade)
+  const caseM = new THREE.Mesh(new THREE.BoxGeometry(0.07, M.caseH || 0.34, M.caseL || 0.42), mats.interior);
+  caseM.position.set(0, (M.caseH || 0.34) / 2 - 0.1, M.caseZ == null ? -0.12 : M.caseZ); caseM.castShadow = true; boat.add(caseM);
+  const boardLen = M.boardLen || 0.7;
+  const boardMesh = new THREE.Mesh(new THREE.BoxGeometry(0.02, 1, 0.3), mats.blade);
+  boardMesh.position.set(0, -0.1, caseM.position.z); boat.add(boardMesh);
+  // rudder + tiller on the transom
+  const stern = hullDef.zAt(1), rudderPivot = new THREE.Group(); rudderPivot.position.set(0, 0, stern + 0.04); boat.add(rudderPivot);
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.022, M.rudderH || 0.85, 0.2), mats.blade); blade.position.set(0, -0.15, 0.06); rudderPivot.add(blade);
+  const tl = M.tillerLen || 0.75;
+  const tiller = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.03, tl), mats.wood); tiller.position.set(0, M.tillerY || 0.36, -tl / 2 + 0.05); tiller.rotation.x = -0.05; tiller.castShadow = true; rudderPivot.add(tiller);
+  const tillerEnd = new THREE.Object3D(); tillerEnd.position.set(0, (M.tillerY || 0.36) + 0.02, -tl + 0.1); rudderPivot.add(tillerEnd);
+  const ext = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 1, 8), mats.black), extGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 1, 8), mats.black);
+  ext.castShadow = true; boat.add(ext, extGrip);
+  // mast (bent when the class says so), boom
+  const mastTop = R.mast, mastZ = R.mastZ, boomY = R.boomY, boomLen = R.boom;
+  const NS = M.bend ? 8 : 1;
+  const mastSegs = [];
+  for (let i = 0; i < NS; i++) { const m = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.024, 1, 10), mats.alu); m.castShadow = true; boat.add(m); mastSegs.push(m); }
+  let bendAmp = 0;
+  const bendFn = M.bend ? (y => { const h = clamp((y - 0.1) / (mastTop - 0.1), 0, 1); return bendAmp * (-Math.sin(Math.PI * h) + 0.5 * h * h); }) : null;
+  const boomPivot = new THREE.Group(); boomPivot.position.set(0, boomY, mastZ); boat.add(boomPivot);
+  const boomM = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, boomLen, 10), mats.alu);
+  boomM.rotation.x = Math.PI / 2; boomM.position.set(0, 0, boomLen / 2); boomM.castShadow = true; boomPivot.add(boomM);
+  const sheetParts = [0, 1, 2].map(() => { const s = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 1, 5), mats.rope); boat.add(s); return s; });
+  const block = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), mats.black); const blockPos = new THREE.Vector3(0, M.blockY == null ? -0.03 : M.blockY, M.blockZ || 0.35); block.position.copy(blockPos); boat.add(block);
+  // the sail
+  const C = cornersOf(R.sail);
+  const SAIL = sail(C, { mastZ, boomY, bend: bendFn, sailNo: b0.sailNo, accent: col.trim, cloth: col.sail && typeof col.sail === 'string' ? col.sail : '#f7f7f2', window: !!M.window, badge: !!M.badge, low: !isPlayer, tells: isPlayer, numY: M.numY });
+  SAIL.meshes.forEach(m => boat.add(m));
+  for (const t of SAIL.tellMeshes) boat.add(t.m);
+  const streamer = telltaleMesh(0xff4b2b); boat.add(streamer);
+  const extra = M.details ? M.details({ THREE, boat, mats, hull: hullDef, L, B, col, isPlayer }) : null;
+  // crew
+  const spec = Object.assign({}, M.body, { vestColor: col.trim, showHead: true });
+  const poser = isPlayer ? null : createBodyPoser(spec);
+  const cockpit = isPlayer ? createCockpitBody(boat, spec) : null;
+  const fig = isPlayer ? null : crewFigure({ vest: col.trim, cap: col.trim });
+  if (fig) boat.add(fig.group);
+  const lod = lowModel({ L, B, color: col.hull || '#ffffff', sailH: mastTop - 0.1, sailLen: boomLen * 0.9, mastZ });
+  lod.visible = false; root.add(lod);
+  const head = new THREE.Vector3(spec.head.x, spec.head.y, spec.head.z);
+  const handA = new THREE.Vector3(), handB = new THREE.Vector3(), p1 = new THREE.Vector3(), p2 = new THREE.Vector3(), v3 = new THREE.Vector3();
+  let lastPose = null, ghostOn = false;
+
+  function updateRig(b, t, hand) {
+    const st = sailState(b);
+    bendAmp = M.bend ? M.bend(b, st) : 0;
+    // mast: straight or in segments along the bent line
+    for (let i = 0; i < NS; i++) {
+      const y0 = -0.02 + (mastTop + 0.02) * i / NS, y1 = -0.02 + (mastTop + 0.02) * (i + 1) / NS;
+      p1.set(0, y0, mastZ + (bendFn ? bendFn(y0) : 0)); p2.set(0, y1, mastZ + (bendFn ? bendFn(y1) : 0));
+      stretch(mastSegs[i], p1, p2);
+    }
+    boomPivot.rotation.y = st.boom;
+    boomPivot.position.z = mastZ + (bendFn ? bendFn(boomY) : 0);
+    SAIL.update(st, t);
+    // masthead streamer
+    { const arr = streamer.geometry.attributes.position, a = st.awaLocal, fx = -Math.sin(a), fz = Math.cos(a);
+      let px = 0, py = mastTop + 0.02, pz = mastZ + (bendFn ? bendFn(mastTop) : 0);
+      for (let k = 0; k <= 5; k++) {
+        const w = Math.sin(t * 11 + k * 1.1) * 0.25 * (k / 5);
+        if (k > 0) { px += (fx * Math.cos(w) - fz * Math.sin(w)) * 0.06; pz += (fx * Math.sin(w) + fz * Math.cos(w)) * 0.06; py -= 0.004 * (st.aws < 2 ? 4 : 1); }
+        arr.setXYZ(k * 2, px, py + 0.012, pz); arr.setXYZ(k * 2 + 1, px, py - 0.012, pz);
+      }
+      arr.needsUpdate = true; }
+    // mainsheet: boom -> floor block -> hand (or a cleat for the AI figure)
+    const bf = boomLen * 0.72;
+    p1.set(Math.sin(st.boom) * bf, boomY - 0.02, mastZ + Math.cos(st.boom) * bf);
+    stretch(sheetParts[0], p1, blockPos);
+    if (hand) { stretch(sheetParts[1], blockPos, hand.sheet); sheetParts[1].visible = true; } else sheetParts[1].visible = false;
+    sheetParts[2].visible = false;
+    // daggerboard
+    const bd = b.board == null ? 1 : clamp(b.board, 0, 1);
+    boardMesh.visible = bd > 0.04; boardMesh.scale.y = boardLen * Math.max(0.05, bd); boardMesh.position.y = -0.1 - boardLen * Math.max(0.05, bd) / 2;
+    return st;
+  }
+  function updateHelm(rudder, hand, side) {
+    rudderPivot.rotation.y = rudder * 0.55;
+    tillerEnd.getWorldPosition(handA); boat.worldToLocal(handA);
+    if (hand) handB.copy(hand.tiller); else handB.set(handA.x + 0.35 * (side > 0 ? -1 : 1), handA.y + 0.25, handA.z - 0.4);
+    stretch(ext, handA, handB);
+    p1.copy(handA).lerp(handB, 0.82); stretch(extGrip, p1, handB);
+  }
+  const view = {
+    root, pose: null, head, tiller: tillerEnd, isPlayer, lod: false, ghost: false, slam: 0, info: null,
+    setHull(c) { mats.hull.color.set(c); lod.children[0].material.color.set(c); },
+    setSailNo(text) { SAIL.setNumber(text); },
+    setGhost(on) { if (on === ghostOn) return; ghostOn = on; view.ghost = on; ghostTree(root, on); },
+    /** The helm's pose points of the last frame (crewOf(0)), or null. */
+    crewOf(i) { return i === 0 ? lastPose : null; },
+    update(b, dt, ctx) {
+      const st = hullPose(ctx.waves, b, view, dt, ctx.t);
+      view.slam = st.slam;
+      const low = !isPlayer && (ctx.quality.aiDetail === 'low' || (ctx.quality.aiDetail === 'lod120' && ctx.dist > 120));
+      if (low !== view.lod) { view.lod = low; lod.visible = low; boat.visible = !low; }
+      if (low) { lod.userData.pivot.rotation.y = b.boom || 0; return; }
+      const t = ctx.t;
+      if (cockpit) {
+        const sp = cockpit.pose(b, dt); head.copy(sp.head); lastPose = sp;
+        updateRig(b, t, { sheet: sp.sheetHand });
+        updateHelm(b.rudder || 0, { tiller: sp.tillerHand }, sp.sg);
+      } else {
+        const sp = poser.pose(b, dt); lastPose = sp; fig.setPose(sp);
+        const rs = updateRig(b, t, { sheet: sp.sheetHand });
+        updateHelm(b.rudder || 0, { tiller: sp.tillerHand }, sp.sg);
+        void rs;
+      }
+      if (extra && extra.update) extra.update(b, t);
+    },
+    dispose() { if (cockpit) cockpit.dispose(); if (fig) fig.dispose(); disposeTree(root); },
+  };
+  // measured facts for the tests: hull length and beam from the loft, sail areas from the cloth outline
+  hullOut.geometry.computeBoundingBox();
+  const bb = hullOut.geometry.boundingBox;
+  view.info = { id: M.id, length: bb.max.z - bb.min.z, beam: bb.max.x - bb.min.x, mainArea: SAIL.area, jibArea: 0, meshArea: () => { SAIL.update(Object.assign(sailState0(), {}), 0); return SAIL.meshArea(); }, mastTop, boomLen, sail: SAIL, board: boardMesh };
+  return view;
+}
+// A neutral sail state (boom on the centreline, no wind): the flat cloth, for measuring the modelled area.
+export function sailState0() { return { boom: 0, luff: 0, flog: 0, depth: 0, side: 1, t: 0, awaLocal: 0, aws: 0, stall: 0 }; }

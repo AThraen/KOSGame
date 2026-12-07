@@ -1,10 +1,14 @@
 {
- "v3": "b15a2e0869ae",
+ "v3": "9468c89b5969",
  "files": [
   "CREDITS.md",
+  "boats/classes.json",
   "boats/generic.js",
+  "boats/ilca.js",
+  "boats/kit.js",
   "boats/opti.js",
   "boats/registry.js",
+  "boats/tera.js",
   "cameras.js",
   "club.js",
   "data/roles.json",
