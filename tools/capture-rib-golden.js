@@ -101,7 +101,7 @@ async function capture(browser, baseUrl) {
             drawn.push({ A: { x: mv[0], y: mv[1] }, B: { x: r[1][2], y: r[1][3] }, ctrl: { x: r[1][0], y: r[1][1] }, col, dot });
           }
           const rh = recorder(); draw(rh.ctx, view);
-          cases.push({ assist, k, t: view.t, foul: S.foul, boat: { x: boat.x, y: boat.y, heading: boat.heading }, inputs, drawn, hash: await sha(rh.log.join('\n')) });
+          cases.push({ assist, k, t: view.t, foul: S.foul, boat: { x: boat.x, y: boat.y, heading: boat.heading }, inputs, drawn, hash: await sha(rh.log.join('\n')), info: inst.debug && inst.debug.ropeGeom ? JSON.parse(JSON.stringify(inst.debug.ropeGeom())) : undefined });
         }
       }
       return cases;
@@ -123,7 +123,7 @@ if (require.main === module) (async () => {
     const bad = r.cases.filter(c => c.drawn.length !== 3 || c.drawn.some(d => !d.col));
     if (bad.length) { console.error('rope strokes not found in ' + bad.length + ' cases: ' + JSON.stringify(bad[0]).slice(0, 400)); process.exit(1); }
     fs.mkdirSync(path.dirname(OUT), { recursive: true });
-    fs.writeFileSync(OUT, JSON.stringify({ assists: ASSISTS, cases: r.cases }) + '\n');
+    fs.writeFileSync(OUT, JSON.stringify({ assists: ASSISTS, cases: r.cases.map(c => { const d = Object.assign({}, c); delete d.info; return d; }) }) + '\n'); // info (ropeGeom of the refactored code) is never written
     const cols = {}; r.cases.forEach(c => c.drawn.forEach(d => { cols[d.col] = (cols[d.col] || 0) + 1; }));
     console.log('wrote ' + path.relative(ROOT, OUT) + ': ' + r.cases.length + ' cases, ' + r.cases.length * 3 + ' ropes, colours ' + JSON.stringify(cols) + ', ' + r.cases.reduce((n, c) => n + c.drawn.filter(d => d.dot).length, 0) + ' with the slack dot');
   } finally {

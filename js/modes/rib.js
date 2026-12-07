@@ -1250,18 +1250,13 @@
       }
     }
     // towlines: slack ones curve on the water, taut ones go straight and turn yellow → red near the breaking load
+    const ropeOut = [];
     function drawRopes(ctx, sc) {
-      const mpp = sc.mpp;
-      for (let i = 0; i < chain.length; i++) {
-        const o = chain[i], lead = i ? chain[i - 1] : boat;
-        const A = KOS.Physics.stern(lead), B = KOS.Physics.bow(o);
-        const L = o.ropeL || TOW.first, d = Math.hypot(B.x - A.x, B.y - A.y) || 1e-6;
-        const slack = Math.max(0, L - d), nx = (B.x - A.x) / d, ny = (B.y - A.y) / d;
-        const sag = Math.sqrt(slack * L) * 0.42 * (i % 2 ? -1 : 1);
-        const q = U.clamp((o.tension || 0) / AS.snap, 0, 1);
+      const mpp = sc.mpp, rg = ropeGeom(chain, boat, AS, ropeOut);
+      for (let i = 0; i < rg.length; i++) {
+        const g = rg[i], A = g.A, B = g.B, q = g.q, slack = g.slack, col = g.col;
         const jit = q > 0.6 ? Math.sin(sc.t * 70 + i) * 0.06 * q : 0;
-        const mx = (A.x + B.x) / 2 - ny * (sag + jit), my = (A.y + B.y) / 2 + nx * (sag + jit);
-        const col = q < 0.45 ? '#f4f1e6' : q < 0.75 ? '#ffd25e' : '#ff4d5e';
+        const mx = (A.x + B.x) / 2 - g.ny * (g.sag + jit), my = (A.y + B.y) / 2 + g.nx * (g.sag + jit);
         ctx.lineCap = 'round';
         ctx.strokeStyle = 'rgba(10,20,40,0.45)'; ctx.lineWidth = Math.max(0.14, 3.4 * mpp);
         ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.quadraticCurveTo(mx, my, B.x, B.y); ctx.stroke();
@@ -1600,7 +1595,34 @@
     function skipIntro() { if (coachIntro) { coachIntro.close(true); coachIntro = null; } endIntro(); }
 
     return { start, update, render, destroy, pause, resume, onResize, boat, scene, state: S, ctrl, mission: M, optis, chain, fleet, items, marks,
-      setAutopilot, skipIntro, get controls() { return controls; } };
+      setAutopilot, skipIntro, get controls() { return controls; },
+      debug: { ropeGeom: () => ropeGeom(chain, boat, AS), AS } };
+  }
+
+  // ======================================================================== the towline's geometry (pure; drawRopes and the 3D view's ropes layer both read it)
+  /**
+   * One entry per dinghy on the line: the rope from the leader's stern to the dinghy's bow. { A, B: end points, nx, ny: unit vector A->B, slack: metres of rope to spare,
+   * sag: the sideways bulge of a slack line (alternating sides), mid: the quadratic control point at rest (the middle pushed out by sag), q: tension / snap load 0..1,
+   * jit: the amplitude of the 70 Hz shiver of a strained line (0.06 * q above q 0.6, else 0), col: '#f4f1e6' | '#ffd25e' | '#ff4d5e' (white, amber, red) }.
+   * `out` (optional) is a previous result whose entries are reused, so a caller that asks every frame keeps one array. The sim is not touched.
+   */
+  function ropeGeom(chain, boat, AS, out) {
+    out = out || [];
+    for (let i = 0; i < chain.length; i++) {
+      const o = chain[i], lead = i ? chain[i - 1] : boat;
+      const g = out[i] || (out[i] = { A: null, B: null, nx: 0, ny: 0, slack: 0, sag: 0, mid: { x: 0, y: 0 }, q: 0, jit: 0, col: '' });
+      const A = KOS.Physics.stern(lead), B = KOS.Physics.bow(o);
+      const L = o.ropeL || TOW.first, d = Math.hypot(B.x - A.x, B.y - A.y) || 1e-6;
+      const slack = Math.max(0, L - d), nx = (B.x - A.x) / d, ny = (B.y - A.y) / d;
+      const sag = Math.sqrt(slack * L) * 0.42 * (i % 2 ? -1 : 1);
+      const q = U.clamp((o.tension || 0) / AS.snap, 0, 1);
+      g.A = A; g.B = B; g.nx = nx; g.ny = ny; g.slack = slack; g.sag = sag; g.q = q;
+      g.mid.x = (A.x + B.x) / 2 - ny * sag; g.mid.y = (A.y + B.y) / 2 + nx * sag;
+      g.jit = q > 0.6 ? 0.06 * q : 0;
+      g.col = q < 0.45 ? '#f4f1e6' : q < 0.75 ? '#ffd25e' : '#ff4d5e';
+    }
+    out.length = chain.length;
+    return out;
   }
 
   // ======================================================================== pure drawing helpers
