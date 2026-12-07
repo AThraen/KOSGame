@@ -337,6 +337,14 @@ Tilt devices: `tilt.js`/device orientation feed `KOS.Input` as today. Nothing 3D
 
 The preset may only go *down* during a session (see 13.3). The governor's tier changes (`Perf.level` stepping down because of heat or slowness) re-map the preset live.
 
+### 13.1b Q1 amendment: own quality choice, GPU probe, closer-to-prototype medium (supersedes the table above for desktops)
+User feedback after S10: high water looks great, but a desktop got a lower preset because the 2D `Perf.level` (which steps down and remembers `perfTier`) and the remembered `view3dQ` both capped 3D. Now:
+
+- `js/ui/view3d.js` `plan(env)` (pure): level 0 = no 3D; `lowFx` caps at low; a phone (`Perf.mobile`) starts from at most med and its level mapping; otherwise the cap is high whatever the 2D level. Manual (Settings `view3dQuality` = high/med/low, default `auto`) or forced (`#v3dq=`) is used as-is below that cap. Auto uses a fresh `view3dQ = {preset, at}` (under 14 days), else probes.
+- Probe (`quality.js` `createProbe`/`decideProbe`): the first 6 frames are skipped (shader compiles), the next 45 frame intervals decide: the best preset whose scaled median (x1.25) and p90 (x1.8) fit its fps budget, with relative costs high 1 / med 0.6 / low 0.3. Gaps of a second or more (hidden tab) restart it. The Loading chip stays up meanwhile.
+- The governor still steps down; a step is only noted (`view3dStep`) and becomes `view3dQ` when a second, separate session steps too (`stepRule`). The below-24-fps floor still returns to 2D. A manual choice is never overwritten.
+- Presets: high mirror 1024 px (was 512, the prototype's 1024), med = reflection water with a 256 px mirror at dpr 1.25 (was the no-pass shader), low unchanged. high also gets the prototype's normal map (`vendor/waternormals.jpg`, MIT), the sky PMREM as environment light with gentler direct light, and the sun shadow box (the `shadows: 1024` column was never rendered before).
+
 ### 13.2 Preset table
 
 | Setting | high | med | low |

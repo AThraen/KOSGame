@@ -67,7 +67,7 @@ async function partA() {
   const flat = (o, p = '', out = {}) => { for (const k in o) { if (o[k] && typeof o[k] === 'object') flat(o[k], p + k + '.', out); else out[p + k] = o[k]; } return out; };
   const da = flat(dicts.da), en = flat(dicts.en);
   const ka = Object.keys(da).sort(), ke = Object.keys(en).sort();
-  const spec = ['btn.on', 'btn.off', 'btn.aria', 'loading', 'err.load', 'err.unsupported', 'hint.slow', 'cam.cockpit', 'cam.chase', 'cam.tv', 'cam.aria', 'map.aria', 'map.next', 'q.lowered', 'q.back2d', 'credit.osm', 'settings.label', 'settings.sub', 'credits.title', 'credits.body', 'compass.n'].map(k => 'view3d.' + k);
+  const spec = ['btn.on', 'btn.off', 'btn.aria', 'loading', 'err.load', 'err.unsupported', 'hint.slow', 'cam.cockpit', 'cam.chase', 'cam.tv', 'cam.aria', 'map.aria', 'map.next', 'q.lowered', 'q.back2d', 'q.high', 'q.med', 'q.low', 'q.auto', 'q.now', 'settings.quality', 'settings.qualitySub', 'credit.osm', 'settings.label', 'settings.sub', 'credits.title', 'credits.body', 'compass.n'].map(k => 'view3d.' + k);
   ok(JSON.stringify(ka) === JSON.stringify(ke) && ka.every(k => String(da[k]).length && String(en[k]).length), 'view3d.* DA/EN key parity, no empty strings (' + ka.length + ' keys)');
   ok(spec.every(k => k in da), 'every view3d.* string of spec 14 is registered');
 
@@ -94,13 +94,55 @@ async function partA() {
 
   // size budget
   const size = walk('view3d').reduce((n, f) => n + fs.statSync(path.join(ROOT, f)).size, 0);
-  console.log('     view3d/ raw size: ' + (size / 1048576).toFixed(3) + ' MB (' + size + ' bytes, budget 2.2 MB: the S4 bundle 1.6 MB + scenery code and data of S6-S7)');
-  ok(size <= 2.2 * 1048576, 'view3d size <= 2.2 MB');
+  console.log('     view3d/ raw size: ' + (size / 1048576).toFixed(3) + ' MB (' + size + ' bytes, budget 2.5 MB: the S4 bundle 1.6 MB + scenery code and data of S6-S7 + the 0.25 MB water normal map of Q1)');
+  ok(size <= 2.5 * 1048576, 'view3d size <= 2.5 MB');
 
   // quality.js: preset mapping and the FPS governor (spec 13.3), fed synthetic frame intervals
   const Q = await import('data:text/javascript;base64,' + Buffer.from(read('view3d/quality.js')).toString('base64')); // quality.js is pure ESM with no imports; the dir has no package.json type
   ok(Q.presetForLevel(3) === 'high' && Q.presetForLevel(2) === 'med' && Q.presetForLevel(1) === 'low' && Q.presetForLevel(0) === null, 'Perf level 3/2/1/0 -> high/med/low/none');
-  ok(Q.startPreset(3, null) === 'high' && Q.startPreset(3, 'med') === 'med' && Q.startPreset(2, 'high') === 'med' && Q.startPreset(3, 'off') === 'high' && Q.startPreset(1, 'med') === 'low', 'startPreset(): remembered view3dQ lowers, never raises; "off"/junk ignored');
+  { // Q1: how a session picks its preset (js/ui/view3d.js plan(), pure) and when the GPU probe runs
+    const P = ctx.KOS.View3D.plan, NOW = 1.8e12, D = 86400000, fresh = p => ({ preset: p, at: NOW - D }), stale = p => ({ preset: p, at: NOW - 15 * D });
+    const env = o => Object.assign({ level: 3, lowFx: false, mobile: false, manual: 'auto', forced: null, stored: null, now: NOW }, o);
+    const eq = (e, start, probe) => { const r = P(env(e)); return r.start === start && r.probe === probe; };
+    ok(eq({}, 'high', true), 'plan: desktop, nothing remembered -> probe starting at high');
+    ok(eq({ level: 2 }, 'high', true) && eq({ level: 1 }, 'high', true), 'plan: a 2D Perf.level of 2 or 1 on a desktop no longer caps 3D (still high, probing)');
+    ok(P(env({ level: 0 })).start === null && P(env({ level: 0, manual: 'high' })).start === null, 'plan: Perf.level 0 has no 3D, whatever is chosen');
+    ok(eq({ lowFx: true }, 'low', false) && eq({ lowFx: true, manual: 'high' }, 'low', false) && eq({ lowFx: true, stored: fresh('high') }, 'low', false), 'plan: lowFx caps every route at low (no probe needed)');
+    ok(eq({ stored: fresh('med') }, 'med', false) && eq({ stored: fresh('high') }, 'high', false) && eq({ stored: fresh('low') }, 'low', false), 'plan: a fresh remembered probe result is used without probing');
+    ok(eq({ stored: stale('med') }, 'high', true) && eq({ stored: { preset: 'med', at: NOW + 5 * D } }, 'high', true), 'plan: a remembered result older than 14 days (or dated in the future) probes again');
+    ok(eq({ stored: { preset: 'med', at: NOW - 13.9 * D } }, 'med', false) && eq({ stored: { preset: 'med', at: NOW - 14.1 * D } }, 'high', true), 'plan: the re-probe boundary is 14 days');
+    ok(eq({ stored: null, manual: 'auto' }, 'high', true) && P(env({ stored: 'med' })).probe === true, 'plan: the old plain-string view3dQ of S5 is ignored (probe again)');
+    ok(eq({ manual: 'high', stored: fresh('low') }, 'high', false) && eq({ manual: 'med', level: 1 }, 'med', false) && eq({ manual: 'low' }, 'low', false), 'plan: a manual choice is used as-is, no probe, whatever was remembered or the 2D level');
+    ok(eq({ forced: 'low', manual: 'high' }, 'low', false) && P(env({ forced: 'med' })).mode === 'forced', 'plan: #v3dq=... forces a preset (tests and screenshots)');
+    ok(eq({ mobile: true, level: 3 }, 'med', true) && eq({ mobile: true, level: 2 }, 'med', true) && eq({ mobile: true, level: 1 }, 'low', false) && eq({ mobile: true, stored: fresh('high') }, 'med', false), 'plan: a phone probes from med at most, and level 1 stays low');
+    const S = ctx.KOS.View3D.stepRule, MAXD = 14 * D;
+    let r1 = S(null, 'med', 'A', NOW);
+    ok(r1.remember === null && r1.rec && r1.rec.to === 'med' && r1.rec.sess === 'A', 'stepRule: a first step-down is only noted, not remembered');
+    ok(S(r1.rec, 'low', 'A', NOW + 1000).remember === null && S(r1.rec, 'low', 'A', NOW + 1000).rec.to === 'low', 'stepRule: a second step in the same session is still not remembered (it keeps the lower)');
+    ok(S(r1.rec, 'med', 'B', NOW + D).remember === 'med' && S(r1.rec, 'med', 'B', NOW + D).rec === null, 'stepRule: the same step in a separate session is remembered');
+    ok(S(r1.rec, 'low', 'B', NOW + D).remember === 'low' && S({ to: 'low', sess: 'A', at: NOW }, 'med', 'B', NOW + D).remember === 'low', 'stepRule: two sessions remember the lower of the two');
+    ok(S(r1.rec, 'med', 'B', NOW + MAXD + 1).remember === null, 'stepRule: a note older than 14 days does not count');
+  }
+  { // the probe: pure frame-interval decision (quality.js)
+    const rep = (v, n) => Array(n).fill(v), P = Q.decideProbe;
+    ok(P(rep(16.7, 45), 'high') === 'high' && P(rep(20, 45), 'high') === 'high', 'probe: 60 fps (and a steady 50 fps) on high picks high');
+    ok(P(rep(33, 45), 'high') === 'med' && P(rep(28, 45), 'high') === 'med', 'probe: 30-35 fps on high picks med (it costs about 60% of high)');
+    ok(P(rep(60, 45), 'high') === 'low' && P(rep(120, 45), 'high') === 'low', 'probe: 16 fps and slower on high picks low');
+    ok(P([...rep(16.7, 41), ...rep(70, 4)], 'high') === 'high' && P([...rep(16.7, 30), ...rep(45, 15)], 'high') === 'med', 'probe: p90 counts: a few hitches are fine, a third of the frames are not');
+    ok(P(rep(16.7, 45), 'med') === 'med' && P(rep(40, 45), 'med') === 'low', 'probe: measured at med it never picks high');
+    const pr = Q.createProbe('high'); let got = null, n = 0;
+    while (got === null && n < 200) { got = pr.add(16.7); n++; }
+    ok(got === 'high' && n === Q.PROBE.skip + Q.PROBE.frames, 'probe: decides after ' + Q.PROBE.skip + ' skipped + ' + Q.PROBE.frames + ' measured frames (' + n + ')');
+    const ps = Q.createProbe('high'); let g2 = null, n2 = 0;
+    while (g2 === null && n2 < 200) { g2 = ps.add(150); n2++; }
+    ok(g2 === 'low' && n2 < 40, 'probe: a very slow device decides early (maxMs) at low (' + n2 + ' frames)');
+    const ph = Q.createProbe('high'); let g3 = null;
+    for (let i = 0; i < 30; i++) ph.add(16.7);
+    ph.add(5000); // hidden tab: starts over
+    let c3 = 0; while (g3 === null && c3 < 200) { g3 = ph.add(16.7); c3++; }
+    ok(g3 === 'high' && c3 === Q.PROBE.skip + Q.PROBE.frames, 'probe: a hidden-tab gap restarts the probe (' + c3 + ')');
+  }
+  ok(Q.PRESETS.med.water === 'reflect' && Q.PRESETS.med.reflectRes === 0.25 && Q.PRESETS.med.shadows === 0 && Q.PRESETS.med.dprCap < Q.PRESETS.high.dprCap && Q.PRESETS.high.reflectRes === 1 && Q.PRESETS.high.water === 'reflect' && Q.PRESETS.low.water === 'flat', 'presets: med is the reflection water at 0.25 and a lower dpr, no shadows; high mirrors at 1024 like the prototype; low unchanged');
   ok(['high', 'med', 'low'].every(id => ['dprCap', 'water', 'shadows', 'far', 'buildingsKm', 'trees', 'skyline', 'wake', 'aiDetail', 'aiMax', 'antialias', 'fps'].every(k => k in Q.PRESETS[id])), 'preset table: every spec 13.2 row has a column in every preset');
   const run = (start, ms, sec, cfg) => { // returns {steps, gaveUp, t} after sec seconds of frames at ms
     const out = { steps: [], gaveUp: null }, g = Q.createGovernor({ preset: start, onStep: id => out.steps.push(id), onGiveUp: () => { out.gaveUp = t; } });
@@ -663,6 +705,41 @@ async function partB() {
       await page.waitForFunction(() => window.KOS && KOS.App && KOS.View3D);
       await sail(page);
       ok(await page.evaluate(() => KOS.View3D.available() === false && !document.querySelector('.kc [data-btn="view3d"]')), 'file://: available() false, no 3D button');
+      await ctx.close();
+    }
+
+    // ---- Q1: high matches the prototype's ?q=high (mirror 1024 px, the prototype's normal map, PMREM environment, shadow box, MSAA, dpr 2); med is the
+    // reflection water at 256 px without shadows; low is the flat shader. Nothing here touches the network beyond same-origin files.
+    {
+      const errs = [], reqs = [];
+      const ctx = await browser.newContext(DESK);
+      await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const page = await openPage(ctx, BASE + '#perf=3&v3dq=high', errs, reqs);
+      await sail(page);
+      await tap(page); await waitActive(page, true);
+      await page.waitForFunction(() => window.__v3dView, null, { timeout: 10000 });
+      await page.evaluate(() => window.__v3dView.debug.sceneryReady);
+      await page.waitForTimeout(400);
+      const info = () => page.evaluate(() => {
+        const d = window.__v3dView.debug, sc = d.scene; let water = null, sun = null;
+        sc.traverse(o => { if (o.isWater || (o.material && o.material.uniforms && o.material.uniforms.mirrorSampler)) water = o; if (o.isDirectionalLight) sun = o; });
+        const u = water && water.material.uniforms, n = u && u.normalSampler && u.normalSampler.value;
+        return { q: window.__v3dView.preset, reflect: !!water, mirror: water && water.mirrorTarget ? water.mirrorTarget.width : 0, normal: n ? (n.isDataTexture ? 'ripples' : 'jpg') : null, env: !!sc.environment, shadow: !!(sun && sun.castShadow), shadowMap: d.renderer.shadowMap.enabled, dpr: d.renderer.getPixelRatio(), aa: d.renderer.getContext().getContextAttributes().antialias, exposure: d.renderer.toneMappingExposure, fog: sc.fog && sc.fog.density, preserved: 0 };
+      });
+      let hi = await info();
+      ok(hi.q === 'high' && hi.reflect && hi.mirror === 1024 && hi.normal === 'jpg', 'Q1 high: Water.js reflection with a 1024 px mirror and the prototype normal map (' + JSON.stringify(hi) + ')');
+      ok(hi.env && hi.shadow && hi.shadowMap && hi.aa && hi.exposure === 0.5 && Math.abs(hi.fog - 0.00034) < 1e-9, 'Q1 high: sky environment, sun shadow box, MSAA, exposure 0.5 and fog 0.00034 like the prototype');
+      ok(reqs.some(u => u.endsWith('/view3d/vendor/waternormals.jpg')) && reqs.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')), 'Q1: the water normal map is a same-origin file under view3d/vendor, nothing third-party');
+      await page.evaluate(() => window.__v3dView.setQuality('med')); await page.waitForTimeout(200);
+      const md = await info();
+      ok(md.q === 'med' && md.reflect && md.mirror === 256 && md.normal === 'jpg' && !md.shadow, 'Q1 med: the same reflection water at a 256 px mirror, no shadows (' + JSON.stringify(md) + ')');
+      await page.evaluate(() => window.__v3dView.setQuality('low')); await page.waitForTimeout(200);
+      const lo = await info();
+      ok(lo.q === 'low' && !lo.reflect && !lo.shadow, 'Q1 low: the flat shader water, no shadows (unchanged)');
+      await page.evaluate(() => window.__v3dView.setQuality('high')); await page.waitForTimeout(200);
+      const hi2 = await info();
+      ok(hi2.reflect && hi2.mirror === 1024 && hi2.normal === 'jpg', 'Q1: going back up to high rebuilds the 1024 px mirror (the shared normal map survives the dispose)');
+      ok(errs.length === 0, 'Q1 session: no console.error / pageerror / failed request' + (errs.length ? ' (' + errs.slice(0, 4).join(' | ') + ')' : ''));
       await ctx.close();
     }
 

@@ -175,7 +175,7 @@ load order and costs nothing; the bundle `view3d/index.js` (ES modules, three.js
 `kos-view3d-*` (hash V3 in `sw.js`, `tools/gen-precache.js --check` compares it) and warmed from `view3d/manifest.json`. It reads the mode's `view3dFeed()` every frame and holds
 no simulation state, so toggling 2D/3D can never change the sailing. Course geometry and the leg tracker are shared: `KOS.RaceCourse` (`js/core/racecourse.js`) is used by
 `race.js` and read directly by `view3d/marks3d.js`. Scenery comes from `KOS.World` and the baked OSM layer (`tools/bake-view3d.js`, suite `view3dbake`). Quality: `view3d/quality.js` (presets
-from `KOS.Perf.level`, FPS governor); the app governor excludes the 3D draw from the work it measures (`KOS.View3D.drawMs`). Deploy: `view3d` is copied by `.github/workflows/pages.yml`.
+from the player's 3D quality choice or the first-open GPU probe (Q1: `KOS.Perf.level` only caps phones, level 0 and lowFx), FPS governor); the app governor excludes the 3D draw from the work it measures (`KOS.View3D.drawMs`). Deploy: `view3d` is copied by `.github/workflows/pages.yml`.
 
 ## 9. Quality tiers (KOS.Perf)
 

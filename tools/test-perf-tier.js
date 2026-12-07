@@ -4,8 +4,9 @@
 //   - #perf=N forces a tier (data-tier on <html>, no governor)
 //   - a throttled CPU (CDP, 10x) while sailing steps the tier DOWN and remembers it (Storage perfTier); a fresh page then starts there
 //   - setting lowFx=true caps the tier at 1
-//   3D view (over tools/serve.js on http, file:// has no 3D button): #perf=0 hides the button, #perf=1/2/3 show it and View3D.quality() is low/med/high,
-//     lowFx caps at low, ?world=legacy hides it, a CPU-throttled page steps the preset down and then returns to 2D (toasts), a second page in the
+//   3D view (over tools/serve.js on http, file:// has no 3D button): #perf=0 hides the button, #perf=1/2/3 show it and (Q1) a desktop still starts at high
+//     (the 2D level no longer caps 3D), lowFx caps at low, Settings 3D quality Auto/High/Medium/Low, the GPU probe (first open, 14-day re-probe, Auto forgets),
+//     manual choice honoured, a one-off governor step-down not remembered but the same step in a second session is, ?world=legacy hides it, a CPU-throttled page steps the preset down and then returns to 2D (toasts), a second page in the
 //     same profile starts lower, rAF loops stay as in 2D, 5 open/close cycles leave the same live WebGL context and rAF counts, the Settings switch
 //     hides the button, the credits screen lists three.js and OSM
 //   heat (phones, html[data-mobile]):
@@ -57,10 +58,11 @@ async function view3dCases(browser) {
   const tapOn = async page => { await page.click(BTN); await page.waitForFunction(() => KOS.View3D.active, null, { timeout: 30000 }); };
   const tapOff = async page => { await page.click(BTN); await page.waitForFunction(() => !KOS.View3D.active, null, { timeout: 10000 }); };
   try {
-    for (const [lvl, want] of [[0, null], [1, 'low'], [2, 'med'], [3, 'high']]) {
+    // Q1: on a desktop the 2D Perf.level no longer decides the 3D preset (3D has its own probe and governor); only level 0 (no 3D) matters
+    for (const [lvl, want] of [[0, null], [1, 'high'], [2, 'high'], [3, 'high']]) {
       const c = await openH(DESK, '#perf=' + lvl);
       const r = await probe(c.page);
-      ok(lvl === 0 ? !r.btn && !r.avail : r.btn && r.q === want, '#perf=' + lvl + (lvl === 0 ? ' hides the 3D button' : ' shows the 3D button, quality() = ' + want + ' (' + JSON.stringify(r) + ')'));
+      ok(lvl === 0 ? !r.btn && !r.avail : r.btn && r.q === want, '#perf=' + lvl + (lvl === 0 ? ' hides the 3D button' : ' shows the 3D button, a desktop still starts at ' + want + ' (quality() =' + ' (' + JSON.stringify(r) + ')'));
       await c.ctx.close();
     }
     let c = await openH(DESK, '', { lowFx: true });
@@ -124,32 +126,123 @@ async function view3dCases(browser) {
       await ctx.close();
     }
 
-    // CPU-throttled page: the governor lowers the preset (toast), remembers it, a second page starts lower, then 3D returns to 2D (toast)
+    // Settings: "3D quality" Auto / High / Medium / Low, Auto by default (DA + EN); the chip shows the quality in use
+    {
+      c = await openH(DESK, '#perf=3');
+      await c.page.evaluate(() => KOS.App.show('settings'));
+      await c.page.waitForSelector('[data-k="view3dQuality"]');
+      const seg = await c.page.evaluate(() => [...document.querySelectorAll('[data-k="view3dQuality"]')].map(b => b.getAttribute('data-v') + ':' + b.getAttribute('aria-checked') + ':' + b.textContent.trim()).join(' '));
+      ok(seg === 'auto:true:Auto high:false:Høj med:false:Mellem low:false:Lav', 'Settings: 3D-kvalitet Auto (selected) / Høj / Mellem / Lav (' + seg + ')');
+      await c.page.evaluate(() => { KOS.Storage.saveSettings({ lang: 'en' }); KOS.I18n.setLang('en'); }); await c.page.evaluate(() => KOS.App.show('settings'));
+      await c.page.waitForSelector('[data-k="view3dQuality"]');
+      ok(await c.page.evaluate(() => [...document.querySelectorAll('[data-k="view3dQuality"]')].map(b => b.textContent.trim()).join() === 'Auto,High,Medium,Low' && /3D quality/.test(document.querySelector('.panel-col').textContent)), 'Settings: the English labels are Auto, High, Medium, Low');
+      await c.page.evaluate(() => { KOS.Storage.saveSettings({ lang: 'da' }); KOS.I18n.setLang('da'); }); await c.page.evaluate(() => KOS.App.show('settings'));
+      await c.page.waitForSelector('[data-k="view3dQuality"]');
+      await c.page.click('[data-k="view3dQuality"][data-v="med"]');
+      ok(await c.page.evaluate(() => KOS.Storage.settings().view3dQuality === 'med' && KOS.View3D.quality() === 'med'), 'Settings: picking Medium is stored and quality() follows at once');
+      await c.page.click('[data-k="view3dQuality"][data-v="auto"]');
+      ok(await c.page.evaluate(() => KOS.Storage.settings().view3dQuality === 'auto'), 'Settings: Auto is selectable again');
+      await c.ctx.close();
+    }
+
+    // Q1 e2e: the real GPU probe (no test flag). First open probes behind the Loading chip and remembers {preset, at}; a second open does not probe again;
+    // a result older than 14 days probes again; Auto in Settings forgets it; the chip names the quality in use
     {
       const ctx = await browser.newContext(DESK);
-      const o = await openH(ctx, '#perf=3');
-      const pg = o.page;
+      const o = await openH(ctx, '#perf=3'), pg = o.page;
+      await sail(pg, 600);
+      const seen = [];
+      await pg.evaluate(() => { window.__probeSeen = []; const f = KOS.View3D.frame; KOS.View3D.frame = function (a) { if (KOS.View3D.probing) { const c = document.querySelector('.v3d-chip'); window.__probeSeen.push(!!c && !KOS.View3D.active); } return f.call(this, a); }; });
+      ok(await pg.evaluate(() => KOS.Storage.get('view3dQ', null) === null), 'a never-probed profile has no view3dQ');
+      await pg.click(BTN);
+      await pg.waitForFunction(() => KOS.View3D.active, null, { timeout: 40000 });
+      const st = await pg.evaluate(() => ({ q: KOS.Storage.get('view3dQ', null), now: Date.now(), preset: KOS.View3D.quality(), chip: !!document.querySelector('.v3d-chip'), seen: window.__probeSeen, camchip: document.querySelector('.v3d-camchip') && document.querySelector('.v3d-camchip').textContent, step: KOS.Storage.get('view3dStep', null) }));
+      ok(st.q && ['high', 'med', 'low'].includes(st.q.preset) && Math.abs(st.q.at - st.now) < 60000 && st.preset === st.q.preset, 'the first 3D open ran the probe and remembered {preset, at} (' + JSON.stringify(st.q) + ', in use ' + st.preset + ')');
+      ok(st.seen.length >= 40 && st.seen.every(Boolean) && !st.chip, 'the probe drew ' + st.seen.length + ' frames of the real scene while the Loading chip was up; the chip is gone afterwards');
+      ok(st.q.preset === 'high', 'the probe picks high on the headless runner (' + st.q.preset + ')');
+      ok(/ · (Høj|Mellem|Lav)$/.test(st.camchip || ''), 'the camera chip names the quality in use (' + st.camchip + ')');
+      ok(st.step === null, 'a probe is not a step-down: nothing noted in view3dStep');
+      await tapOff(pg);
+      // second open in the same page: remembered, no probe
+      await pg.evaluate(() => { window.__probeSeen = []; });
+      await tapOn(pg);
+      ok(await pg.evaluate(() => window.__probeSeen.length === 0 && KOS.View3D.quality() === KOS.Storage.get('view3dQ', null).preset), 'a second open uses the remembered result without probing');
+      await tapOff(pg);
+      // 14 days old: probes again and the stamp is fresh
+      await pg.evaluate(() => KOS.Storage.set('view3dQ', { preset: 'low', at: Date.now() - 15 * 86400000 }));
+      ok(await pg.evaluate(() => KOS.View3D.quality() === 'high'), 'a result older than 14 days is not used (a desktop is back at high, probing)');
+      await pg.evaluate(() => { window.__probeSeen = []; });
+      await tapOn(pg);
+      const again = await pg.evaluate(() => ({ seen: window.__probeSeen.length, q: KOS.Storage.get('view3dQ', null), now: Date.now() }));
+      ok(again.seen >= 40 && again.q && again.now - again.q.at < 60000, 'a result older than 14 days probes again and is re-stamped (' + again.seen + ' frames)');
+      await tapOff(pg);
+      // Auto in Settings forgets the remembered result
+      await pg.evaluate(() => KOS.Storage.set('view3dQ', { preset: 'low', at: Date.now() }));
+      await pg.evaluate(() => KOS.App.run.host.quit()); await pg.waitForTimeout(300);
+      await pg.evaluate(() => KOS.App.show('settings')); await pg.waitForSelector('[data-k="view3dQuality"]');
+      await pg.click('[data-k="view3dQuality"][data-v="high"]'); await pg.click('[data-k="view3dQuality"][data-v="auto"]');
+      ok(await pg.evaluate(() => KOS.Storage.get('view3dQ', null) === null), 'choosing Auto in Settings forgets the remembered probe (the next open probes again)');
+      // a hidden-tab style gap is not a step: governor reset; (covered in quality.js truth tables)
+      await ctx.close();
+    }
+
+    // Q1: a manual choice is used as-is, never probed, never overwritten by the governor's step-down; a forced #v3dq hook does the same
+    {
+      const ctx = await browser.newContext(DESK);
+      const o = await openH(ctx, '#perf=3', { view3dQuality: 'med' }), pg = o.page;
+      await pg.evaluate(() => { window.__toasts = []; const T = KOS.UI.toast; KOS.UI.toast = function (m) { window.__toasts.push(String(m)); return T.apply(this, arguments); }; });
+      await sail(pg, 600);
+      const cdp = await ctx.newCDPSession(pg);
+      await tapOn(pg);
+      ok(await pg.evaluate(() => KOS.View3D.quality() === 'med' && KOS.Storage.get('view3dQ', null) === null), 'manual Medium: the 3D view opens at med without a probe, nothing remembered');
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 20 });
+      const t0 = Date.now(); let lowered = false;
+      while (Date.now() - t0 < 60000) {
+        await pg.waitForTimeout(500);
+        const s = await pg.evaluate(() => ({ q: KOS.View3D.quality(), active: KOS.View3D.active, toasts: window.__toasts }));
+        if (s.toasts.includes('Billedkvalitet sænket for at holde farten oppe.') && s.q === 'low') { lowered = true; break; }
+        if (!s.active) break;
+      }
+      const e = await pg.evaluate(() => ({ q: KOS.Storage.get('view3dQ', null), step: KOS.Storage.get('view3dStep', null), manual: KOS.Storage.settings().view3dQuality }));
+      ok(lowered, 'a manual choice may still step down for the session under sustained slowness (toast shown)');
+      ok(e.step === null && e.manual === 'med' && (e.q === null || e.q === 'off'), 'the governor never overwrites a manual choice (view3dQ ' + JSON.stringify(e.q) + ', view3dStep ' + JSON.stringify(e.step) + ', setting ' + e.manual + ')');
+      await ctx.close();
+      const c2 = await openH(DESK, '#perf=2&v3dq=low', { view3dQuality: 'high' });
+      ok(await c2.page.evaluate(() => KOS.View3D.quality() === 'low'), '#v3dq=low forces low over a manual High and the 2D level');
+      await c2.ctx.close();
+      const c3 = await openH(DESK, '#perf=3', { view3dQuality: 'high', lowFx: true });
+      ok(await c3.page.evaluate(() => KOS.View3D.quality() === 'low'), 'lowFx caps even a manual High at low');
+      await c3.ctx.close();
+    }
+
+    // Q1: the governor steps down on sustained slowness; ONE session's step-down is NOT remembered, the same step in a SECOND session is;
+    // the floor (too slow even at low) returns to 2D, remembered as off
+    {
+      const ctx = await browser.newContext(DESK);
+      const o = await openH(ctx, '#perf=3'), pg = o.page;
       await pg.evaluate(() => { window.__toasts = []; const T = KOS.UI.toast; KOS.UI.toast = function (m) { window.__toasts.push(String(m)); return T.apply(this, arguments); }; });
       const cdp = await ctx.newCDPSession(pg);
       await sail(pg, 600);
       await tapOn(pg);
+      const probed = await pg.evaluate(() => KOS.Storage.get('view3dQ', null));
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: 20 });
       const t0 = Date.now();
-      let lowered = null, second = null;
+      let stepped = null, second = null;
       while (Date.now() - t0 < 90000) {
         await pg.waitForTimeout(500);
-        const st = await pg.evaluate(() => ({ active: KOS.View3D.active, q: KOS.View3D.quality(), saved: KOS.Storage.get('view3dQ', null) }));
-        if (!lowered && st.saved && st.saved !== 'off' && st.active) {
-          lowered = Object.assign({ at: Date.now() - t0 }, st);
-          const p2 = await openH(ctx, '#perf=3', null);
+        const st = await pg.evaluate(() => ({ active: KOS.View3D.active, q: KOS.View3D.quality(), mem: KOS.Storage.get('view3dQ', null), step: KOS.Storage.get('view3dStep', null) }));
+        if (!stepped && st.step && st.active) {
+          stepped = Object.assign({ at: Date.now() - t0 }, st);
+          const p2 = await openH(ctx, '#perf=3', null); // a separate session in the same profile (it is not throttled: a fresh CDP rate applies per page)
           second = await p2.page.evaluate(() => KOS.View3D.quality());
           await p2.page.close();
         }
         if (!st.active) break;
       }
       const end = await pg.evaluate(() => ({ active: KOS.View3D.active, avail: KOS.View3D.available(), saved: KOS.Storage.get('view3dQ', null), toasts: window.__toasts, btn: !!document.querySelector('.kc [data-btn="view3d"]' ) && getComputedStyle(document.querySelector('.kc [data-btn="view3d"]')).display !== 'none', run: KOS.App.run.running, vis: getComputedStyle(document.getElementById('game-canvas')).visibility }));
-      ok(lowered && lowered.saved !== 'high' && end.toasts.includes('Billedkvalitet sænket for at holde farten oppe.'), 'throttled page: the preset steps down with the view3d.q.lowered toast and is remembered (' + JSON.stringify(lowered) + ')');
-      ok(second && second !== 'high' && second === lowered.saved, 'a second page in the same profile starts at the lowered preset (' + second + ')');
+      ok(stepped && stepped.mem && stepped.mem.preset === probed.preset && end.toasts.includes('Billedkvalitet sænket for at holde farten oppe.'), 'throttled page: the preset steps down with the view3d.q.lowered toast, but the probe result stays (one-off step not remembered: ' + JSON.stringify(stepped) + ')');
+      ok(stepped && stepped.step && stepped.step.to !== 'high', 'the one-off step is only noted in view3dStep (' + JSON.stringify(stepped && stepped.step) + ')');
+      ok(second === probed.preset, 'a second session starts at the probe result, not the one-off step (' + second + ')');
       ok(!end.active && end.saved === 'off' && !end.avail && !end.btn && end.run && end.vis === 'visible' && end.toasts.includes('Tilbage til 2D, 3D var for tungt.'), 'throttled page: at low it returns to 2D with the view3d.q.back2d toast, view3dQ = off, button hidden (' + JSON.stringify(end) + ')');
       // a new session in the same profile: 'off' keeps the button away
       const p3 = await openH(ctx, '#perf=3', null);
@@ -160,7 +253,25 @@ async function view3dCases(browser) {
       await p3.page.evaluate(() => KOS.Storage.saveSettings({ view3dOn: false }));
       await p3.page.evaluate(() => { KOS.App.show('settings'); });
       await p3.page.click('[data-k="view3dOn"]');
-      ok(await p3.page.evaluate(() => KOS.View3D.available() && KOS.Storage.get('view3dQ', null) === null), 'turning the Settings switch on again clears view3dQ = off');
+      ok(await p3.page.evaluate(() => KOS.View3D.available() && KOS.Storage.get('view3dQ', null) === null && KOS.Storage.get('view3dStep', null) === null), 'turning the Settings switch on again clears view3dQ = off and any noted step');
+      await ctx.close();
+    }
+
+    // Q1: the same step in two separate sessions is remembered (noteStep is what the governor's onQuality calls)
+    {
+      const ctx = await browser.newContext(DESK);
+      const a = await openH(ctx, '#perf=3');
+      await a.page.evaluate(() => KOS.Storage.set('view3dQ', { preset: 'high', at: Date.now() }));
+      await a.page.evaluate(() => KOS.View3D.noteStep('med'));
+      ok(await a.page.evaluate(() => KOS.Storage.get('view3dQ', null).preset === 'high' && KOS.Storage.get('view3dStep', null).to === 'med'), 'session 1: a step to med is noted, view3dQ still high');
+      await a.page.evaluate(() => KOS.View3D.noteStep('med'));
+      ok(await a.page.evaluate(() => KOS.Storage.get('view3dQ', null).preset === 'high'), 'session 1 again: the same session never makes it permanent');
+      const b = await openH(ctx, '#perf=3', null);
+      ok(await b.page.evaluate(() => KOS.View3D.quality() === 'high'), 'session 2 starts at high before it steps');
+      await b.page.evaluate(() => KOS.View3D.noteStep('med'));
+      ok(await b.page.evaluate(() => { const q = KOS.Storage.get('view3dQ', null); return q.preset === 'med' && KOS.Storage.get('view3dStep', null) === null; }), 'session 2: the same step in a separate session is remembered (view3dQ = med)');
+      const c4 = await openH(ctx, '#perf=3', null);
+      ok(await c4.page.evaluate(() => KOS.View3D.quality() === 'med'), 'session 3 starts at med');
       await ctx.close();
     }
   } finally {
