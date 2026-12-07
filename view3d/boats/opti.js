@@ -2,7 +2,9 @@
 // LOA 2.31 m, beam 1.13 m: pram hull (colour from b.colors.hull), gunwale, buoyancy bags, mast thwart, daggerboard case, rudder + tiller,
 // mast, boom, sprit and a cambered, twisting sprit-rig mainsail that luffs and flogs, with telltales and a masthead streamer, the sail number
 // drawn to canvas from b.sailNo. Boat-local frame: origin at mid-hull on the waterline, -Z = bow, +X = starboard, +Y = up.
-// build(opts) returns a BoatView (spec 9): { root, update(b, dt, ctx), head, tiller, setHull(color), setSailNo(text), setDetail(level), dispose() }.
+// build(opts) returns a BoatView (spec 9): { root, update(b, dt, ctx), head, tiller, setHull(color), setSailNo(text), setDetail(level), setCrewMood(mood, water), dispose() }.
+// setCrewMood('normal' | 'swamped' | 'capsized', water 0..1.2): swamped sinks the hull by 0.18 * water and tints the interior towards blue (the RIB missions' swamping dinghies); capsized hides the
+// on-board sailor (he is in the water: the people layer); normal restores everything.
 // The hull pose is visual only (waves.height); the sail follows the physics boom / awa / aws (rig.js sailState).
 import * as THREE from '../vendor/three.module.min.js';
 import { stretch, hullPose, sailState, createCockpitBody } from '../rig.js';
@@ -347,11 +349,12 @@ export function buildOptimist({ sailNo = 1234, accent = '#1f5fbf', hull = '#ffff
     sailorG.rotation.z = side * (0.2 + hike * 0.7);
   }
 
-  return { root, boat, updateSail, updateHelm, setSailorSide, rudderPivot, tillerEnd, sail, sailorG, gelcoat, sailMat, sailMatB, boomPivot };
+  return { root, boat, updateSail, updateHelm, setSailorSide, rudderPivot, tillerEnd, sail, sailorG, gelcoat, interior, sailMat, sailMatB, boomPivot };
 }
 
 // ---------------------------------------------------------------- BoatView (spec 9)
 export const dims = { length: 2.31, beam: 1.13 };
+const SWAMP_TINT = new THREE.Color(0x2f8fd0), layB = {};
 
 /** The low model for AI boats far away (and for every AI boat at the 'low' preset): a flat hull and one sail, 12 triangles. */
 function lowModel(color) {
@@ -390,6 +393,15 @@ export function build(_THREE, opts) {
     setSailNo(text) {
       for (const [m, back] of [[full.sailMat, false], [full.sailMatB, true]]) { if (m.map) m.map.dispose(); m.map = sailTexture(text, trim, back); m.needsUpdate = true; }
     },
+    mood: 'normal', moodWater: 0, lay: 0,
+    setCrewMood(mood, water) {
+      const w = mood === 'swamped' ? Math.max(0, Math.min(1.2, water == null ? 1 : water)) : 0, m = mood === 'swamped' || mood === 'capsized' ? mood : 'normal';
+      if (m === view.mood && w === view.moodWater) return;
+      view.mood = m; view.moodWater = w;
+      full.boat.position.y = -0.18 * w;
+      full.interior.color.setHex(0xbfc4c2).lerp(SWAMP_TINT, Math.min(1, w));
+      if (full.sailorG) full.sailorG.visible = m !== 'capsized';
+    },
     setGhost(on) {
       if (on === view.ghost) return;
       view.ghost = on;
@@ -397,6 +409,10 @@ export function build(_THREE, opts) {
     },
     /** b: physics boat; ctx: { waves, t, isPlayer, quality, dist (m from the camera) } */
     update(b, dt, ctx) {
+      if (b.water != null) { // a boat of the RIB missions: its capsize is a flag, never stepped by the physics (heel stays 0): the hull lies down on its capsize side over about a second
+        view.lay += ((b.capsized ? 1 : 0) - view.lay) * (1 - Math.exp(-dt / 0.35));
+        if (view.lay > 0.01 && Math.abs(b.heel || 0) < 1.2) { Object.assign(layB, b); layB.heel = (b.capsizeSide || 1) * 1.45 * view.lay; b = layB; }
+      }
       const st = hullPose(ctx.waves, b, view, dt, ctx.t);
       view.slam = st.slam;
       const low = !isPlayer && (ctx.quality.aiDetail === 'low' || (ctx.quality.aiDetail === 'lod120' && ctx.dist > 120));

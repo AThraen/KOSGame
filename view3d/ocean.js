@@ -328,6 +328,13 @@ export function createOcean(o) {
   const upd = w.update;
   w.setVenue = v => { if (v && v !== venue) { venue = v; baked = null; } }; // a different venue object: re-bake the lookup on the next update
   w.tintAmount = () => k;
+  // a darkening sky (feed.sky, index.js applySky): the flat/shader water copies the fog at creation, so the storm hands it the live fog and the dark amount k 0..1; the mirror water reflects the scene itself
+  const U = mat.uniforms, hz0 = U.horizon ? U.horizon.value.clone() : null, zn0 = U.zenith ? U.zenith.value.clone() : null, stormZen = new THREE.Color(0x39424e);
+  w.setSky = (fog, dark) => {
+    if (U.fogColor) { U.fogColor.value.copy(fog.color); U.fogDensity.value = fog.density; }
+    if (hz0) U.horizon.value.copy(hz0).lerp(fog.color, dark > 0 ? 1 : 0);
+    if (zn0) U.zenith.value.copy(zn0).lerp(stormZen, dark);
+  };
   w.update = (t, cam, centre) => {
     upd(t, cam, centre);
     const W = globalThis.KOS && globalThis.KOS.World;

@@ -755,6 +755,7 @@ export function buildDinghy(opts, M) {
     setHull(c) { mats.hull.color.set(c); lod.children[0].material.color.set(c); },
     setSailNo(text) { SAIL.setNumber(text); },
     setGhost(on) { if (on === ghostOn) return; ghostOn = on; view.ghost = on; ghostTree(root, on); },
+    setCrewMood() { /* the shared kit boats have no swamped look (the RIB missions use the Optimist) */ },
     /** The pose points of the last frame: 0 = the helm, 1.. = the other crew; null before the first frame. */
     crewOf(i) { return i === 0 ? lastPose : (extras[i - 1] && extras[i - 1].pose) || null; },
     update(b, dt, ctx) {

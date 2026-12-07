@@ -20,6 +20,7 @@ import { createWake, createSpray } from './effects.js';
 import { createCameras, fovFor, IDS } from './cameras.js';
 import { createMinimap } from './minimap.js';
 import { createHud } from './hud.js';
+import { createFlash } from './flash.js';
 
 // the data the scenery needs, fetched once per page (same-origin; the service worker's view3d cache serves it offline)
 let dataPromise = null;
@@ -32,7 +33,9 @@ function loadSceneryData() {
 }
 
 let mapOn = true; // the minimap's M toggle, kept for the rest of the session
-const HAZE = 0xb7c9d6;
+const HAZE = 0xb7c9d6, STORM_FOG = 0x56606c;
+const STORM_COL = new THREE.Color(STORM_FOG), WHITE_COL = new THREE.Color(0xffffff);
+const clamp01 = v => (v < 0 ? 0 : v > 1 ? 1 : v);
 const SUN_AZ = 245, SUN_EL = 33;
 // lighting (Q1): high and med light the boats like the prototype, with the sky's PMREM as environment (white sails stay white) and gentle direct light;
 // low skips the PMREM and keeps the older strong sun + hemisphere. Chosen when the scene is built; a later step down keeps its lights.
@@ -46,6 +49,8 @@ export function create(host, feed, opts) {
   let views = new Map(), marks = null, layerHost = null;
   let camId = IDS.includes(opts.camera) ? opts.camera : 'cockpit', cams = null, lookPtr = null, hud = null, minimap = null;
   let lost = false, lostCount = 0, destroyed = false, loseExt = null;
+  let skyBase = null, skyOn = false, skyDark = 0;
+  const fogCol = new THREE.Color(), flash = createFlash(() => { try { return !!globalThis.KOS.Storage.settings().reducedMotion; } catch (e) { return false; } });
   let feedMe = null, lastT = 0, windKey = '', lastWall = 0, pending = null;
   let scenery = null, sceneryGen = 0, credit = null, poseOverride = null, sceneryReady = Promise.resolve(false);
   const parts = createParts(preset);
@@ -88,6 +93,7 @@ export function create(host, feed, opts) {
       sh.camera.layers.enable(1);
     }
     scene.add(sun, sun.target, hemi);
+    skyBase = { bg: 1, env: L.env, sun: L.sun, hemi: L.hemi, fog: 0.00034, exposure: 0.5 }; skyOn = false;
     const f = feed();
     waves = new Waves(f.wind.base.dir, f.wind.base.speed);
     windKey = f.wind.base.dir + ':' + f.wind.base.speed;
@@ -169,6 +175,7 @@ export function create(host, feed, opts) {
     const m = v.model;
     m.root.visible = true;
     m.setGhost(!!b.ghost);
+    if (m.setCrewMood && b.water != null) m.setCrewMood(b.capsized ? 'capsized' : (b.swamped || b.water > 0.05) ? 'swamped' : 'normal', b.water); // only boats that carry a `water` field (the RIB missions' dinghies): swamped sinks and turns the hull blue, capsized has the sailor in the water
     m.update(b, dt, { waves, t, isPlayer: b === feedMe, quality: preset, dist });
     const sp = b.capsized ? 0 : b.speed, fx = Math.sin(b.heading), fy = -Math.cos(b.heading);
     const rib = !!(b.cls && b.cls.motor); // a power boat: the big wake with a prop-wash patch, spray from both bow tubes (M4)
@@ -183,6 +190,24 @@ export function create(host, feed, opts) {
   const anchor = { root: new THREE.Object3D(), head: new THREE.Vector3(0, 1.2, 0), pose: { heave: 0 } };
   function anchorModel(me) { anchor.root.position.set(me.x, 0, me.y); anchor.root.rotation.set(0, -me.heading, 0); return anchor; }
   function hideView(v) { v.model.root.visible = false; if (v.wake) { v.wake.dispose(); v.wake = null; } if (v.spray) { v.spray.dispose(); v.spray = null; } }
+
+  // the sky of a mission that darkens (feed.sky = { dark 0..1, flash }): the squall dims sky, sun and fill light and greys the haze; lightning is a ramped burst (flash.js, the
+  // photosensitivity rule) that brightens them for a moment. A feed without `sky` is the plain day; leaving a sky restores it exactly.
+  function applySky(sk, dt) {
+    const lv = flash.step(dt, sk ? sk.flash : 0);
+    if (!sk && !skyOn) return;
+    const d = sk ? clamp01(sk.dark) : 0, B = skyBase;
+    skyOn = !!sk || lv > 0; skyDark = d;
+    scene.backgroundIntensity = (1 - 0.62 * d) + 0.6 * lv;
+    if (B.env > 0) scene.environmentIntensity = B.env * (1 - 0.55 * d) + B.env * 0.8 * lv;
+    sun.intensity = B.sun * (1 - 0.7 * d) + B.sun * 0.5 * lv;
+    hemi.intensity = B.hemi * (1 - 0.35 * d) + (0.8 + B.hemi * 0.5) * lv;
+    fogCol.set(HAZE).lerp(STORM_COL, d).lerp(WHITE_COL, 0.5 * lv);
+    scene.fog.color.copy(fogCol); scene.fog.density = B.fog * (1 + 0.9 * d);
+    renderer.setClearColor(fogCol, 1);
+    renderer.toneMappingExposure = B.exposure * (1 - 0.15 * d);
+    if (ocean && ocean.setSky) ocean.setSky(scene.fog, d);
+  }
 
   function frame(alpha) {
     if (lost && !destroyed) return true; // context lost: 3D is still the active view (2D canvas hidden); nothing to draw until restore
@@ -231,6 +256,7 @@ export function create(host, feed, opts) {
     const camModel = (fv && fv.model.root.visible && fv.model) || (mv && mv.model) || anchorModel(me);
     camModel.root.updateMatrixWorld(true);
     camera.layers.enable(0); if (camNow === 'cockpit') camera.layers.disable(1); else camera.layers.enable(1); // the player's vest and arms show from outside only
+    applySky(f.sky || null, dt);
     if (layerHost) layerHost.update(f.layers, t, dt, waves, f);
     if (ocean.setVenue) ocean.setVenue(f.venue);
     if (marks && f.course) { marks.update(t, waves, f.wind.dir != null ? f.wind.dir : f.wind.base.dir, f.hud.nextMark()); if (preset.id === 'low') marks.beacon.visible = false; } // the beacon is high and med only (spec 11.2)
@@ -355,7 +381,7 @@ export function create(host, feed, opts) {
     get preset() { return preset.id; },
     get probing() { return !!probe; },
     debug: {
-      get renderer() { return renderer; }, get scenery() { return scenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get views() { return views; }, get layers() { return layerHost; }, get cam() { return cams; }, get hud() { return hud; }, get minimap() { return minimap; }, get waves() { return waves; },
+      get renderer() { return renderer; }, get scenery() { return scenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get views() { return views; }, get layers() { return layerHost; }, get cam() { return cams; }, get hud() { return hud; }, get minimap() { return minimap; }, get waves() { return waves; }, get sky() { return { on: skyOn, dark: skyDark, flash: flash.level, bg: scene ? scene.backgroundIntensity : 1, sun: sun ? sun.intensity : 0, hemi: hemi ? hemi.intensity : 0, fog: scene ? scene.fog.color.getHex() : 0 }; },
       // fixed camera pose for tests and reference shots: {x, y, eye, tx, ty, th, fov} in game metres (y south), or null to release it
       setPose(p) { poseOverride = p || null; if (!p) resize(); }, get scene() { return scene; }, loseContext() { loseExt = renderer.getContext().getExtension('WEBGL_lose_context'); if (loseExt) loseExt.loseContext(); return !!loseExt; }, restoreContext() { if (loseExt) loseExt.restoreContext(); } }, // getExtension returns null while the context is lost: keep it
   };
