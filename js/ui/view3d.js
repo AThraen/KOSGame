@@ -6,6 +6,8 @@
 // and calls KOS.View3D.attach(inst, host) at the end of create(), KOS.View3D.detach() first thing in destroy(), KOS.View3D.resize() in onResize().
 //   inst.view3dFeed() -> {venue, wind, boats, me, course, marks, state, assist, clsId, t, hud}   read only, no copies
 // API: available() capable() eligible(host, activity) wanted() attach(inst, host) set(on) frame(alpha) detach() quality() resize() active
+//      plan(env) (pure: which preset a session starts at, and whether the GPU probe runs)   stepRule(rec, to, sess, now) (pure: when a step-down is remembered)
+//      noteStep(id) setQuality(v) (Settings: Auto / high / med / low)   probing   quality() (the preset in use or the one a session would start at)
 //      reenable() (Settings switch on again) drawMs (cost of the last 3D draw; app.js subtracts it from the work it hands to govern())
 //      predicate(env) (pure, for tests)   cam()/setCam(id)   warm (offline warm-up state)
 // A failure of any kind (load, WebGL, an exception while drawing) closes 3D, falls back to 2D, makes available() false for the rest of
@@ -25,9 +27,9 @@
       hint: { slow: '3D kan være langsomt på denne enhed.' },
       cam: { cockpit: 'Cockpit', chase: 'Følg båden', tv: 'TV', aria: 'Skift kamera' },
       map: { aria: 'Kort', next: 'Næste mærke' },
-      q: { lowered: 'Billedkvalitet sænket for at holde farten oppe.', back2d: 'Tilbage til 2D, 3D var for tungt.' },
+      q: { lowered: 'Billedkvalitet sænket for at holde farten oppe.', back2d: 'Tilbage til 2D, 3D var for tungt.', high: 'Høj', med: 'Mellem', low: 'Lav', auto: 'Auto', now: 'Nu: {q}' },
       credit: { osm: '© OpenStreetMap-bidragydere' },
-      settings: { label: '3D-visning tilgængelig', sub: 'Slå fra for at skjule 3D-knappen helt. Slå til igen, hvis 3D blev slået fra, fordi det var for tungt.' },
+      settings: { quality: '3D-kvalitet', qualitySub: 'Auto prøver din enhed af første gang du åbner 3D og vælger selv. Høj giver det flotteste vand.', label: '3D-visning tilgængelig', sub: 'Slå fra for at skjule 3D-knappen helt. Slå til igen, hvis 3D blev slået fra, fordi det var for tungt.' },
       credits: { title: '3D-visning', body: 'Tegnet med three.js (MIT). Kort og bygninger: © OpenStreetMap-bidragydere (ODbL).' },
       compass: { n: 'N', e: 'Ø', s: 'S', w: 'V', aria: 'Kompas' },
       trim: { aria: 'Skødetrim' },
@@ -41,9 +43,9 @@
       hint: { slow: '3D may be slow on this device.' },
       cam: { cockpit: 'Cockpit', chase: 'Chase', tv: 'TV', aria: 'Change camera' },
       map: { aria: 'Map', next: 'Next mark' },
-      q: { lowered: 'Picture quality lowered to keep it smooth.', back2d: 'Back to 2D, 3D was too heavy.' },
+      q: { lowered: 'Picture quality lowered to keep it smooth.', back2d: 'Back to 2D, 3D was too heavy.', high: 'High', med: 'Medium', low: 'Low', auto: 'Auto', now: 'Now: {q}' },
       credit: { osm: '© OpenStreetMap contributors' },
-      settings: { label: '3D view available', sub: 'Turn off to hide the 3D button completely. Turn on again if 3D was switched off because it was too heavy.' },
+      settings: { quality: '3D quality', qualitySub: 'Auto tests your device the first time you open 3D and chooses for itself. High gives the best-looking water.', label: '3D view available', sub: 'Turn off to hide the 3D button completely. Turn on again if 3D was switched off because it was too heavy.' },
       credits: { title: '3D view', body: 'Drawn with three.js (MIT). Map and buildings: © OpenStreetMap contributors (ODbL).' },
       compass: { n: 'N', e: 'E', s: 'S', w: 'W', aria: 'Compass' },
       trim: { aria: 'Sail trim' },
@@ -85,18 +87,57 @@
   const nav = root.navigator || {};
 
   const store = { get: (k, d) => { try { return KOS.Storage.get(k, d); } catch (e) { return d; } }, set: (k, v) => { try { KOS.Storage.set(k, v); } catch (e) { /* storage blocked */ } } };
-  const storedQ = () => { const v = store.get('view3dQ', null); return v === 'high' || v === 'med' || v === 'low' ? v : null; };
-  // the preset a session starts at: the Perf-level mapping, lowered to what an earlier session remembered (view3dQ, per device)
-  function startPreset(lvl) {
-    const base = presetFor(lvl) || 'low', q = storedQ();
-    return q && RANK[q] < RANK[base] ? q : base;
+  const DAY = 86400000, MAX_AGE = 14 * DAY;
+  const isPreset = v => v === 'high' || v === 'med' || v === 'low';
+  const lowerOf = (x, y) => (RANK[x] <= RANK[y] ? x : y);
+  // the remembered result of the last probe: {preset, at}; the old plain-string form (S5) is junk now and makes the next open probe again
+  const storedQ = () => { const v = store.get('view3dQ', null); return v && typeof v === 'object' && isPreset(v.preset) && +v.at > 0 ? v : null; };
+  // How a session picks its preset (Q1), pure so a node test can walk it. env = {level (KOS.Perf.level), lowFx, mobile, manual ('auto'|preset),
+  // forced (#v3dq=preset, for tests and screenshots), stored ({preset, at}|null), now}. 2D Perf.level no longer caps 3D on a desktop (only 0 = no 3D);
+  // lowFx caps at low; a phone starts from its own mapping, at most med. A manual or forced choice is used as-is (apart from that cap).
+  // Auto: a fresh remembered probe result is used, anything else (none, older than 14 days, a future date) probes again at the cap.
+  function plan(e) {
+    if (!(e.level >= 1)) return { start: null, probe: false, mode: 'none' };
+    const capAuto = e.lowFx ? 'low' : e.mobile ? lowerOf('med', presetFor(e.level)) : 'high';
+    const capManual = e.lowFx ? 'low' : 'high';
+    if (isPreset(e.forced)) return { start: lowerOf(capManual, e.forced), probe: false, mode: 'forced' };
+    if (isPreset(e.manual)) return { start: lowerOf(capManual, e.manual), probe: false, mode: 'manual' };
+    const q = e.stored, age = q ? (e.now || 0) - q.at : 0;
+    if (q && isPreset(q.preset) && age < MAX_AGE && age > -DAY) return { start: lowerOf(capAuto, q.preset), probe: false, mode: 'auto' };
+    return { start: capAuto, probe: capAuto !== 'low', mode: 'auto' };
   }
+  // A step-down by the FPS governor is remembered only when it happens in two separate sessions (a one-off dip, a busy tab, a background
+  // download must not make a fast machine worse for good). rec = {to, sess, at} of the earlier one-off step, or null.
+  // Returns {rec: what to store, remember: preset to remember as view3dQ (or null)}.
+  function stepRule(rec, to, sess, now) {
+    if (rec && rec.sess !== sess && now - rec.at < MAX_AGE && isPreset(rec.to)) return { rec: null, remember: lowerOf(rec.to, to) };
+    return { rec: { to: rec && rec.sess === sess ? lowerOf(rec.to, to) : to, sess, at: now }, remember: null };
+  }
+  const SESSION = String(Date.now()) + ':' + Math.random().toString(36).slice(2, 8);
+  let rememberedStep = false; // this session already made a step permanent: later steps just follow
+  const hashQ = () => { try { const m = /[#&]v3dq=(high|med|low)\b/.exec(root.location.hash || ''); return m ? m[1] : null; } catch (e) { return null; } };
+  const planEnv = () => {
+    const st = settings();
+    return { level: perfLevel(), lowFx: st.lowFx === true, mobile: !!(KOS.Perf && KOS.Perf.mobile), manual: isPreset(st.view3dQuality) ? st.view3dQuality : 'auto', forced: hashQ(), stored: storedQ(), now: Date.now() };
+  };
+  V.plan = plan; V.stepRule = stepRule;
+  V.noteStep = function (id) {
+    if (rememberedStep) { store.set('view3dQ', { preset: id, at: Date.now() }); return; }
+    const r = stepRule(store.get('view3dStep', null), id, SESSION, Date.now());
+    store.set('view3dStep', r.rec);
+    if (r.remember) { rememberedStep = true; store.set('view3dQ', { preset: r.remember, at: Date.now() }); }
+  };
   // can this device show 3D at all (Settings shows the switch only then): the gate without the player's choice, the session flags or Perf
   V.capable = function () {
     const http = !!root.location && /^https?:$/.test(root.location.protocol), tr = !!KOS.World && KOS.World.variant === 'true';
     return predicate({ protocol: http ? root.location.protocol : '', variant: tr ? 'true' : '', webgl2: http && tr && webgl2(), perfLevel: 3, deviceMemory: nav.deviceMemory, failed: false });
   };
-  V.reenable = function () { gaveUp = false; store.set('view3dQ', null); syncButton(); };
+  V.reenable = function () { gaveUp = false; store.set('view3dQ', null); store.set('view3dStep', null); syncButton(); };
+  // Settings changed the 3D quality: Auto forgets the last probe (the next open probes again); a manual choice applies to an open 3D view at once
+  V.setQuality = function (v) {
+    if (v === 'auto' && store.get('view3dQ', null) !== 'off') { store.set('view3dQ', null); store.set('view3dStep', null); rememberedStep = false; }
+    if (cur && cur.view && V.active && isPreset(v)) { const p = plan(planEnv()); if (p.start) { try { cur.view.setQuality(p.start); } catch (e) { /* ignore */ } camChip(); } }
+  };
   V.available = function () {
     if (failed || gaveUp || !root.location || !/^https?:$/.test(root.location.protocol)) return false;
     if (!KOS.World || KOS.World.variant !== 'true') return false;
@@ -122,7 +163,10 @@
     camChip();
   };
   V.nextCam = function () { const next = CAMS[(CAMS.indexOf(V.cam()) + 1) % CAMS.length]; V.setCam(next); return next; };
-  V.quality = function () { return cur && cur.view && cur.view.preset || startPreset(perfLevel()); };
+  V.quality = function () { return cur && cur.view && cur.view.preset || plan(planEnv()).start; };
+  // the preset a player can be told about now: the one in use, a manual choice, or a fresh probe result (null while Auto has still to probe)
+  V.qualityNow = function () { if (cur && cur.view && V.active) return cur.view.preset; const p = plan(planEnv()); return p.start && !p.probe ? p.start : null; };
+  Object.defineProperty(V, 'probing', { get() { return !!(cur && cur.probing); } });
 
   const toast = (key, kind) => { try { KOS.UI.toast(t(key), { kind: kind || 'info', icon: 'cube', ms: 4200 }); } catch (e) { /* optional */ } };
   const remember = on => { try { KOS.Storage.saveSettings({ view3d: !!on }); } catch (e) { /* storage blocked */ } };
@@ -157,7 +201,8 @@
       cur.host.layer.appendChild(b);
       cur.camChip = b;
     }
-    cur.camChip.textContent = t('view3d.cam.' + V.cam());
+    const q = cur.view && cur.view.preset;
+    cur.camChip.textContent = t('view3d.cam.' + V.cam()) + (q ? ' · ' + t('view3d.q.' + q) : ''); // camera name and the 3D quality in use
   }
   // text for the player's float texts ("Mark 1 - 2nd", "Plane!") that the mode's floatText hands over while 3D is up (spec 11.2)
   V.text = function (str, color, x, y) { if (V.active && cur && cur.view && cur.view.text) { try { cur.view.text(str, color, x, y); } catch (e) { /* cosmetic */ } } };
@@ -199,18 +244,27 @@
     chip(mine.host, true);
     return load().then(m => {
       if (cur !== mine || mine.token !== token) return false; // the mode ended (or the player tapped 2D) while we loaded
-      chip(mine.host, false);
-      mine.boot = false;
       const canvas = doc.createElement('canvas');
       canvas.id = 'view3d-canvas';
       const gc = doc.getElementById('game-canvas');
       gc.parentNode.insertBefore(canvas, gc.nextSibling);
       mine.canvas = canvas;
-      const lvl = perfLevel();
+      const lvl = perfLevel(), pl = plan(planEnv());
+      if (!pl.start) { canvas.remove(); mine.canvas = null; chip(mine.host, false); mine.boot = false; toast('view3d.err.unsupported', 'warn'); return false; }
+      // the GPU probe (Q1): the first frames at the highest allowed preset decide; the Loading chip stays up until then and the 3D canvas shows
+      const probing = pl.probe && !(root.__KOS_V3D_TEST && !root.__KOS_V3D_PROBE);
       try {
         mine.view = m.create(mine.host, () => mine.inst.view3dFeed(), {
-          canvas, preset: startPreset(lvl), camera: V.cam(), preserveDrawingBuffer: !!root.__KOS_V3D_TEST,
-          onQuality: id => { store.set('view3dQ', id); toast('view3d.q.lowered', 'info'); }, // the FPS governor (quality.js) stepped down: remembered
+          canvas, preset: pl.start, camera: V.cam(), preserveDrawingBuffer: !!root.__KOS_V3D_TEST, probe: probing,
+          onProbe: id => {
+            if (cur !== mine || !mine.probing) return;
+            mine.probing = false;
+            if (pl.mode === 'auto') store.set('view3dQ', { preset: id, at: Date.now() });
+            const done = mine.resolve; mine.resolve = null;
+            if (done) done(activate(mine, lvl));
+          },
+          // the FPS governor (quality.js) stepped down: remembered only by the two-sessions rule, never over a manual choice
+          onQuality: id => { if (planEnv().manual === 'auto' && !hashQ()) V.noteStep(id); toast('view3d.q.lowered', 'info'); camChip(); },
           onGiveUp: reason => {
             if (reason === 'slow') { gaveUp = true; store.set('view3dQ', 'off'); } else failed = true; // too slow even at 'low': off on this device; a lost context: this session
             close(false); toast('view3d.q.back2d', 'info');
@@ -218,17 +272,27 @@
         });
       } catch (e) { canvas.remove(); mine.canvas = null; fail('create', e); return false; }
       mine.view.resize();
-      V.active = true;
-      doc.body.classList.add('v3d-on');
+      if (!probing) return activate(mine, lvl);
+      mine.probing = true; mine.boot = false;
       const sp = doc.getElementById('screen-play'); if (sp) sp.classList.add('v3d');
-      remember(true);
-      syncButton();
-      camChip();
-      if (lvl === 1 && !V.slowHinted) { V.slowHinted = true; toast('view3d.hint.slow', 'info'); }
-      warm();
-      return true;
+      return new Promise(res => { mine.resolve = res; });
     }, e => { if (cur === mine) { chip(mine.host, false); fail('load', e); } return false; });
   };
+
+  // the 3D view is up: chip gone, classes set, the choice remembered
+  function activate(mine, lvl) {
+    chip(mine.host, false);
+    mine.boot = false; mine.probing = false;
+    V.active = true;
+    doc.body.classList.add('v3d-on');
+    const sp = doc.getElementById('screen-play'); if (sp) sp.classList.add('v3d');
+    remember(true);
+    syncButton();
+    camChip();
+    if (lvl === 1 && !V.slowHinted) { V.slowHinted = true; toast('view3d.hint.slow', 'info'); }
+    warm();
+    return true;
+  }
 
   // first successful open: ask the service worker to fetch every file under view3d/ into its own cache, so 3D also works offline
   // when the first open was at another quality preset (spec 15 point 5). Same-origin only, never at install or start-up.
@@ -258,7 +322,9 @@
     cur.boot = false;
     chip(cur.host, false);
     if (cur.camChip) { cur.camChip.remove(); cur.camChip = null; }
-    const wasActive = V.active;
+    const wasActive = V.active || !!cur.probing;
+    cur.probing = false;
+    if (cur.resolve) { const r = cur.resolve; cur.resolve = null; r(false); }
     if (cur.view) { try { cur.view.destroy(); } catch (e) { /* already gone */ } cur.view = null; }
     if (cur.canvas) { cur.canvas.remove(); cur.canvas = null; }
     V.active = false; V.drawMs = 0;
@@ -284,19 +350,22 @@
   // called from the mode's render(): true when 3D drew this frame
   V.frame = function (alpha) {
     if (cur && cur.boot && !V.active) return true; // remembered 3D is still loading: draw nothing rather than the 2D map first
-    if (!V.active || !cur || !cur.view) return false;
+    if (!(V.active || (cur && cur.probing)) || !cur || !cur.view) return false;
     const t0 = root.performance.now();
     try { const r = cur.view.frame(alpha) !== false; V.drawMs = root.performance.now() - t0; return r; } catch (e) { fail('frame', e); return false; } // never reaches App's crash screen
   };
-  V.resize = function () { if (V.active && cur && cur.view) { try { cur.view.resize(); } catch (e) { fail('frame', e); } } };
+  V.resize = function () { if ((V.active || (cur && cur.probing)) && cur && cur.view) { try { cur.view.resize(); } catch (e) { fail('frame', e); } } };
 
-  // the app governor steps Perf.level: the 3D preset only goes down (spec 13.1); level 0 returns to 2D
+  // the app governor steps Perf.level: level 0 returns to 2D. Since Q1 a lower level no longer lowers the 3D preset on a desktop (3D has its own
+  // quality choice and governor); a phone in Auto still follows it down (heat), and a manual or forced choice is never touched
   if (KOS.Events && KOS.Events.on) {
     KOS.Events.on('perf:tier', e => {
       if (!V.active || !cur || !cur.view) return;
       const lvl = e && e.level, next = presetFor(lvl);
       if (!next) { close(false); toast('view3d.q.back2d', 'info'); return; }
-      if (RANK[next] < RANK[cur.view.preset]) { cur.view.setQuality(next); toast('view3d.q.lowered', 'info'); }
+      const env = planEnv();
+      if (!env.mobile || env.manual !== 'auto' || env.forced) return;
+      if (RANK[next] < RANK[cur.view.preset]) { cur.view.setQuality(next); toast('view3d.q.lowered', 'info'); camChip(); }
     });
   }
 

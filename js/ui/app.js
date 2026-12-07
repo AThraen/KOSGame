@@ -1365,7 +1365,10 @@
       seg('tilt', [{ v: 'auto', label: t('app.tilt.auto'), icon: 'sparkle' }, { v: 'on', label: t('app.tilt.on'), icon: 'tilt' }, { v: 'off', label: t('app.tilt.off'), icon: 'map' }]) +
       '<p class="set-help">' + esc(t('app.tilt.help')) + '</p></section>' +
       (KOS.View3D && KOS.View3D.capable && KOS.View3D.capable() ? '<section class="panel glass"><h2>' + ico('cube') + esc(t('view3d.settings.label')) + '</h2>' + sw('view3dOn', t('view3d.settings.label'), 'cube') +
-        '<p class="set-help">' + esc(t('view3d.settings.sub')) + '</p></section>' : '') +
+        '<p class="set-help">' + esc(t('view3d.settings.sub')) + '</p>' +
+        '<h3 class="set-sub">' + esc(t('view3d.settings.quality')) + '</h3>' +
+        seg('view3dQuality', [{ v: 'auto', label: t('view3d.q.auto'), icon: 'sparkle' }, { v: 'high', label: t('view3d.q.high') }, { v: 'med', label: t('view3d.q.med') }, { v: 'low', label: t('view3d.q.low') }]) +
+        '<p class="set-help">' + esc(t('view3d.settings.qualitySub')) + (KOS.View3D.qualityNow && KOS.View3D.qualityNow() ? ' ' + esc(t('view3d.q.now', { q: t('view3d.q.' + KOS.View3D.qualityNow()) })) : '') + '</p></section>' : '') +
       '<section class="panel glass panel-coach"><h2>' + ico('whistle') + esc(t('app.settings.coach')) + '</h2>' +
       '<p class="set-help">' + esc(t('app.settings.coachHelp')) + '</p>' +
       '<div class="set-row"><span class="set-ico">' + ico(s.unlockAll ? 'unlock' : 'lock') + '</span><span class="set-label">' + esc(t('app.settings.unlockAll')) + '</span>' +
@@ -1387,6 +1390,7 @@
         const k = b.getAttribute('data-k'), v = b.getAttribute('data-v');
         sfx('tap');
         save({ [k]: v });
+        if (k === 'view3dQuality' && KOS.View3D && KOS.View3D.setQuality) KOS.View3D.setQuality(v); // Auto forgets the last probe; a manual choice applies at once
         App.refresh();
       },
       toggle: b => {
