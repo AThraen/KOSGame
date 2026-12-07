@@ -38,7 +38,7 @@ export function make(b, opts) {
 }
 
 register('generic', generic);
-// lazy classes (M2a: tera, ilca; M2b: zest, feva; M3: 29er, hboat, j70); a player with only Optimists never requests these files
+// lazy classes (M2a: tera, ilca; M2b: zest, feva; M3: 29er, hboat, j70; M4: rib, vessels); a player with only Optimists never requests these files
 declare('tera', 'tera.js');
 declare('ilca', 'ilca.js');
 declare('zest', 'zest.js');
@@ -46,4 +46,6 @@ declare('feva', 'feva.js');
 declare('29er', 'skiff29.js');
 declare('hboat', 'hboat.js');
 declare('j70', 'j70.js');
+declare('rib', 'rib.js');            // M4: the club RIB (a motor boat)
+declare('vessels', 'vessels.js');    // M4: motor, fish, ferry and ship models for the vessels layer (not a boat class: preload(['vessels']) just fetches the file)
 register('opti', opti);

@@ -18,17 +18,22 @@ function foamTexture() {
   return t;
 }
 
-export function createWake(scene, waves) {
-  const N = 48;
-  const hist = []; // {x, z, h (heading), v (speed m/s), age}
+// opts.big (M4: the RIB and other power craft): wider arms, a longer trail (life 4.6 s, 64 samples) and a prop-wash patch behind the stern (kind 2, shown while boatState.wash > 0).
+// opts.scale multiplies every width (a 60 m ferry draws a bigger wake than a dinghy). boatState.size (default 1) widens the arms and the centre trail of that moment's samples (a planing RIB).
+export function createWake(scene, waves, opts) {
+  opts = opts || {};
+  const big = !!opts.big, scale = opts.scale || 1;
+  const N = big ? 64 : 48, NW = 14, LIFE = big ? 4.6 : 3.2;
+  const hist = []; // {x, z, h (heading), v (speed m/s), age, s (size)}
   const tex = foamTexture();
-  const ribbons = [0, -1, 1].map(kind => {
+  const ribbons = (big ? [0, -1, 1, 2] : [0, -1, 1]).map(kind => {
+    const n = kind === 2 ? NW : N;
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(N * 2 * 3), 3));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(N * 2 * 4), 4));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(N * 2 * 2), 2));
+    g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(n * 2 * 3), 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(new Float32Array(n * 2 * 4), 4));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(n * 2 * 2), 2));
     const idx = [];
-    for (let i = 0; i < N - 1; i++) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+    for (let i = 0; i < n - 1; i++) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
     g.setIndex(idx);
     const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({
       map: tex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -37,34 +42,38 @@ export function createWake(scene, waves) {
     m.frustumCulled = false;
     m.renderOrder = 5;
     scene.add(m);
-    return { kind, m, g };
+    return { kind, m, g, n };
   });
-  let acc = 0, scroll = 0;
+  let acc = 0, scroll = 0, spread = 0; // spread: the widest lateral reach of the arms in the last update (a test and debug read-out)
   const ARM = Math.tan(19.5 * Math.PI / 180);
 
   function update(dt, t, boatState) {
     const { x, z, heading, speed, sternX, sternZ } = boatState;
+    const size = boatState.size == null ? 1 : boatState.size, wash = boatState.wash || 0;
     acc += dt; scroll += dt * 0.05;
     for (const p of hist) p.age += dt;
     if (acc > 0.07) {
       acc = 0;
-      hist.unshift({ x: sternX, z: sternZ, h: heading, v: Math.max(0, speed), age: 0 });
+      hist.unshift({ x: sternX, z: sternZ, h: heading, v: Math.max(0, speed), age: 0, s: size });
       if (hist.length > N) hist.pop();
     }
+    spread = 0;
     for (const r of ribbons) {
       const pos = r.g.attributes.position, col = r.g.attributes.color, uv = r.g.attributes.uv;
       let dist = 0;
-      for (let i = 0; i < N; i++) {
-        const p = hist[Math.min(i, hist.length - 1)] || { x: sternX, z: sternZ, h: heading, v: 0, age: 0 };
+      for (let i = 0; i < r.n; i++) {
+        const p = hist[Math.min(i, hist.length - 1)] || { x: sternX, z: sternZ, h: heading, v: 0, age: 0, s: size };
         if (i > 0 && hist[i]) dist += Math.hypot(hist[i].x - hist[i - 1].x, hist[i].z - hist[i - 1].z);
         const rx = Math.cos(p.h), rz = Math.sin(p.h); // starboard unit vector for heading h (X = sin h, Z = -cos h forward)
         let cx = p.x, cz = p.z, w;
-        const life = Math.max(0, 1 - p.age / 3.2);
+        const life = Math.max(0, 1 - p.age / LIFE);
         const strength = Math.min(1, p.v / 1.8);
+        const sz = scale * (big ? 1.5 * p.s : 1);
         let a;
-        if (r.kind === 0) { w = 0.32 + p.age * 0.16; a = 0.3 * life * strength; }
-        else { const off = r.kind * (0.45 + dist * ARM); cx += rx * off; cz += rz * off; w = 0.08 + p.age * 0.1; a = 0.25 * life * life * strength; }
-        if (i === N - 1 || !hist[i]) a = 0;
+        if (r.kind === 0) { w = (0.32 + p.age * 0.16) * sz; a = 0.3 * life * strength; }
+        else if (r.kind === 2) { w = (0.3 + i * 0.05) * scale * (0.7 + 0.3 * size); a = 0.6 * wash * Math.max(0, 1 - i / NW); } // churned water right behind the transom
+        else { const off = r.kind * (0.45 * sz + dist * ARM * (big ? 1.1 + 0.4 * (p.s - 1) : 1)); cx += rx * off; cz += rz * off; w = (0.08 + p.age * 0.1) * sz; a = 0.25 * life * life * strength; if (hist[i] && i < r.n - 1 && a > 0.004) spread = Math.max(spread, Math.abs(off) + w); }
+        if (i === r.n - 1 || !hist[i]) a = 0;
         const y = waves.height(cx, cz, t) + 0.02;
         pos.setXYZ(i * 2, cx - rx * w, y, cz - rz * w);
         pos.setXYZ(i * 2 + 1, cx + rx * w, y, cz + rz * w);
@@ -75,7 +84,7 @@ export function createWake(scene, waves) {
     }
   }
   function dispose() { for (const r of ribbons) { scene.remove(r.m); r.g.dispose(); r.m.material.dispose(); } tex.dispose(); }
-  return { update, dispose };
+  return { update, dispose, big, get spread() { return spread; }, ribbons };
 }
 
 export function createSpray(scene) {
@@ -96,13 +105,14 @@ export function createSpray(scene) {
     P.set([x, y, z], i * 3); V.set([vx, vy, vz], i * 3); L[i] = 0.6 + Math.random() * 0.4;
   }
   function update(dt, s) {
-    // s: {bowX, bowY, bowZ, fwdX, fwdZ, rx, rz, speed, slam}
+    // s: {bowX, bowY, bowZ, fwdX, fwdZ, rx, rz, speed, slam, spread (lateral offset of the two emitters, default 0.4: a RIB passes the offset of its two bow tubes), back (metres aft of the bow, default 0)}
+    const spreadX = s.spread == null ? 0.4 : s.spread, back = s.back || 0;
     const rate = Math.max(0, s.speed - 1.2) * 18 + s.slam * 120;
     let n = rate * dt + Math.random();
     while (n-- >= 1) {
       const side = Math.random() < 0.5 ? -1 : 1;
       const sp = 0.5 + Math.random() * 0.8 + s.slam * 1.5;
-      emit(s.bowX + s.rx * side * 0.4, s.bowY, s.bowZ + s.rz * side * 0.4,
+      emit(s.bowX - s.fwdX * back + s.rx * side * spreadX, s.bowY, s.bowZ - s.fwdZ * back + s.rz * side * spreadX,
         s.rx * side * sp + s.fwdX * s.speed * 0.6, 0.6 + Math.random() * 1.2 + s.slam * 1.5, s.rz * side * sp + s.fwdZ * s.speed * 0.6);
     }
     for (let i = 0; i < N; i++) {

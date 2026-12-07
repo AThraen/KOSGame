@@ -149,8 +149,8 @@
     return predicate({ protocol: root.location.protocol, variant: KOS.World.variant, webgl2: webgl2(), perfLevel: perfLevel(), deviceMemory: nav.deviceMemory, failed });
   };
   // The whole eligibility table (view3d modes spec 10), pure: per family AND kind. A family is false until the step that draws its items; live is false
-  // until M12. hasModel is static (a build-time list, never the lazy registry whose has() means "loaded"): every class step adds its id here with its model file (M2a: tera, ilca; M2b: zest, feva; M3: 29er, hboat, j70).
-  const MODELS = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70'];
+  // until M12. hasModel is static (a build-time list, never the lazy registry whose has() means "loaded"): every class step adds its id here with its model file (M2a: tera, ilca; M2b: zest, feva; M3: 29er, hboat, j70; M4: rib).
+  const MODELS = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70', 'rib'];
   const FAMILY = { sail: { modes: ['sail'], kinds: ['free'] }, race: { modes: ['race'] } };
   V.hasModel = id => MODELS.indexOf(id) >= 0;
   V.eligible = function (host, activity, family) {
@@ -159,7 +159,9 @@
     const key = family || a.mode, f = Object.prototype.hasOwnProperty.call(FAMILY, key) ? FAMILY[key] : null;
     if (!f || f.modes.indexOf(a.mode) < 0) return false;
     if (f.kinds && f.kinds.indexOf((a.params || {}).kind) < 0) return false;
-    return V.hasModel(a.boat || host.boat);
+    const id = a.boat || host.boat;
+    if (id === 'rib' && key !== 'sail') return false; // M4: the RIB model is shown in sail free-sail only; M6 (dock) and M7 (rib mode) open it for their families
+    return V.hasModel(id);
   };
   const settings = () => { try { return KOS.Storage.settings(); } catch (e) { return {}; } };
   const FAMS = new WeakMap(); // family of each host object, set by offer() and read by attach()
@@ -173,7 +175,8 @@
   V.cam = function () {
     const f = feedOf(), al = allowed(f), fam = curFamily(), st = settings();
     const mine = fam && st.view3dCamBy && st.view3dCamBy[fam];
-    let c = mine || (f && f.cam && f.cam.default) || ((fam === 'sail' || fam === 'race' || !fam) ? st.view3dCam : null) || 'cockpit';
+    const rib = f && f.me && f.me.cls && f.me.cls.id === 'rib' ? 'chase' : null; // a RIB (M4) starts in the chase view (from the helm the hull is hardly seen); a pick the player made for this family still wins
+    let c = mine || (f && f.cam && f.cam.default) || rib || ((fam === 'sail' || fam === 'race' || !fam) ? st.view3dCam : null) || 'cockpit';
     if (CAMS.indexOf(c) < 0) c = 'cockpit';
     return al.indexOf(c) >= 0 ? c : (f && f.cam && al.indexOf(f.cam.default) >= 0 ? f.cam.default : al[0]);
   };
