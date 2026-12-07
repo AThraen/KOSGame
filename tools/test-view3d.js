@@ -164,9 +164,12 @@ async function partB() {
       ok(await page.evaluate(() => KOS.Storage.settings().view3d === true), 'the choice is remembered (settings.view3d)');
       // back to 2D by key V
       await page.evaluate(() => { const i = KOS.App.run.inst, sc = i.scene, o = sc.render.bind(sc); window.__r2d = 0; sc.render = a => { window.__r2d++; return o(a); }; });
+      const tilt0 = await page.evaluate(() => ({ p: document.querySelector('.tilt-btn').getAttribute('aria-pressed') }));
       await page.keyboard.press('v');
       await waitActive(page, false, 5000);
       await page.waitForTimeout(500);
+      const tilt1 = await page.evaluate(() => ({ p: document.querySelector('.tilt-btn').getAttribute('aria-pressed') }));
+      ok(tilt0.p === tilt1.p, 'V toggles 3D only: the 2D tilt button is left alone (' + tilt0.p + ' -> ' + tilt1.p + ')');
       const back = await page.evaluate(() => ({ r: window.__r2d, canvas: !!document.getElementById('view3d-canvas'), vis: getComputedStyle(document.getElementById('game-canvas')).visibility, cls: document.getElementById('screen-play').classList.contains('v3d') }));
       ok(back.r >= 10 && !back.canvas && back.vis === 'visible' && !back.cls, 'back to 2D: the 2D scene draws again, 3D canvas gone (' + JSON.stringify(back) + ')');
       const s2 = await simState(page);

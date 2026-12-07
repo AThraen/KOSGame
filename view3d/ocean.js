@@ -196,7 +196,7 @@ function reflectWater(waves, sunDir, normals, textureSize) {
     water.position.x = Math.round(centre.x / 0.5) * 0.5; // the grid follows the boat (snapped so the far rings do not swim)
     water.position.z = Math.round(centre.z / 0.5) * 0.5;
   };
-  water.dispose = () => { geo.dispose(); const n = m.uniforms.normalSampler.value; if (n && n.dispose) n.dispose(); m.dispose(); }; // the mirror render target lives inside Water.js; forceContextLoss() on destroy frees it
+  water.dispose = () => { geo.dispose(); if (water.mirrorTarget) water.mirrorTarget.dispose(); const n = m.uniforms.normalSampler.value; if (n && n.dispose) n.dispose(); m.dispose(); };
   return water;
 }
 

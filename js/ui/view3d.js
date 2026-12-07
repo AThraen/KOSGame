@@ -59,7 +59,7 @@
   let gl2 = null;                // cached WebGL2 probe
   let mod = null, loading = null; // the bundle module, and the in-flight import
   let cur = null;                // {inst, host, view, canvas, preset, sceneEl, token}
-  let warmed = false;
+  let warmed = false, warmWait = false;
   const V = {
     active: false,
     warm: { state: 'idle', n: 0 },
@@ -178,9 +178,13 @@
   // when the first open was at another quality preset (spec 15 point 5). Same-origin only, never at install or start-up.
   function warm() {
     if (warmed) return;
-    warmed = true;
     const sw = nav.serviceWorker;
-    if (!sw || !sw.controller) return;
+    if (!sw) return;
+    if (!sw.controller) { // first visit: the worker does not control this page yet; warm once it claims us
+      if (!warmWait) { warmWait = true; sw.addEventListener('controllerchange', () => { if (sw.controller) warm(); }, { once: true }); }
+      return;
+    }
+    warmed = true;
     V.warm.state = 'running';
     sw.addEventListener('message', function onMsg(ev) {
       const d = ev.data || {};

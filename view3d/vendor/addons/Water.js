@@ -234,6 +234,7 @@ class Water extends Mesh {
 		material.uniforms[ 'eye' ].value = eye;
 
 		scope.material = material;
+		scope.mirrorTarget = renderTarget; // [KOS patch] exposed so ocean.js can dispose it
 
 		scope.onBeforeRender = function ( renderer, scene, camera ) {
 

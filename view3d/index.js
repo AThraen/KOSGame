@@ -116,7 +116,8 @@ export function create(host, feed, opts) {
   }
 
   function frame(alpha) {
-    if (lost || destroyed || !scene) return false;
+    if (lost && !destroyed) return true; // context lost: 3D is still the active view (2D canvas hidden); nothing to draw until restore
+    if (destroyed || !scene) return false;
     const f = feed();
     const now = performance.now() / 1000;
     const dt = Math.min(0.1, Math.max(0.001, lastT ? now - lastT : 0.016));
