@@ -3,6 +3,9 @@
 // with the boat at fixed headings, and what the 2D drawZone / drawTurn made of them (sector headings, centre heading, inside test, point-of-sail label, turn arc).
 // Output (deterministic, committed): tools/fixtures/school-zone-golden.json
 // Headless Chrome over tools/serve.js; js/ is not touched. Usage: node tools/capture-school-golden.js [--out=file]
+// The same capture runs in tools/test-view3d-modes.js against the refactored school.js (require('./capture-school-golden').capture): the result must equal the fixture
+// byte for byte, which pins the whole 2D overlay (hash) and drawZone / drawTurn (drawn); `info` (zoneInfo / turnInfo of the instance, present only once they exist)
+// must equal `drawn` within 1e-9. `info` is never written to the fixture.
 //
 // How it observes what school.js keeps private (school.js is NOT modified):
 //   * the instance exposes `lesson` (L.steps with zone() / turn() / enter() / exit()) and `state` (S); each step is entered in order (enter() only), then the step's
@@ -23,16 +26,15 @@ const OUT = outArg ? path.resolve(outArg.slice(6)) : path.join(ROOT, 'tools', 'f
 const LESSONS = ['steer', 'beam', 'beat', 'tack', 'downwind', 'gybe', 'irons', 'trim', 'hike', 'mob', 'eight', 'triangle', 'feva', 'skiff', 'keel'];
 const POSES = [[0, 1.4], [0.9, -1.4], [1.6, 0.5], [2.5, -2.0], [3.5, 2.8], [5.0, -0.6]]; // [boat.heading, boat.twa] radians
 
-(async () => {
-  const srv = await serve({ port: 0 });
-  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+/** Runs the capture in a fresh context of `browser` against baseUrl; returns { cases, errs }. */
+async function capture(browser, baseUrl) {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   try {
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     await ctx.addInitScript(() => { let s = 12345; Math.random = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; });
     const page = await ctx.newPage();
     const errs = [];
     page.on('pageerror', e => errs.push(e.message));
-    await page.goto(srv.url);
+    await page.goto(baseUrl);
     await page.waitForFunction(() => window.KOS && KOS.App && KOS.Perf, null, { timeout: 20000 });
     const out = await page.evaluate(async ({ LESSONS, POSES }) => {
       const sha = async s => { const b = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); };
@@ -92,6 +94,7 @@ const POSES = [[0, 1.4], [0.9, -1.4], [1.6, 0.5], [2.5, -2.0], [3.5, 2.8], [5.0,
               // the whole real overlay
               const rr = recorder(); draw(rr.ctx, view);
               c.hash = await sha(rr.log.join('\n'));
+              if (typeof inst.zoneInfo === 'function') c.info = { zone: z ? inst.zoneInfo(z) : null, turn: tr ? inst.turnInfo(tr) : null };
               cases.push(c);
             }
           }
@@ -99,6 +102,19 @@ const POSES = [[0, 1.4], [0.9, -1.4], [1.6, 0.5], [2.5, -2.0], [3.5, 2.8], [5.0,
       }
       return cases;
     }, { LESSONS, POSES });
+    return { cases: out, errs };
+  } finally {
+    await ctx.close();
+  }
+}
+
+module.exports = { capture, LESSONS, POSES };
+
+if (require.main === module) (async () => {
+  const srv = await serve({ port: 0 });
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try {
+    const r = await capture(browser, srv.url), errs = r.errs, out = r.cases.map(c => { const d = Object.assign({}, c); delete d.info; return d; });
     if (errs.length) { console.error('page errors:\n' + errs.slice(0, 5).join('\n')); process.exit(1); }
     const withZone = out.filter(c => c.zone).length, withTurn = out.filter(c => c.turn).length;
     fs.mkdirSync(path.dirname(OUT), { recursive: true });

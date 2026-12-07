@@ -138,13 +138,13 @@ async function partA() {
   };
   {
     const V = loadFacade();
-    // independent copy of the rollout state after M3: the eight sailing classes have a model, only sail free sail and race are open
+    // independent copy of the rollout state after M5: the eight sailing classes have a model, the four sail kinds, the race and the school are open
     const MODELED = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70', 'rib'];
     const CLASSES = ['opti', 'tera', 'feva', 'zest', 'ilca', '29er', 'hboat', 'j70', 'rib', 'generic', undefined];
     const MODES = ['sail', 'race', 'school', 'dock', 'rib', 'nav', 'soslag', 'halloween', 'rowschool', 'capsize', 'knots', 'quiz', 'rigging', 'shed', 'rings'];
     const KINDS = ['free', 'rings', 'cleanup', 'timetrial', undefined];
     const FAM = [undefined, 'sail', 'race', 'school', 'dock', 'rib', 'nav', 'soslag', 'halloween', 'rowschool', 'bogus'];
-    const open = (mode, kind, fam) => fam === mode && ((mode === 'sail' && kind === 'free') || mode === 'race');
+    const open = (mode, kind, fam) => fam === mode && ((mode === 'sail' && ['free', 'rings', 'cleanup', 'timetrial'].includes(kind)) || mode === 'race' || mode === 'school');
     let bad = [], n = 0;
     for (const mode of MODES) for (const kind of KINDS) for (const boat of CLASSES) for (const live of [0, 1, 2]) for (const fam of FAM) {
       const host = { boat }, a = { mode, params: kind ? { kind } : {} };
@@ -164,8 +164,8 @@ async function partA() {
     o.bind(ctrl); ok(typeof handlers.view3d === 'function', 'offer().bind(ctrl) registers the "view3d" handler');
     const glDoc = { createElement: () => ({ getContext: () => ({ getExtension: () => null }) }), body: null, querySelector: () => null };
     const V2 = loadFacade({ document: glDoc });
-    const yes = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no1 = V2.offer({ boat: 'rib' }, { mode: 'race' }, 'race'), yesRib = V2.offer({ boat: 'rib' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no2 = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'rings' } }, 'sail'), no3 = V2.offer({ boat: 'opti' }, { mode: 'dock' }, 'dock');
-    ok(yes.on === true && yesRib.on === true && no1.on === false && no2.on === false && no3.on === false, 'offer(): on for the Optimist and the RIB in free sail, off for the RIB in a race, another kind, a mode that is not open yet (' + [yes.on, yesRib.on, no1.on, no2.on, no3.on] + ')');
+    const yes = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no1 = V2.offer({ boat: 'rib' }, { mode: 'race' }, 'race'), yesRib = V2.offer({ boat: 'rib' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no2 = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'bogus' } }, 'sail'), no3 = V2.offer({ boat: 'opti' }, { mode: 'dock' }, 'dock');
+    ok(yes.on === true && yesRib.on === true && no1.on === false && no2.on === false && no3.on === false, 'offer(): on for the Optimist and the RIB in free sail, off for the RIB in a race, an unknown kind, a mode that is not open yet (' + [yes.on, yesRib.on, no1.on, no2.on, no3.on] + ')');
     ok(no1.extraButton.id === 'view3d' && no3.menuItem.show() === true, 'offer(): off still returns the full shape (the menu item shows when 3D is available)');
   }
 
@@ -762,6 +762,179 @@ async function partA() {
     delete globalThis.KOS;
   }
 
+  // ---- M5: lights.js, the layers marks / lines / pickups / zones through the layer host (node, real three.js, no GL), the race builders still exported unchanged
+  {
+    const T = await loadEsm('view3d/vendor/three.module.min.js'), Host = await loadEsm('view3d/layers/host.js'), LI = await loadEsm('view3d/lights.js'), M3 = await loadEsm('view3d/marks3d.js');
+    const near = (a, b, tol) => Math.abs(a - b) <= tol;
+    const prevDoc = globalThis.document;
+    const g2 = new Proxy({}, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
+    globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => g2 }) }; // the label sprites paint a canvas
+    const sloped = { height: (x, y, t) => 0.1 * x + 0.05 * Math.sin(t) };
+    const warns = [], scene = new T.Scene(), host = Host.createLayerHost({ THREE: T, scene, ctx: { quality: () => ({}) }, warn: m => warns.push(m) });
+    const settle = async (layers, t, feed) => { host.update(layers, t, 0.016, sloped, feed); await new Promise(q => setTimeout(q, 80)); host.update(layers, t + 0.1, 0.016, sloped, feed); };
+
+    // lights.js: the one parser (scenery and marks)
+    {
+      ok(JSON.stringify(LI.parseLight('Fl W 3s')) === JSON.stringify({ kind: 'Fl', period: 3, on: 0.6 }) && JSON.stringify(LI.parseLight('Iso R 2s')) === JSON.stringify({ kind: 'Iso', period: 2, on: 1 })
+        && JSON.stringify(LI.parseLight('Oc W 4s')) === JSON.stringify({ kind: 'Oc', period: 4, on: 3 }) && LI.parseLight('F').kind === 'steady' && LI.parseLight(null).kind === 'steady' && LI.parseLight('Fl 0s').kind === 'steady', 'M5 lights.js parseLight: Fl 3s lights 0.6 s, Iso 2s 1 s, Oc 4s 3 s, F / null / 0 s are steady');
+      const ch = LI.parseLight('Fl W 3s');
+      ok(LI.lightOn(ch, 0.3) && !LI.lightOn(ch, 1.5) && LI.lightOn(ch, 3.1) && LI.lightOn({ kind: 'steady' }, 99), 'M5 lights.js lightOn: on for the first 0.6 s of each 3 s period, steady is always on');
+      const sc = read('view3d/scenery.js');
+      ok(/from '\.\/lights\.js'/.test(sc) && !/^export function parseLight/m.test(sc) && !/^export function lightOn/m.test(sc) && /export \{ parseLight, lightOn \}/.test(sc), 'M5 scenery.js imports parseLight / lightOn from lights.js and re-exports them (no second copy)');
+    }
+    // the race builders are exported and unchanged in shape
+    {
+      const b = M3.buoy({ kind: 'orange' }, 1.25), y = M3.buoy({ kind: 'yellow' }, 1.25), p = M3.pinBuoy(false), cb = M3.committeeBoat(false);
+      ok(b.children.length === 3 && b.children[0].material.color.getHex() === 0xff6a13 && y.children[0].material.color.getHex() === 0xffd21f && M3.buoyBody(0x00ff00, 1).children[0].material.color.getHex() === 0x00ff00, 'M5 marks3d.js: buoy() is buoyBody() with the race colours (orange, yellow, finish yellow), the same drum / dome / band');
+      ok(p.children.length === 5 && cb.userData.flags.length === 2 && typeof M3.labelTexture === 'function' && typeof M3.flagMesh === 'function' && typeof M3.std === 'function', 'M5 marks3d.js: pinBuoy, committeeBoat, labelTexture, flagMesh and std are exported for the marks layer');
+    }
+
+    // ---- marks
+    const kinds = ['orange', 'yellow', 'pin', 'committee', 'finish', 'port', 'stbd', 'safe', 'cardN', 'cardE', 'cardS', 'cardW', 'special', 'isolated', 'swim'];
+    const marks = kinds.map((kind, i) => ({ x: 10 + i * 7, y: 20 - i * 3, kind, label: i < 2 ? String(i + 1) : null, light: kind === 'port' ? 'Fl R 3s' : null, scale: 1.6, heading: kind === 'committee' ? 0.8 : undefined }));
+    const wind = { dir: 0.5, base: { dir: 0.5, speed: 5 } };
+    {
+      let night = 0;
+      const feed = { wind, night: () => night };
+      const layers = [{ key: 'm', type: 'marks', list: marks }];
+      await settle(layers, 0, feed);
+      const ML = host.instances.get('m').inst;
+      ok(host.size === 1 && ML.count === 15 && warns.length === 0, 'M5 marks layer: all 15 kinds are built through the host with no warning (' + ML.count + ', ' + warns.join('|') + ')');
+      ok(kinds.every((k, i) => { const o = ML.live.find(l => l.el === marks[i]); return o && near(o.obj.position.x, marks[i].x, 1e-9) && near(o.obj.position.z, marks[i].y, 1e-9); }), 'M5 marks layer: every mark stands at its element\'s x, y (positions equal the mode\'s array)');
+      const com = ML.live.find(l => l.el.kind === 'committee').obj;
+      ok(near(com.rotation.y, -0.8, 1e-9), 'M5 marks layer: the committee boat lies as its heading says');
+      ok(ML.live.find(l => l.el === marks[0]).sprite && !ML.live.find(l => l.el === marks[2]).sprite, 'M5 marks layer: a labelled mark carries a label sprite, an unlabelled one does not');
+      // live add / remove
+      const extra = { x: 5, y: 5, kind: 'orange', scale: 0 };
+      marks.push(extra); host.update(layers, 1, 0.016, sloped, feed);
+      const eo = ML.live.find(l => l.el === extra);
+      ok(ML.count === 16 && eo && eo.obj.visible === false, 'M5 marks layer: a mark added at runtime is built, and at scale 0 (the school pops it in) it is hidden');
+      extra.scale = 0.8; host.update(layers, 1.1, 0.016, sloped, feed);
+      ok(eo.obj.visible && near(eo.obj.scale.x, 0.5, 1e-9), 'M5 marks layer: scale 0.8 of the full 1.6 draws it at half size');
+      extra.scale = 1.6; host.update(layers, 1.2, 0.016, sloped, feed); ok(near(eo.obj.scale.x, 1, 1e-9), 'M5 marks layer: scale 1.6 is full size (the race size)');
+      extra.taken = true; host.update(layers, 1.3, 0.016, sloped, feed); ok(eo.obj.visible === false, 'M5 marks layer: taken hides a mark');
+      marks.pop(); host.update(layers, 1.4, 0.016, sloped, feed);
+      ok(ML.count === 15 && ML.group.children.length === 15, 'M5 marks layer: a dropped mark leaves the scene at once (' + ML.group.children.length + ' left)');
+      marks[0].kind = 'yellow'; host.update(layers, 1.5, 0.016, sloped, feed);
+      ok(ML.live.find(l => l.el === marks[0]).kind === 'yellow' && ML.count === 15, 'M5 marks layer: a changed kind rebuilds the mark');
+      // heights follow the waves, flags stream downwind
+      marks[1].x = 100; host.update(layers, 2, 0.016, sloped, feed);
+      ok(near(ML.live.find(l => l.el === marks[1]).obj.position.y, sloped.height(100, marks[1].y, 2) - 0.35, 1e-9), 'M5 marks layer: a buoy rides the wave height under its element');
+      const pin = ML.live.find(l => l.el.kind === 'pin');
+      ok(pin.flags.length === 1 && near(pin.flags[0].rotation.y + pin.obj.rotation.y, -Math.PI / 2 - 0.5, 0.15), 'M5 marks layer: the pin flag streams downwind (feed.wind.dir)');
+      // the light: blinks at night only, per parseLight
+      const lamp = ML.live.find(l => l.el.kind === 'port');
+      const sample = (nt) => { night = nt; const seen = new Set(); for (let i = 0; i < 400; i++) { host.update(layers, 10 + i * 0.05, 0.016, sloped, feed); seen.add(lamp.lamp.material.color.getHex()); } return seen; };
+      const dayS = sample(0), nightS = sample(1);
+      ok(dayS.size === 1 && nightS.size === 2, 'M5 marks layer: a lit mark (Fl R 3s) stays dark by day and blinks on and off at night (' + dayS.size + ' and ' + nightS.size + ' colours seen)');
+      // dispose: the layer leaves the feed
+      let freed = 0, tot = 0; ML.group.traverse(o => { if (o.geometry && !o.isSprite && !o.geometry.userData.s) { o.geometry.userData.s = 1; tot++; o.geometry.addEventListener('dispose', () => freed++); } });
+      host.update([], 3, 0.016, sloped, feed);
+      ok(host.size === 0 && !scene.children.some(c => c.name === 'layer:marks') && freed === tot && tot > 20, 'M5 marks layer: leaving the feed disposes the layer (' + freed + ' of ' + tot + ' geometries freed, nothing left in the scene)');
+    }
+
+    // ---- lines
+    {
+      const a = { x: 0, y: 0 }, b = { x: 60, y: 0 }, pa = { x: 0, y: 0 }, pb = { x: 0, y: 30 };
+      const pts = []; for (let i = 0; i <= 120; i++) { const q = i / 120 * Math.PI * 2; pts.push({ x: 33 * Math.cos(q), y: 20 * Math.sin(q) }); }
+      const els = [{ a, b, kind: 'start' }, { a: pa, b: pb, kind: 'path' }, { a, b, kind: 'gate' }, { pts, kind: 'path' }];
+      const layers = [{ key: 'l', type: 'lines', list: els }];
+      await settle(layers, 0, {});
+      const LL = host.instances.get('l').inst;
+      ok(LL.count === 4 && warns.length === 0, 'M5 lines layer: start, path, gate and polyline elements are built (' + LL.count + ')');
+      const cnt = i => LL.live.find(o => o.el === els[i]).mesh.count;
+      ok(cnt(0) === Math.round(60 / 3) + 1 && cnt(1) === 10 + 1, 'M5 lines layer: a float every 3 m between a and b (' + cnt(0) + ' and ' + cnt(1) + ')');
+      const plen = pts.reduce((s, p, i) => i ? s + Math.hypot(p.x - pts[i - 1].x, p.y - pts[i - 1].y) : 0, 0);
+      ok(cnt(3) === Math.round(plen / 3), 'M5 lines layer: a polyline gets a float every 3 m of its length (' + cnt(3) + ' floats for ' + plen.toFixed(0) + ' m)');
+      pb.y = 90; host.update(layers, 1, 0.016, sloped, {}); ok(cnt(1) === 30 + 1, 'M5 lines layer: the easy-assist path follows its moving end (30 m -> 90 m: ' + cnt(1) + ' floats)');
+      const mat0 = LL.live.find(o => o.el === els[0]).mesh.material.color.getHex();
+      els[0].kind = 'finish'; host.update(layers, 1.1, 0.016, sloped, {});
+      ok(mat0 === 0xffa24a && LL.live.find(o => o.el === els[0]).mesh.material.color.getHex() === 0x4a9bff, 'M5 lines layer: start is orange, and turns blue the moment the mode says finish');
+      ok(LL.live.find(o => o.el === els[2]).ends.length === 2 && !LL.live.find(o => o.el === els[0]).ends, 'M5 lines layer: a gate has a small buoy at each end, a start line does not');
+      const inst0 = LL.live.find(o => o.el === els[0]).mesh, im = new T.Matrix4(), v = new T.Vector3(); inst0.getMatrixAt(5, im); v.setFromMatrixPosition(im);
+      ok(near(v.x, 5 * 3, 1e-6) && near(v.z, 0, 1e-6) && near(v.y, sloped.height(15, 0, 1.1) + 0.02, 1e-6), 'M5 lines layer: floats sit on the line at the wave height (+2 cm)');
+      els.splice(1, 1); host.update(layers, 1.2, 0.016, sloped, {}); ok(LL.count === 3 && LL.group.children.filter(c => c.isInstancedMesh).length === 3, 'M5 lines layer: a removed line is gone');
+      host.update([], 2, 0.016, sloped, {}); ok(host.size === 0 && !scene.children.some(c => c.name === 'layer:lines'), 'M5 lines layer: leaving the feed disposes it');
+    }
+
+    // ---- pickups
+    {
+      const mk = (kind, o) => Object.assign({ x: 10 * Object.keys(mk).length, y: 0, kind, ph: 1, rot: 0.3, r: kind === 'ring' ? 1.6 : 1.1, taken: false }, o || {});
+      const items = ['ring', 'bottle', 'can', 'bag', 'ball', 'crate', 'duck', 'zzz'].map((k, i) => Object.assign(mk(k), { x: 10 + i * 6 }));
+      const xm = [0, 1, 2, 'star'].map((v, i) => Object.assign(mk('ring', { xm: v }), { x: 80 + i * 6, r: v === 'star' ? 2.2 : 1.6 }));
+      const pops = [];
+      const all = items.concat(xm);
+      const layers = [{ key: 'items', type: 'pickups', list: all }, { key: 'pops', type: 'pickups', list: pops, opts: { popping: true } }];
+      await settle(layers, 0, {});
+      const PL = host.instances.get('items').inst, PP = host.instances.get('pops').inst;
+      ok(PL.count === 12 && PP.count === 0 && warns.length === 0, 'M5 pickups layer: ring, 6 trash kinds, an unknown kind and 4 xmas presents are built (' + PL.count + ', no warning for the unknown kind)');
+      ok(PL.live.find(o => o.el === items[0]).g.children[0].geometry.type === 'TorusGeometry' && PL.live.find(o => o.el === xm[0]).g.children[0].geometry.type === 'BoxGeometry', 'M5 pickups layer: a ring is a torus, a ring with an xm colour is a wrapped present');
+      ok(!!PL.live.find(o => o.el === xm[3]).g.userData.spin && !PL.live.find(o => o.el === xm[0]).g.userData.spin, 'M5 pickups layer: the finale (xm star) carries a spinning gold star, an ordinary present does not');
+      const it0 = PL.live.find(o => o.el === items[1]);
+      ok(near(it0.g.position.x, items[1].x, 1e-9) && it0.g.position.y > sloped.height(items[1].x, 0, 0.1) - 0.2 && it0.g.visible, 'M5 pickups layer: an item floats at its x, y on the waves');
+      items[1].taken = true; host.update(layers, 1, 0.016, sloped, {}); ok(it0.g.visible === false && PL.count === 12, 'M5 pickups layer: taken hides the item (the element stays in the list)');
+      // the pop: sail's S.pops are {kind, x, y, t, rot, xm}
+      const pop = { kind: 'ring', x: 12, y: 3, t: 0, rot: 0.2 }; pops.push(pop); host.update(layers, 1.1, 0.016, sloped, {});
+      const po = PP.live.find(o => o.el === pop), s0 = po.g.scale.x, y0 = po.g.position.y;
+      pop.t = 0.25; host.update(layers, 1.2, 0.016, sloped, {});
+      ok(PP.count === 1 && po.g.visible && po.g.scale.x > s0 * 1.3 && po.g.position.y > y0 + 1 && po.mats.every((m, i) => m.opacity < po.base[i] * 0.6 && m.opacity > po.base[i] * 0.4), 'M5 pickups layer: a pop (t 0.25 of 0.5 s) scales up, lifts about 1.5 m and fades to half (scale ' + (po.g.scale.x / s0).toFixed(2) + ' x, opacity ' + po.mats[0].opacity.toFixed(2) + ')');
+      pop.t = 0.5; host.update(layers, 1.3, 0.016, sloped, {}); ok(po.g.visible === false, 'M5 pickups layer: a finished pop (t 0.5) is gone');
+      pops.length = 0; host.update(layers, 1.4, 0.016, sloped, {}); ok(PP.count === 0 && PP.group.children.length === 0, 'M5 pickups layer: a removed pop leaves the scene');
+      all.splice(0, 3); host.update(layers, 1.5, 0.016, sloped, {}); ok(PL.count === 9 && PL.group.children.length === 9, 'M5 pickups layer: removed items leave the scene (' + PL.group.children.length + ' left)');
+      let freed = 0, tot = 0; for (const L of [PL, PP]) L.group.traverse(o => { if (o.geometry && !o.geometry.userData.s) { o.geometry.userData.s = 1; tot++; o.geometry.addEventListener('dispose', () => freed++); } });
+      host.update([], 2, 0.016, sloped, {});
+      ok(host.size === 0 && freed === tot && tot >= 4 && PL.kit.geometries === 0, 'M5 pickups layer: leaving the feed frees the shared geometry (' + freed + ' of ' + tot + ')');
+    }
+
+    // ---- zones
+    {
+      const els = [
+        { type: 'ring', x: 10, y: 10, r: 7, color: '#ffb547', dash: true, pulse: true },
+        { type: 'disc', x: 40, y: 10, r: 5, color: '#3ee08f', fill: 0.28 },
+        { type: 'sector', x: 0, y: 0, r: 10, h1: 0.2, h2: 1.2, color: 0xffffff },
+        { type: 'box', x: 60, y: 30, w: 8, h: 4, rot: 0.5, color: '#ffe066', fill: true },
+        { type: 'poly', pts: [{ x: 0, y: 0 }, { x: 20, y: 0 }, { x: 20, y: 12 }, { x: 4, y: 14 }], color: '#49c6f2', fill: 0.2 },
+      ];
+      const layers = [{ key: 'z', type: 'zones', list: els }];
+      await settle(layers, 0, {});
+      const ZL = host.instances.get('z').inst;
+      ok(ZL.count === 5 && warns.length === 0 && ZL.live.every(o => o.meshes.length >= 1), 'M5 zones layer: ring, disc, sector, box and poly are built (' + ZL.count + ')');
+      const zo = i => ZL.live.find(o => o.el === els[i]);
+      ok(zo(0).meshes.length === 1 && zo(1).meshes.length === 2 && zo(3).meshes.length === 2 && zo(2).meshes.length === 2, 'M5 zones layer: a ring is a rim only, a disc, sector and filled box have a fill under the rim');
+      const nTri = o => o.meshes[o.meshes.length - 1].geometry.index.count / 3;
+      const dashed = nTri(zo(0)), solid = (() => { els[0].dash = false; host.update(layers, 1, 0.016, sloped, {}); return nTri(zo(0)); })();
+      ok(solid > dashed * 1.6, 'M5 zones layer: a dashed rim has about half the segments of a solid one (' + dashed + ' vs ' + solid + ' triangles)');
+      const g0 = zo(0).meshes[0].geometry; els[0].r = 9; host.update(layers, 1.1, 0.016, sloped, {});
+      ok(zo(0).meshes[0].geometry !== g0, 'M5 zones layer: a changed radius rebuilds the geometry');
+      // the decal follows the waves: every vertex at wave height + 10 cm
+      host.update(layers, 2, 0.016, sloped, {});
+      const pos = zo(1).meshes[0].geometry.attributes.position; let worst = 0; for (let i = 0; i < pos.count; i++) worst = Math.max(worst, Math.abs(pos.getY(i) - (sloped.height(pos.getX(i), pos.getZ(i), 2) + 0.1)));
+      ok(worst < 1e-5, 'M5 zones layer: the decal follows the wave height vertex by vertex (worst error ' + worst.toExponential(1) + ' m)');
+      // the disc is centred on its element
+      let cx = 0, cz = 0; for (let i = 1; i < pos.count; i++) { cx += pos.getX(i); cz += pos.getZ(i); } ok(near(cx / (pos.count - 1), 40, 0.3) && near(cz / (pos.count - 1), 10, 0.3), 'M5 zones layer: the disc is centred on its x, y');
+      els[1].x = 50; host.update(layers, 2.1, 0.016, sloped, {}); const p2 = zo(1).meshes[0].geometry.attributes.position; let cx2 = 0; for (let i = 1; i < p2.count; i++) cx2 += p2.getX(i); ok(near(cx2 / (p2.count - 1), 50, 0.3), 'M5 zones layer: a moved element moves its decal without a rebuild');
+      els[2].active = false; host.update(layers, 2.2, 0.016, sloped, {}); ok(zo(2).meshes.every(m => m.visible === false), 'M5 zones layer: active false hides a zone');
+      const mat = zo(0).meshes[0].material; ok(mat.depthWrite === false && mat.transparent && mat.polygonOffset, 'M5 zones layer: decals are translucent, never write depth and use polygonOffset');
+      els.splice(0, 2); host.update(layers, 2.3, 0.016, sloped, {}); ok(ZL.count === 3 && ZL.group.children.length === 6, 'M5 zones layer: removed zones leave the scene');
+      host.update([], 3, 0.016, sloped, {}); ok(host.size === 0 && !scene.children.some(c => c.name === 'layer:zones'), 'M5 zones layer: leaving the feed disposes it');
+    }
+    // host.syncList: an element that left the list and comes back (the school's one target ring) is drawn again
+    {
+      const el = { x: 1, y: 2 }, lst = [el], lay = [{ key: 't', type: 'test', list: lst }];
+      host.update(lay, 0, 0.016, sloped, {}); const tg = host.instances.get('t').inst.group;
+      const n0 = tg.children.length; lst.length = 0; host.update(lay, 0.1, 0.016, sloped, {}); const n1 = tg.children.length; lst.push(el); host.update(lay, 0.2, 0.016, sloped, {});
+      ok(n0 === 1 && n1 === 0 && tg.children.length === 1, 'M5 host.syncList: an element removed and put back is drawn again (' + n0 + ' -> ' + n1 + ' -> ' + tg.children.length + ')');
+      host.update([], 0.3, 0.016, sloped, {});
+    }
+    host.dispose();
+    ok(scene.children.length === 0, 'M5 layers: host.dispose() leaves nothing in the scene');
+    globalThis.document = prevDoc;
+    if (prevDoc === undefined) delete globalThis.document;
+    // hud.js: the sector wedge and the turn marker are drawn from feed.hud.extra() (checked in part B against the real ribbon); the source is wired
+    const hudSrc = read('view3d/hud.js');
+    ok(/hud\.extra/.test(hudSrc) && /ex\.sector/.test(hudSrc) && /ex\.turn/.test(hudSrc) && /state\.sector/.test(hudSrc), 'M5 hud.js reads feed.hud.extra() for the sector wedge and the turn marker');
+  }
+
   // ---- draw-cost budget skeleton (grows with every mode step): the base race scene sets the bar
   ok(C.IDS.join() === 'cockpit,chase,tv' && C.NEAR.chase === 0.35 && C.NEAR.cockpit === 0.08 && C.NEAR.tv === 1.2, 'NEAR planes unchanged (cockpit 0.08, chase 0.35, TV 1.2)');
 }
@@ -984,6 +1157,302 @@ async function partB() {
       ok(after.views === 1 && after.layers === 3, 'M4 B: after the restarts one boat view and three layer instances are alive (' + JSON.stringify(after) + ')');
       ok(cerrs.length === 0, 'M4 B: no page errors' + (cerrs.length ? ': ' + cerrs.slice(0, 3).join(' | ') : ''));
       await c4.close();
+    }
+    // ---- M5: marks, lines, pickups, zones; sail rings / cleanup / timetrial / xmas and the school in 3D
+    {
+      const cerrs = [], reqs = [];
+      const c5 = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+      await c5.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const pg = await c5.newPage();
+      pg.on('pageerror', e => cerrs.push('pageerror: ' + e.message));
+      pg.on('console', m => { if (m.type() === 'error') cerrs.push('console.error: ' + m.text()); });
+      pg.on('request', r => reqs.push(r.url()));
+      await pg.goto(BASE);
+      await pg.waitForFunction(() => window.KOS && KOS.App && KOS.Perf && KOS.View3D, null, { timeout: 20000 });
+      // open an activity and switch to 3D; the App loop is stopped, the sim is driven by the test only (sim time, never wall clock). The school area is moved to open water: the
+      // true map has no bay.schoolCentre of its own yet (the anchor still points at land, see the step report).
+      const open = (id, steps, to3d) => pg.evaluate(async ([id, steps, to3d]) => {
+        KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, assist: 'easy', view3dCam: null, view3dCamBy: {} });
+        const a = KOS.Activities.get(id); if (a.mode === 'school') { a.params.cx = 200; a.params.cy = -500; }
+        KOS.App.play(id, { force: true }); const i = KOS.App.run.inst; i.skipIntro && i.skipIntro();
+        cancelAnimationFrame(KOS.App.run.raf);
+        for (let k = 0; k < steps; k++) i.update(KOS.DT);
+        if (!to3d) return { active: false };
+        KOS.View3D.set(true);
+        for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50));
+        for (let k = 0; k < 6; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+        return { active: KOS.View3D.active, family: i.view3dFeed().family };
+      }, [id, steps || 0, to3d !== false]);
+      const frames = n => pg.evaluate(async n => { for (let k = 0; k < n; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); } }, n || 3);
+
+      // ---- sail kinds: pickups on S.items, the pop layer on S.pops
+      for (const [id, label] of [['sail.rings', 'rings'], ['sail.cleanup', 'cleanup'], ['xmas.presents', 'xmas presents'], ['xmas.finale', 'xmas finale']]) {
+        const o = await open(id, 0);
+        ok(o.active === true && o.family === 'sail', 'M5 B: ' + label + ' starts in 3D (family ' + o.family + ')');
+        const r = await pg.evaluate(() => {
+          const i = KOS.App.run.inst, S = i.state, f = i.view3dFeed(), L = window.__v3dView.debug.layers, it = L.instances.get('items'), po = L.instances.get('pops');
+          const nm = f.hud.nextMark();
+          return { layers: [...L.instances.keys()].join(), items: it.inst.count, S: S.items.length, pops: po.inst.count, same: f.layers[0].list === S.items && f.layers[1].list === S.pops,
+            firstGeo: it.inst.live[0].g.children[0].geometry.type, star: it.inst.live.some(o => o.g.userData.spin), nm: nm && { label: nm.label, kind: nm.kind, ok: Number.isFinite(nm.x) && Number.isFinite(nm.y) }, nearest: (() => { let b = null, bd = 1e9; for (const x of S.items) { const d = Math.hypot(x.x - i.boat.x, x.y - i.boat.y); if (!x.taken && d < bd) { bd = d; b = x; } } return nm && b && Math.hypot(nm.x - b.x, nm.y - b.y) < 1e-9; })() };
+        });
+        ok(r.layers === 'items,pops' && r.items === r.S && r.S >= 7 && r.pops === 0 && r.same, 'M5 B: ' + label + ': the pickups layer holds exactly S.items (' + r.items + ' of ' + r.S + ', the layer list is S.items itself)');
+        ok(r.nm && r.nm.label === null && r.nm.ok && r.nearest === true, 'M5 B: ' + label + ': hud.nextMark() is the nearest pickup with label null');
+        ok(label.startsWith('xmas') ? (r.firstGeo === 'BoxGeometry' && (id !== 'xmas.finale' || r.star)) : (label === 'rings' ? r.firstGeo === 'TorusGeometry' : true), 'M5 B: ' + label + ': drawn as ' + r.firstGeo + (id === 'xmas.finale' ? ' (the finale star: ' + r.star + ')' : ''));
+        // collect one: the boat is put on the first item, the sim runs one step; the 3D element hides and a pop appears; 0.6 s later the pop is gone
+        const c = await pg.evaluate(async () => {
+          const i = KOS.App.run.inst, S = i.state, L = window.__v3dView.debug.layers, it = L.instances.get('items').inst, po = L.instances.get('pops').inst, el = S.items[0], b = i.boat;
+          const was = it.live.find(o => o.el === el).g.visible;
+          b.x = el.x; b.y = el.y; i.update(KOS.DT);
+          for (let k = 0; k < 3; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+          const hidden = !it.live.find(o => o.el === el).g.visible, pop1 = po.count, popVis = po.live[0] && po.live[0].g.visible, taken = el.taken, collected = S.collected;
+          for (let k = 0; k < 36; k++) i.update(KOS.DT);
+          for (let k = 0; k < 3; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+          return { was, hidden, pop1, popVis, taken, collected, popGone: po.live.every(o => !o.g.visible), others: it.live.filter(o => o.g.visible).length, left: S.items.filter(x => !x.taken).length };
+        });
+        ok(c.was && c.taken && c.hidden && c.collected >= 1 && c.pop1 >= 1 && c.popVis && c.popGone && c.others === c.left, 'M5 B: ' + label + ': a collected item vanishes from 3D with its pop (visible ' + c.was + ' -> ' + !c.hidden + ', pops ' + c.pop1 + ', popped away after 0.6 s: ' + c.popGone + ', ' + c.others + ' of ' + c.left + ' still drawn)');
+      }
+      // ---- timetrial: marks on S.marks, lines on S.lines, the next target from S.course[S.leg]
+      {
+        const o = await open('sail.timetrial', 0);
+        ok(o.active === true && o.family === 'sail', 'M5 B: the time trial starts in 3D');
+        const r = await pg.evaluate(async () => {
+          const i = KOS.App.run.inst, S = i.state, f = i.view3dFeed(), L = window.__v3dView.debug.layers, ml = L.instances.get('marks').inst, ll = L.instances.get('lines').inst;
+          const posOk = S.marks.every(m => { const o = ml.live.find(x => x.el === m); return o && Math.abs(o.obj.position.x - m.x) < 1e-9 && Math.abs(o.obj.position.z - m.y) < 1e-9; });
+          const out = { marks: ml.count, S: S.marks.length, kinds: ml.live.map(o => o.kind).join(), posOk, lines: ll.count, SL: S.lines.length, same: f.layers[0].list === S.marks && f.layers[1].list === S.lines };
+          const nm0 = f.hud.nextMark(); out.nm0 = nm0 && { kind: nm0.kind, x: nm0.x, y: nm0.y }; out.mid = { x: (S.line.a.x + S.line.b.x) / 2, y: (S.line.a.y + S.line.b.y) / 2 };
+          // sail it with the autopilot to the first mark; the tick follows S.course[S.leg]
+          i.setAutopilot(true);
+          let k = 0; for (; k < 60 * 200 && S.leg < 1; k++) i.update(KOS.DT);
+          for (let q = 0; q < 3; q++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(0.5); }
+          const c = S.course[S.leg], nm1 = f.hud.nextMark(); out.leg = S.leg; out.nm1 = nm1 && { kind: nm1.kind, label: nm1.label, x: nm1.x, y: nm1.y }; out.c1 = c && c.type === 'mark' ? { label: c.m.label, x: c.m.x, y: c.m.y } : null;
+          out.pathLine = ll.live.some(o => o.kind === 'path') ; out.startLine = ll.live.some(o => o.kind === 'start');
+          return out;
+        });
+        ok(r.marks === r.S && r.S === 4 && r.posOk && r.same && r.kinds === 'orange,orange,pin,committee', 'M5 B: time trial marks equal S.marks (' + r.marks + ' of ' + r.S + ', kinds ' + r.kinds + ', every position equal)');
+        ok(r.lines === r.SL && r.startLine && r.pathLine, 'M5 B: time trial lines equal S.lines: the start line and the easy-assist path (' + r.lines + ' of ' + r.SL + ')');
+        ok(r.nm0 && r.nm0.kind === 'start' && Math.abs(r.nm0.x - r.mid.x) < 1e-9 && Math.abs(r.nm0.y - r.mid.y) < 1e-9, 'M5 B: time trial: first target is the start line\'s middle (kind ' + (r.nm0 && r.nm0.kind) + ')');
+        ok(r.leg >= 1 && r.c1 && r.nm1 && r.nm1.kind === 'mark' && r.nm1.label === r.c1.label && Math.abs(r.nm1.x - r.c1.x) < 1e-9 && Math.abs(r.nm1.y - r.c1.y) < 1e-9, 'M5 B: time trial: the target follows S.course[S.leg] (leg ' + r.leg + ', mark ' + (r.nm1 && r.nm1.label) + ')');
+      }
+      // ---- free sail draws no layers, and the layer files are never requested for it (lazy)
+      {
+        const c6 = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+        await c6.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+        const p6 = await c6.newPage(), r6 = [];
+        p6.on('request', r => r6.push(r.url()));
+        await p6.goto(BASE);
+        await p6.waitForFunction(() => window.KOS && KOS.App && KOS.Perf && KOS.View3D, null, { timeout: 20000 });
+        const n = await p6.evaluate(async () => {
+          KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true });
+          KOS.App.play('sail.free.opti', { force: true }); KOS.App.run.inst.skipIntro();
+          await new Promise(q => setTimeout(q, 300)); KOS.View3D.set(true);
+          for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50));
+          for (let k = 0; k < 10; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+          return window.__v3dView.debug.layers.size;
+        });
+        ok(n === 0 && !r6.some(u => /\/view3d\/layers\/(marks|lines|pickups|zones)\.js/.test(u)), 'M5 B: free sail has no layers and requests none of marks.js, lines.js, pickups.js, zones.js (' + n + ' layers)');
+        await c6.close();
+      }
+      // ---- school: steer, a point-of-sail lesson (beam), man overboard, eight, triangle: the layer set matches the 2D state at every step boundary
+      for (const [id, label] of [['school.steer', 'steer'], ['school.beam', 'beam (point of sail)'], ['school.mob', 'man overboard'], ['school.eight', 'figure of eight'], ['school.triangle', 'triangle']]) {
+        const o = await open(id, 0);
+        ok(o.active === true && o.family === 'school', 'M5 B: school ' + label + ' starts in 3D (family ' + o.family + ')');
+        const r = await pg.evaluate(async () => {
+          const i = KOS.App.run.inst, S = i.state, L = window.__v3dView.debug.layers, sc = i.scene, f = i.view3dFeed();
+          const expect = () => {
+            const st = S.step, tg = st && st.target && S.phase === 'go' && S.wait <= 0 ? st.target() : null;
+            return { marks: S.marks.length, lines: sc.lines.length + (i.lesson.guide === 'eight' && S.phase !== 'done' ? 1 : 0), zones: tg && tg.r > 0 ? 1 : 0, people: S.dummy && S.dummy.picked < 0.5 ? 1 : 0 };
+          };
+          const got = () => { const g = k => { const r = L.instances.get(k); return r ? r.inst.count : -1; }; return { marks: g('marks'), lines: g('lines'), zones: g('zones'), people: g('people') }; };
+          const bad = [], seen = new Set(); let boundaries = 0, last = -2;
+          i.setAutopilot(true);
+          for (let k = 0; k < 60 * 240 && S.phase !== 'done'; k++) {
+            i.update(KOS.DT);
+            if (S.idx !== last || k % 90 === 0) {
+              if (S.idx !== last) boundaries++;
+              last = S.idx;
+              for (let q = 0; q < 2; q++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(0.5); }
+              const e = expect(), g = got();
+              seen.add(JSON.stringify(e));
+              if (e.marks !== g.marks || e.lines !== g.lines || e.zones !== g.zones || e.people !== g.people) bad.push({ k, idx: S.idx, e, g });
+            }
+          }
+          return { bad: bad.slice(0, 3), nbad: bad.length, boundaries, kinds: seen.size, phase: S.phase, idx: S.idx, steps: i.lesson.steps.length, sameMarks: f.layers[0].list === S.marks };
+        });
+        ok(r.nbad === 0 && r.boundaries >= 2 && r.sameMarks, 'M5 B: school ' + label + ': marks, lines, zones and people layers equal the mode\'s state at every step boundary (' + r.boundaries + ' boundaries, ' + r.kinds + ' distinct states, lesson ' + r.phase + ' at step ' + r.idx + '/' + r.steps + ')' + (r.nbad ? ' ' + JSON.stringify(r.bad) : ''));
+      }
+      // ---- MOB: the dummy's people element follows S.dummy; the target ring is the green stop disc in the pick step
+      {
+        await open('school.mob', 0);
+        const r = await pg.evaluate(async () => {
+          const i = KOS.App.run.inst, S = i.state, L = window.__v3dView.debug.layers, pl = L.instances.get('people').inst, zl = L.instances.get('zones').inst;
+          const out = { start: !!S.dummy, n: pl.count, kind: pl.live[0] && pl.live[0].el.kind };
+          const x0 = S.dummy.x, y0 = S.dummy.y;
+          for (let k = 0; k < 600; k++) i.update(KOS.DT); // drifts downwind
+          for (let q = 0; q < 3; q++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(0.5); }
+          const g = pl.live[0].fig.group;
+          out.moved = Math.hypot(S.dummy.x - x0, S.dummy.y - y0); out.follows = Math.abs(g.position.x - S.dummy.x) < 1e-9 && Math.abs(g.position.z - S.dummy.y) < 1e-9; out.elX = pl.live[0].el.x === S.dummy.x && pl.live[0].el.y === S.dummy.y;
+          const z = zl.live[0]; out.ringAt = z && Math.abs(z.el.x - S.dummy.x) < 1e-9 && Math.abs(z.el.y - S.dummy.y) < 1e-9; out.ringType = z && z.el.type;
+          let orange = false; g.traverse(o => { if (o.isMesh && o.material.color && o.material.color.getHex() === 0xff6a00) orange = true; }); out.vest = orange;
+          return out;
+        });
+        ok(r.start && r.n === 1 && r.kind === 'mob', 'M5 B: MOB: a people element of kind mob exists from the alarm on');
+        ok(r.moved > 0.3 && r.follows && r.elX, 'M5 B: MOB: the figure moves with S.dummy (it drifted ' + r.moved.toFixed(2) + ' m, the figure is on it to 1e-9)');
+        ok(r.ringAt && (r.ringType === 'ring' || r.ringType === 'disc'), 'M5 B: MOB: the target ring is centred on the dummy (' + r.ringType + ')');
+      }
+      // ---- school: the eight guide is a dotted polyline built by eightPath(); the heading sector and the turn go to the compass ribbon (hud.extra)
+      {
+        await open('school.eight', 0);
+        const r = await pg.evaluate(async () => {
+          const i = KOS.App.run.inst, L = window.__v3dView.debug.layers, ll = L.instances.get('lines').inst, pts = i.eightPath();
+          const el = ll.live.find(o => o.el.pts);
+          return { n: pts.length, first: pts[0], last: pts[120], floats: el && el.mesh.count, lines: ll.count };
+        });
+        ok(r.n === 121 && Math.abs(r.first.x - r.last.x) < 1e-9 && Math.abs(r.first.y - r.last.y) < 1e-9 && r.floats > 30 && r.lines === 1, 'M5 B: eight: eightPath() is a closed 121-point lemniscate drawn as ' + r.floats + ' floats on the lines layer');
+        ok(await pg.evaluate(() => { const i = KOS.App.run.inst; return JSON.stringify(i.eightPath()) === JSON.stringify(i.eightPath()) && i.lesson.guide === 'eight'; }), 'M5 B: eight: the guide is built by the extracted eightPath() (the lesson has no data for it: only buoys A and B)');
+      }
+      {
+        await open('school.beam', 0);
+        const r = await pg.evaluate(async () => {
+          const i = KOS.App.run.inst, S = i.state, b = i.boat, f = i.view3dFeed(), hud = window.__v3dView.debug.hud, st = hud.debug.state;
+          const step = S.step; b.twa = 1.5;
+          const z = step.zone(), zi = i.zoneInfo(z);
+          b.heading = zi.hm;
+          for (let k = 0; k < 4; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+          const inside = st.sector && st.sector.inside, vis = st.sector && st.sector.visible, ex = f.hud.extra();
+          const sameInfo = Math.abs(ex.sector.h1 - zi.h1) < 1e-12 && Math.abs(ex.sector.h2 - zi.h2) < 1e-12 && ex.sector.inside === true && ex.turn === null;
+          b.heading = zi.hm + 1.2;
+          for (let k = 0; k < 4; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+          const outside = st.sector && st.sector.inside, aria = hud.debug.compass.getAttribute('aria-label'), want = KOS.t('view3d.compass.sector');
+          return { inside, outside, vis, aria, want, sameInfo, key: zi.key };
+        });
+        ok(r.inside === true && r.vis === true && r.outside === false && r.sameInfo && r.key === 'beam', 'M5 B: beam: the ribbon wedge is green while the heading is in the sector, white outside it (inside ' + r.inside + ' -> ' + r.outside + ', key ' + r.key + ')');
+        ok(r.aria.includes(r.want) && r.want.length > 5, 'M5 B: beam: the ribbon\'s accessible name mentions the sector (' + r.aria + ')');
+      }
+      {
+        await open('school.beat', 0);
+        const r = await pg.evaluate(async () => {
+          const i = KOS.App.run.inst, S = i.state, b = i.boat, hud = window.__v3dView.debug.hud, st = hud.debug.state;
+          b.twa = 1.4; b.heading = 0;
+          const tr = S.step.turn();
+          for (let k = 0; k < 4; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+          const ti = i.turnInfo(tr);
+          return { tr: !!tr, turn: st.turn && { dir: st.turn.dir, to: st.turn.to }, sweepBig: Math.abs(ti.sweep) > 0.08, want: tr && { dir: tr.dir, to: tr.to }, aria: hud.debug.compass.getAttribute('aria-label'), wantAria: KOS.t('view3d.compass.turn') };
+        });
+        ok(r.tr && r.turn && r.turn.dir === r.want.dir && Math.abs(r.turn.to - r.want.to) < 1e-12 && r.sweepBig && r.aria.includes(r.wantAria) && r.wantAria.length > 5, 'M5 B: beat: the ribbon carries the gold turn marker from turn() (dir ' + (r.turn && r.turn.dir) + ')');
+      }
+      // ---- school fixture equality (the golden captured from the unmodified school.js): the 2D overlay is byte-identical, zoneInfo / turnInfo equal what the old drawZone / drawTurn computed
+      {
+        const CAP = require('./capture-school-golden'), fixture = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/fixtures/school-zone-golden.json'), 'utf8'));
+        const cap = await CAP.capture(browser, srv.url);
+        const cases = cap.cases.map(c => { const d = Object.assign({}, c); delete d.info; return d; });
+        ok(cap.errs.length === 0 && cases.length === fixture.cases.length && cases.length === 588, 'M5 B: school golden: ' + cases.length + ' cases captured from the refactored school.js (' + cap.errs.length + ' page errors)');
+        const diff = []; cases.forEach((c, k) => { if (JSON.stringify(c) !== JSON.stringify(fixture.cases[k])) diff.push(k); });
+        ok(diff.length === 0, 'M5 B: school golden: every case equals the fixture captured from the old school.js: the whole 2D overlay hash, sector, centre heading, inside, label and turn arc (' + diff.length + ' differ' + (diff.length ? ', first at ' + diff[0] + ' ' + fixture.cases[diff[0]].lesson + '/' + fixture.cases[diff[0]].step : '') + ')');
+        const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
+        let nz = 0, nt = 0, badInfo = [];
+        cap.cases.forEach((c, k) => {
+          const fx = fixture.cases[k], d = fx.drawn;
+          if (d.zone) { nz++; const z = c.info.zone; if (!z || Math.abs(wrap(z.h1 - d.zone.h1)) > 1e-9 || Math.abs(wrap(z.h2 - d.zone.h2)) > 1e-9 || Math.abs(wrap(z.hm - d.zone.hm)) > 1e-9 || z.inside !== d.zone.inside) badInfo.push(k + ':zone'); }
+          else if (c.info.zone && fx.zone) badInfo.push(k + ':zone-extra');
+          if (d.turn) { nt++; const t = c.info.turn; if (!t || Math.abs(t.a0 - d.turn.a0) > 1e-9 || Math.abs(t.sweep - d.turn.sweep) > 1e-9) badInfo.push(k + ':turn'); }
+        });
+        ok(nz === 252 && nt === 74 && badInfo.length === 0, 'M5 B: school golden: zoneInfo (' + nz + ' sectors) and turnInfo (' + nt + ' arcs) equal the old drawZone / drawTurn numbers within 1e-9' + (badInfo.length ? ': ' + badInfo.slice(0, 5).join(',') : ''));
+        // the point-of-sail key names the label the old drawZone printed
+        const keyOk = await (async () => {
+          const pgk = await (await browser.newContext()).newPage(); await pgk.goto(srv.url);
+          await pgk.waitForFunction(() => window.KOS && KOS.App && KOS.I18n);
+          const labels = await pgk.evaluate(() => ['run', 'broad', 'beam', 'close'].map(k => KOS.t('school.dia.' + k)));
+          await pgk.context().close();
+          return cap.cases.every((c, k) => !fixture.cases[k].drawn.zone || labels.includes(fixture.cases[k].drawn.zone.label) && labels.indexOf(fixture.cases[k].drawn.zone.label) === ['run', 'broad', 'beam', 'close'].indexOf(c.info.zone.key));
+        })();
+        ok(keyOk, 'M5 B: school golden: zoneInfo().key is the point of sail the old label named (run, broad, beam, close)');
+      }
+      // ---- 2D -> 3D -> 2D: the 2D camera still follows the boat afterwards. The App loop runs for real in 2D first (the camera eases on wall-clock time). A boat that moves has the camera
+      // ahead of it by its look-ahead (up to 22 percent of the view), so "the same target within 1 m" is asserted on a boat at rest (the school card holds the boat), and for moving boats
+      // as: the camera follows the same boat object and is at the boat when 2D is back.
+      for (const [id, rest] of [['school.steer', true], ['school.mob', true], ['sail.rings', false]]) {
+        const r = await pg.evaluate(async ([id, rest]) => {
+          KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, assist: 'easy' });
+          const a = KOS.Activities.get(id); if (a.mode === 'school') { a.params.cx = 200; a.params.cy = -500; }
+          KOS.App.play(id, { force: true }); const i = KOS.App.run.inst; if (!rest) i.skipIntro && i.skipIntro();
+          await new Promise(q => setTimeout(q, 1500));
+          if (rest) for (let k = 0; k < 60; k++) i.scene.updateCamera(0.25); // the 2D camera's own easing, run to rest on the held boat (the page's rAF loop may be stopped by earlier checks)
+          const c0 = { x: i.scene.camera.x, y: i.scene.camera.y }, t0 = i.scene.target, b0 = { x: i.boat.x, y: i.boat.y };
+          KOS.View3D.set(true); for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50));
+          await new Promise(q => setTimeout(q, 600));
+          KOS.View3D.set(false); await new Promise(q => setTimeout(q, 400));
+          if (rest) for (let k = 0; k < 60; k++) i.scene.updateCamera(0.25); // settle again: the same easing target as before 3D
+          const c1 = { x: i.scene.camera.x, y: i.scene.camera.y }, t1 = i.scene.target;
+          return { d: Math.hypot(c1.x - c0.x, c1.y - c0.y), db: Math.hypot(c1.x - i.boat.x, c1.y - i.boat.y), sameTarget: t0 === i.boat && t1 === i.boat, active: KOS.View3D.active, rest: Math.hypot(i.boat.x - b0.x, i.boat.y - b0.y) };
+        }, [id, rest]);
+        if (rest) ok(r.active === false && r.sameTarget && r.rest < 0.5 && r.d < 1, 'M5 B: ' + id + ' 2D -> 3D -> 2D (boat at rest): the 2D camera target is ' + r.d.toFixed(3) + ' m from where it was before 3D (limit 1 m), the camera follows the same boat');
+        else ok(r.active === false && r.sameTarget && r.db < 12, 'M5 B: ' + id + ' 2D -> 3D -> 2D (boat under way): the 2D camera follows the same boat and is ' + r.db.toFixed(2) + ' m from it afterwards (look-ahead only)');
+      }
+      ok(cerrs.length === 0, 'M5 B: no page errors' + (cerrs.length ? ': ' + cerrs.slice(0, 3).join(' | ') : ''));
+      ok(reqs.some(u => u.includes('/view3d/layers/pickups.js')) && reqs.some(u => u.includes('/view3d/layers/marks.js')) && reqs.some(u => u.includes('/view3d/layers/lines.js')) && reqs.some(u => u.includes('/view3d/layers/zones.js')) && reqs.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')), 'M5 B: marks.js, lines.js, pickups.js and zones.js are lazy same-origin loads, nothing third-party');
+      await c5.close();
+    }
+    // ---- M5: trace equality, 3D off vs on, on the SAME http URL (?world=true): Math.random is a seeded stream, the sim is driven by sim time and the autopilot
+    {
+      const trace = async (id, on) => {
+        const cx = await browser.newContext({ viewport: { width: 1100, height: 650 } });
+        await cx.addInitScript(() => { window.__KOS_V3D_TEST = true; let s = 777; Math.random = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; });
+        const p = await cx.newPage(), perr = [];
+        p.on('pageerror', e => perr.push(e.message));
+        await p.goto(BASE);
+        await p.waitForFunction(() => window.KOS && KOS.App && KOS.Perf && KOS.View3D, null, { timeout: 20000 });
+        const r = await p.evaluate(async ([id, on]) => {
+          KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, assist: 'easy' });
+          const a = KOS.Activities.get(id); if (a.mode === 'school') { a.params.cx = 200; a.params.cy = -500; }
+          KOS.App.play(id, { force: true }); const i = KOS.App.run.inst; i.skipIntro && i.skipIntro(); cancelAnimationFrame(KOS.App.run.raf);
+          i.setAutopilot(true); KOS.App.run.host.finish = () => {}; // a lesson or a hunt that ends inside the window must not leave the screen
+          if (on) { KOS.View3D.set(true); for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50)); for (let k = 0; k < 6; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); } }
+          const S = i.state, b = i.boat, out = [];
+          for (let k = 1; k <= 60 * 90; k++) {
+            i.update(KOS.DT);
+            if (k % 60 === 0) {
+              out.push([k, b.x, b.y, b.heading, b.speed, b.heel, b.vx, b.vy, S.time, S.collected || 0, S.leg || 0, S.idx == null ? -1 : S.idx, S.phase, S.marks.length, S.pops ? S.pops.length : 0, S.items ? S.items.filter(x => x.taken).length : 0, S.dummy ? [S.dummy.x, S.dummy.y, S.dummy.picked] : null]);
+              if (on) KOS.View3D.frame(0.5);
+            }
+          }
+          return { out, active: KOS.View3D.active, layers: window.__v3dView ? window.__v3dView.debug.layers.size : 0 };
+        }, [id, on]);
+        await cx.close();
+        return Object.assign(r, { perr });
+      };
+      for (const id of ['sail.rings', 'sail.cleanup', 'sail.timetrial', 'school.steer', 'school.mob']) {
+        const off = await trace(id, false), on = await trace(id, true);
+        const same = JSON.stringify(off.out) === JSON.stringify(on.out);
+        const last = off.out[off.out.length - 1];
+        ok(on.active === true && on.layers >= 1 && off.active === false && off.out.length === 90 && same && off.perr.length === 0 && on.perr.length === 0, 'M5 B: trace equality ' + id + ': 90 s of sim time, 3D off and on give the same boat, score and state at every second (' + off.out.length + ' samples, ' + on.layers + ' layers; collected ' + last[9] + ', leg ' + last[10] + ', step ' + last[11] + ')' + (same ? '' : ' first difference at sample ' + off.out.findIndex((r, k) => JSON.stringify(r) !== JSON.stringify(on.out[k]))));
+      }
+    }
+    // ---- M5: the race look is unchanged: the marks the race draws cost the same draw calls and triangles as before the shared builders (numbers measured on the unmodified marks3d.js)
+    {
+      const RACE_BASE = { meshes: 43, tris: 4300, deltaCalls: 78, deltaTris: 6528 };
+      const cr = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+      await cr.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const pgr = await cr.newPage();
+      await pgr.goto(BASE);
+      await pgr.waitForFunction(() => window.KOS && KOS.App && KOS.Perf && KOS.View3D, null, { timeout: 20000 });
+      const r = await pgr.evaluate(async () => {
+        KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true });
+        KOS.App.play('race.opti.2', { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro();
+        await new Promise(q => setTimeout(q, 500)); KOS.View3D.set(true);
+        for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50));
+        for (let k = 0; k < 10; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+        await window.__v3dView.debug.sceneryReady;
+        const d = window.__v3dView.debug, m = d.marks, f = i.view3dFeed();
+        d.setPose({ x: f.course.marks[0].x + 30, y: f.course.marks[0].y + 30, eye: 6, tx: f.course.marks[0].x, ty: f.course.marks[0].y, th: 1 });
+        for (let k = 0; k < 5; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+        const info = d.renderer.info; info.autoReset = false;
+        const meas = () => { info.reset(); d.renderer.render(d.scene, d.camera); return { calls: info.render.calls, tris: info.render.triangles }; };
+        const full = meas(); m.group.visible = false; const without = meas(); m.group.visible = true;
+        let mm = 0, mt = 0; m.group.traverse(o => { if (o.isMesh || o.isInstancedMesh) { mm++; const g = o.geometry; mt += (g.index ? g.index.count : g.attributes.position.count) / 3 * (o.isInstancedMesh ? o.count : 1); } });
+        return { meshes: mm, tris: mt, deltaCalls: full.calls - without.calls, deltaTris: full.tris - without.tris, layers: d.layers.size, nMarks: m.items.length };
+      });
+      ok(r.meshes === RACE_BASE.meshes && r.tris === RACE_BASE.tris && r.deltaCalls === RACE_BASE.deltaCalls && r.deltaTris === RACE_BASE.deltaTris && r.layers === 0, 'M5 B: race marks at a fixed pose: ' + r.meshes + ' meshes, ' + r.tris + ' triangles, the marks cost ' + r.deltaCalls + ' draw calls / ' + r.deltaTris + ' triangles, equal to the unmodified builders (' + JSON.stringify(RACE_BASE) + '), and the race uses no layer');
+      await cr.close();
     }
     ok(errs.length === 0, 'B: no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
     await ctx.close();

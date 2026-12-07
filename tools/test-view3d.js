@@ -80,7 +80,7 @@ async function partA() {
 
   // eligibility: Optimist free sail only
   const el = ctx.KOS.View3D.eligible;
-  ok(el({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }) && el({ boat: '29er' }, { mode: 'sail', params: { kind: 'free' } }) && el({ boat: 'rib' }, { mode: 'sail', params: { kind: 'free' } }) && !el({ boat: 'rib' }, { mode: 'sail', params: { kind: 'rings' } }) && !el({ boat: 'opti' }, { mode: 'sail', params: { kind: 'rings' } }) && !el({ boat: 'opti' }, { mode: 'rings' }), 'eligible(): Optimist free sail');
+  ok(el({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }) && el({ boat: '29er' }, { mode: 'sail', params: { kind: 'free' } }) && el({ boat: 'rib' }, { mode: 'sail', params: { kind: 'free' } }) && el({ boat: 'opti' }, { mode: 'sail', params: { kind: 'rings' } }) && el({ boat: 'opti' }, { mode: 'sail', params: { kind: 'cleanup' } }) && el({ boat: 'opti' }, { mode: 'sail', params: { kind: 'timetrial' } }) && el({ boat: 'opti' }, { mode: 'school' }) && !el({ boat: 'opti' }, { mode: 'rings' }), 'eligible(): Optimist sail (free, rings, cleanup, timetrial) and school');
   ok(el({ boat: 'opti' }, { mode: 'race', boat: 'opti', params: {} }) && el({ boat: 'opti' }, { mode: 'race', boat: '29er', params: {} }) && !el({ boat: 'opti' }, { mode: 'race', boat: 'rib', params: {} }) && !el({ boat: 'opti', live: {} }, { mode: 'race', boat: 'opti', liveRace: true }) && !el({ boat: 'opti', live: { role: 'watch' } }, { mode: 'race', boat: 'opti' }), 'eligible(): races of a class with a model (Optimist, 29er), not the RIB, not a live race, not the watch role');
 
   // M1b: eligible() truth table (modes x kinds x classes x live x families), hasModel is static
@@ -94,9 +94,9 @@ async function partA() {
       const host = { boat }, a = { mode, params: kind ? { kind } : {} };
       if (live === 1) host.live = {}; if (live === 2) a.liveRace = true;
       const ribOk = boat !== 'rib' || (mode === 'sail' && fam === 'sail'); // M4: the RIB model is eligible in sail free-sail only
-      const want = !live && MODELED.includes(boat) && fam === mode && ribOk && ((mode === 'sail' && kind === 'free') || mode === 'race' || (fam === undefined && false));
+      const want = !live && MODELED.includes(boat) && fam === mode && ribOk && ((mode === 'sail' && !!kind) || mode === 'race' || mode === 'school'); // M5: every sail kind and school
       // family undefined falls back to the mode
-      const want2 = fam === undefined ? (!live && MODELED.includes(boat) && (boat !== 'rib' || mode === 'sail') && ((mode === 'sail' && kind === 'free') || mode === 'race')) : want;
+      const want2 = fam === undefined ? (!live && MODELED.includes(boat) && (boat !== 'rib' || mode === 'sail') && ((mode === 'sail' && !!kind) || mode === 'race' || mode === 'school')) : want;
       n++;
       if (V.eligible(host, a, fam) !== want2) bad.push([mode, kind, boat, live, fam].join('/'));
     }
@@ -527,7 +527,7 @@ async function loadEsm(rel) {
     fs.mkdirSync(path.join(esmDir, 'vendor'));
     fs.writeFileSync(path.join(esmDir, 'package.json'), '{"type":"module"}');
     for (const f of ['three.module.min.js', 'three.core.min.js']) fs.copyFileSync(path.join(ROOT, 'view3d/vendor', f), path.join(esmDir, 'vendor', f));
-    for (const f of ['scenery.js', 'club.js', 'skyline.js', 'rig.js', 'marks3d.js', 'effects.js', 'cameras.js', 'minimap.js']) fs.copyFileSync(path.join(ROOT, 'view3d', f), path.join(esmDir, f));
+    for (const f of ['scenery.js', 'club.js', 'skyline.js', 'rig.js', 'marks3d.js', 'effects.js', 'cameras.js', 'minimap.js', 'lights.js']) fs.copyFileSync(path.join(ROOT, 'view3d', f), path.join(esmDir, f));
     fs.mkdirSync(path.join(esmDir, 'boats'));
     for (const f of fs.readdirSync(path.join(ROOT, 'view3d/boats'))) fs.copyFileSync(path.join(ROOT, 'view3d/boats', f), path.join(esmDir, 'boats', f));
   }
@@ -636,8 +636,8 @@ async function partB() {
     ok(await page.evaluate(() => KOS.App.run.inst.view3dFeed().family === 'race' && KOS.App.run.inst.view3dFeed().classes.join() === 'opti'), 'M1b: the race feed carries family and classes');
     const f1 = await page.evaluate(() => { const i = KOS.App.run.inst, a = i.view3dFeed(), b = i.view3dFeed(); return a.boats === b.boats && a.layers === b.layers && a.hud === b.hud; });
     ok(f1, 'M1b: view3dFeed() does not allocate per call (same boats, layers and hud)');
-    await play('sail.rings'); await page.waitForTimeout(500);
-    ok(await page.evaluate(() => !KOS.View3D.active && !document.getElementById('view3d-canvas') && !document.querySelector('.kc [data-btn="view3d"]') && !document.body.hasAttribute('data-v3d')), 'M1b: 2D elsewhere: rings has no 3D, no button, no canvas');
+    await play('dock.opti.jetty'); await page.waitForTimeout(500);
+    ok(await page.evaluate(() => !KOS.View3D.active && !document.getElementById('view3d-canvas') && !document.querySelector('.kc [data-btn="view3d"]') && !document.body.hasAttribute('data-v3d')), 'M1b: 2D elsewhere: dock has no 3D (until M6), no button, no canvas');
     // per family writes: tap 2D in a race: race false, sail untouched, the legacy boolean follows only sail and race
     await play('race.opti.2'); await waitActive(page, true, 30000);
     await tap(page); await waitActive(page, false, 5000);
