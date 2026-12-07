@@ -760,7 +760,7 @@ async function partB() {
       // run the sim to the first leg; every boat moves and the sails follow boom/awa
       const snap = () => page.evaluate(() => { const i = KOS.App.run.inst; return i.boats.map(b => ({ x: b.x, y: b.y })); });
       const p0 = await snap();
-      await page.evaluate(() => { const i = KOS.App.run.inst; for (let k = 0; k < 60 * 60 && i.state.phase !== 'race'; k++) i.update(KOS.DT); for (let k = 0; k < 60 * 25; k++) i.update(KOS.DT); KOS.View3D.frame(0.5); KOS.View3D.frame(0.5); });
+      await page.evaluate(() => { const i = KOS.App.run.inst; for (let k = 0; k < 60 * 60 && i.state.phase !== 'race'; k++) i.update(KOS.DT); for (let k = 0; k < 60 * 25; k++) i.update(KOS.DT); for (let k = 0; k < 60 * 120 && i.boat.rc.leg < 1; k++) i.update(KOS.DT); KOS.View3D.frame(0.5); KOS.View3D.frame(0.5); }); // the autopilot may need longer than 25 s to cross the line (seeded per run)
       const p1 = await snap();
       ok(p1.length === 6 && p1.every((p, i) => Math.hypot(p.x - p0[i].x, p.y - p0[i].y) > 3), 'race: all 6 boats moved (' + p1.length + ' boats)');
       const rig = await page.evaluate(() => {
