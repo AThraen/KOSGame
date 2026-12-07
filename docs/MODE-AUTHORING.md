@@ -246,6 +246,13 @@ mode still works without `KOS.View3D` (and in a live race, where 3D is off):
 M4 draws three types (more arrive with M5-M10): `vessels` `{x, y, heading, speed, L, B, kind: 'motor'|'fish'|'ferry'|'ship', color?}` (models scaled to `L` x `B`, bow wave and stern wake by `speed`, running lights from `feed.night()`),
 `people` `{x, y, kind: 'swimmer'|'coach'|'mob'|'sup'|'flamingo'|'dockhand', heading, cap?, ph, state?, z?}` and `fixed` `{x, y, z?, kind: 'pole'|'bollard'|'cleat'|'mooringBuoy'|'fender', heading?}`. Keep `key` stable and cache the `layers` array like `boats`.
 
+**Marks, lines, pickups, zones (M5).** Four more layer types, each a lazy file `view3d/layers/<type>.js`:
+- `marks` `{x, y, kind, label?, light?, scale?, heading?, taken?}`: kinds `orange yellow pin committee finish` (built by the race's own builders in `marks3d.js`, so a race looks as before) and `port stbd safe cardN/E/S/W special isolated swim`. `scale` 1.6 is full size (the school pops a new mark in from 0); `light: 'Fl W 3s'` blinks at night (`view3d/lights.js`, the parser the scenery shares). Add and remove marks in your own array at runtime.
+- `lines` `{a: {x, y}, b: {x, y}, kind: 'start'|'finish'|'path'|'gate'}` or `{pts: [{x, y}...], kind}`: a rope of floats like a race line; change `kind` live (start to finish) and move `a` / `b` live (the easy-assist path).
+- `pickups` `{x, y, kind, taken, ph, rot, r, xm?}`: `ring` (a ring with an `xm` colour is a present, `'star'` the finale), `bottle can bag ball crate duck`. `taken` hides it; with `opts: {popping: true}` the element's own `t` (0..0.5 s) is the collect pop (scale, lift, fade): sail passes `S.pops` as a second layer.
+- `zones` `{type: 'ring'|'disc'|'sector'|'box'|'poly', x, y, r | w h rot | h1 h2 | pts, color, dash?, fill?, pulse?, active?}`: flat decals that follow the waves; keep one element object and update its fields.
+Where the 2D drawing code holds geometry that exists only inside a `draw*` function, extract a pure helper first and capture a golden fixture BEFORE the edit (see `tools/capture-school-golden.js`: `school.js` now has `zoneInfo`, `turnInfo`, `eightPath`). The school's heading sector and turn arrow are not drawn in the world in 3D; `feed.hud.extra()` returns `{sector: {h1, h2, inside, key}|null, turn: {to, dir}|null}` and the compass ribbon draws a green (inside) or white wedge and a gold marker. `feed.hud.nextMark()` for a pickup hunt returns the nearest target with `label: null`.
+
 ## 9. Rules of thumb
 
 - Simulation state lives in your instance and moves only in `update(dt)`. Don't use wall-clock time or `setTimeout` for

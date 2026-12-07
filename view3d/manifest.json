@@ -1,5 +1,5 @@
 {
- "v3": "ca14ee67f0b4",
+ "v3": "66d3ec4abb56",
  "files": [
   "CREDITS.md",
   "boats/classes.json",
@@ -26,9 +26,14 @@
   "layers/common.js",
   "layers/fixed.js",
   "layers/host.js",
+  "layers/lines.js",
+  "layers/marks.js",
   "layers/people.js",
+  "layers/pickups.js",
   "layers/schema.js",
   "layers/vessels.js",
+  "layers/zones.js",
+  "lights.js",
   "marks3d.js",
   "minimap.js",
   "ocean.js",
