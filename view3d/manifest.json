@@ -1,5 +1,5 @@
 {
- "v3": "66d3ec4abb56",
+ "v3": "baebef9da484",
  "files": [
   "CREDITS.md",
   "boats/classes.json",
@@ -30,6 +30,7 @@
   "layers/marks.js",
   "layers/people.js",
   "layers/pickups.js",
+  "layers/ropes.js",
   "layers/schema.js",
   "layers/vessels.js",
   "layers/zones.js",

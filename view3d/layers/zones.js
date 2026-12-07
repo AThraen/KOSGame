@@ -1,7 +1,7 @@
 // KØS SEJL 3D - layers/zones.js: the `zones` layer (modes spec 3.2): flat translucent decals on the water: target rings, stop discs, boxes, headings sectors, polygons.
 //   element { type: 'ring'|'disc'|'sector'|'box'|'poly', x, y, r | w, h, rot, color, dash?, fill?, active?, pulse?, h1?, h2?, pts? }   live objects of the mode; game metres, radians
 //   ring: a rim of radius r (dash: broken); disc: a filled disc (rim too); sector: a fan from heading h1 to h2 (shorter way round) of radius r;
-//   box: w x h rectangle turned by rot (rim, and fill when fill); poly: pts [{x, y}] (rim, and fill when fill).
+//   box: w x h rectangle turned by rot (rim, dashed when dash, and fill when fill): a berth tolerance box and a hull-shaped outline in dock; poly: pts [{x, y}] (rim, dashed when dash, and fill when fill).
 //   color: '#rrggbb' or a number; fill: opacity of the fill 0..1 (disc default 0.3); pulse: the zone breathes (+-6 percent at 5 rad/s); active === false hides it.
 // The decals follow the waves vertex by vertex (the water is displaced), sit just above the surface and never write depth (polygonOffset, depthWrite false), so a boat is drawn over them.
 // A change in shape (r, w, h, dash, fill, points) rebuilds the geometry; a moved zone only rewrites vertex heights. Keyed by element identity (host.syncList).
@@ -20,6 +20,17 @@ function rimGeometry(segs, w) {
     idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
   }
   return { xz, idx };
+}
+// the segments of a closed outline c [[x, z], ...]; dash: pieces of about 0.55 m, every other one left out
+function outlineSegs(c, dash) {
+  const s = [];
+  for (let i = 0; i < c.length; i++) {
+    const a = c[i], b = c[(i + 1) % c.length];
+    if (!dash) { s.push([a[0], a[1], b[0], b[1]]); continue; }
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(2, Math.round(len / 0.55));
+    for (let k = 0; k < n; k += 2) { const t0 = k / n, t1 = Math.min(1, (k + 1.04) / n); s.push([a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0, a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1]); }
+  }
+  return s;
 }
 function circleSegs(r, n, dash) { const s = []; for (let i = 0; i < n; i++) { if (dash && i % 2) continue; const a0 = i / n * TAU, a1 = (i + 1.04) / n * TAU; s.push([Math.cos(a0) * r, Math.sin(a0) * r, Math.cos(a1) * r, Math.sin(a1) * r]); } return s; }
 function fanGeometry(cx, cz, pts) { const xz = [cx, cz], idx = []; for (const p of pts) xz.push(p[0], p[1]); for (let i = 1; i + 1 < xz.length / 2; i++) idx.push(0, i, i + 1); return { xz, idx }; }
@@ -43,16 +54,16 @@ export function shapeOf(el, nSeg) {
     rim = rimGeometry(segs, RIM); fill = fanGeometry(0, 0, p); fo = f || 0.25;
   } else if (type === 'box') {
     const w = (el.w || 1) / 2, h = (el.h || 1) / 2, c = [[-w, -h], [w, -h], [w, h], [-w, h]];
-    rim = rimGeometry(c.map((p, i) => [p[0], p[1], c[(i + 1) % 4][0], c[(i + 1) % 4][1]]), RIM);
+    rim = rimGeometry(outlineSegs(c, !!el.dash), RIM);
     if (f > 0) { fill = { xz: c.flat(), idx: [0, 1, 2, 0, 2, 3] }; }
   } else if (type === 'poly' && el.pts && el.pts.length > 2) {
     const c = el.pts.map(p => [p.x, p.y]);
-    rim = rimGeometry(c.map((p, i) => [p[0], p[1], c[(i + 1) % c.length][0], c[(i + 1) % c.length][1]]), RIM);
+    rim = rimGeometry(outlineSegs(c, !!el.dash), RIM);
     if (f > 0) { const tri = THREE.ShapeUtils.triangulateShape(el.pts.map(p => new THREE.Vector2(p.x, p.y)), []); fill = { xz: c.flat(), idx: tri.flat() }; }
   }
   return { rim, fill, fillOpacity: fill ? (fo || f) : 0 };
 }
-const keyOf = el => [el.type, el.r, el.w, el.h, el.h1, el.h2, !!el.dash, el.fill, el.pts ? el.pts.length + ':' + el.pts.reduce((s, p) => s + p.x * 3 + p.y * 7, 0).toFixed(2) : ''].join('|');
+const keyOf = el => [el.type, el.color, el.r, el.w, el.h, el.h1, el.h2, !!el.dash, el.fill, el.pts ? el.pts.length + ':' + el.pts.reduce((s, p) => s + p.x * 3 + p.y * 7, 0).toFixed(2) : ''].join('|');
 
 export function create(_THREE, ctx) {
   const group = new THREE.Group();
@@ -78,7 +89,7 @@ export function create(_THREE, ctx) {
     const el = o.el, col = colorOf(el.color), sh = shapeOf(el);
     o.key = keyOf(el);
     if (sh.fill) o.meshes.push(meshOf(sh.fill, matOf(col, sh.fillOpacity), false));
-    if (sh.rim) o.meshes.push(meshOf(sh.rim, matOf(col, 0.9), !!el.dash));
+    if (sh.rim) o.meshes.push(meshOf(sh.rim, matOf(col, 0.9), !!el.dash && (el.type === 'ring' || el.type === 'disc'))); // only a round rim crawls; a dashed box or outline stays put
   }
   const make = el => { const o = { el, key: '', meshes: [] }; build(o); return o; };
   const drop = o => { for (const m of o.meshes) { removeFrom(m); m.geometry.dispose(); } o.meshes.length = 0; };
