@@ -1195,11 +1195,24 @@
         if (tr) drawTurn(ctx, sc, tr);
       }
     }
+    // pure geometry of a heading sector (3D reads it for the compass ribbon, drawZone draws from it): headings of both edges and of the middle, is the boat inside, point-of-sail key
+    function zoneInfo(z) {
+      const h1 = H(z.side * z.lo), h2 = H(z.side * z.hi), hm = H(z.side * (z.lo + z.hi) / 2);
+      const inside = Math.abs(U.angDiff(boat.heading, hm)) <= R((z.hi - z.lo) / 2 + tol);
+      const key = z.lo >= 155 ? 'run' : z.lo >= 110 ? 'broad' : z.lo >= 70 ? 'beam' : 'close';
+      return { h1, h2, hm, inside, key };
+    }
+    // pure geometry of a turn arrow: it starts at a0 = heading - 90 deg and sweeps `sweep` radians in the direction tr.dir towards tr.to
+    function turnInfo(tr) {
+      const a0 = boat.heading - Math.PI / 2;
+      let sweep = U.wrapPi(tr.to - boat.heading);
+      if (tr.dir > 0 && sweep < 0) sweep += TAU; else if (tr.dir < 0 && sweep > 0) sweep -= TAU;
+      return { a0, sweep };
+    }
     function drawZone(ctx, sc, z) {
       const mpp = sc.mpp, Rz = Math.max(cls.length * 2.4, 74 * mpp);
-      const h1 = H(z.side * z.lo), h2 = H(z.side * z.hi), hm = H(z.side * (z.lo + z.hi) / 2);
+      const zi = zoneInfo(z), h1 = zi.h1, h2 = zi.h2, hm = zi.hm, inside = zi.inside;
       const a1 = h1 - Math.PI / 2, a2 = h2 - Math.PI / 2;
-      const inside = Math.abs(U.angDiff(boat.heading, hm)) <= R((z.hi - z.lo) / 2 + tol);
       const cw = U.wrapPi(a2 - a1) > 0;
       ctx.save(); ctx.translate(boat.x, boat.y);
       const g = ctx.createRadialGradient(0, 0, Rz * 0.25, 0, 0, Rz);
@@ -1216,7 +1229,7 @@
       const px = -v.y, py = v.x; ctx.fillStyle = ctx.strokeStyle;
       ctx.beginPath(); ctx.moveTo(v.x * (L1 + hs), v.y * (L1 + hs)); ctx.lineTo(v.x * L1 + px * hs * 0.7, v.y * L1 + py * hs * 0.7); ctx.lineTo(v.x * L1 - px * hs * 0.7, v.y * L1 - py * hs * 0.7); ctx.closePath(); ctx.fill();
       // label (which point of sail)
-      const key = z.lo >= 155 ? 'run' : z.lo >= 110 ? 'broad' : z.lo >= 70 ? 'beam' : 'close';
+      const key = zi.key;
       const lv = U.vec(hm), lr = Rz * 1.12 + 22 * mpp;
       if (scene._tilt) scene.upright(ctx, boat.x + lv.x * lr, boat.y + lv.y * lr, 0); // tilted: the point-of-sail label stands upright at its world anchor
       else { ctx.translate(lv.x * lr, lv.y * lr); ctx.scale(mpp, mpp); }
@@ -1227,9 +1240,7 @@
     }
     function drawTurn(ctx, sc, tr) {
       const mpp = sc.mpp, Rt = Math.max(cls.length * 1.7, 52 * mpp);
-      const a0 = boat.heading - Math.PI / 2;
-      let sweep = U.wrapPi(tr.to - boat.heading);
-      if (tr.dir > 0 && sweep < 0) sweep += TAU; else if (tr.dir < 0 && sweep > 0) sweep -= TAU;
+      const ti = turnInfo(tr), a0 = ti.a0, sweep = ti.sweep;
       if (Math.abs(sweep) < 0.08) return;
       ctx.save(); ctx.translate(boat.x, boat.y);
       ctx.strokeStyle = 'rgba(255,214,94,0.95)'; ctx.lineWidth = Math.max(0.25, 5 * mpp); ctx.lineCap = 'round';
@@ -1241,18 +1252,24 @@
       ctx.beginPath(); ctx.moveTo(ex + tx * hs, ey + ty * hs); ctx.lineTo(ex - ty * hs * 0.6, ey + tx * hs * 0.6); ctx.lineTo(ex + ty * hs * 0.6, ey - tx * hs * 0.6); ctx.closePath(); ctx.fill();
       ctx.restore();
     }
+    // the figure-of-eight guide as points (the lesson has no data for it: A and B are only the two buoys): a lemniscate of half-width 33 kD round the school centre (3D draws it as a dotted path)
+    function eightPath() {
+      const a = 33 * kD, pts = [];
+      for (let i = 0; i <= 120; i++) {
+        const q = i / 120 * TAU, d = 1 + Math.sin(q) * Math.sin(q);
+        const xr = a * Math.cos(q) / d, yu = -a * Math.sin(q) * Math.cos(q) / d * 1.1;   // along RT / UP
+        pts.push({ x: C.x + RT.x * xr + UP.x * yu, y: C.y + RT.y * xr + UP.y * yu });
+      }
+      return pts;
+    }
     function drawEight(ctx, sc) {
-      const mpp = sc.mpp, a = 33 * kD, sgn = S.eightDir ? -S.eightDir : 1;
+      const mpp = sc.mpp, sgn = S.eightDir ? -S.eightDir : 1;
       ctx.save();
       ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = Math.max(0.2, 3 * mpp); ctx.setLineDash([8 * mpp, 8 * mpp]);
       ctx.lineDashOffset = sc.t * 14 * mpp * sgn;
       ctx.beginPath();
-      for (let i = 0; i <= 120; i++) {
-        const q = i / 120 * TAU, d = 1 + Math.sin(q) * Math.sin(q);
-        const xr = a * Math.cos(q) / d, yu = -a * Math.sin(q) * Math.cos(q) / d * 1.1;   // along RT / UP
-        const x = C.x + RT.x * xr + UP.x * yu, y = C.y + RT.y * xr + UP.y * yu;
-        if (i) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-      }
+      const pts = eightPath();
+      for (let i = 0; i < pts.length; i++) { if (i) ctx.lineTo(pts[i].x, pts[i].y); else ctx.moveTo(pts[i].x, pts[i].y); }
       ctx.stroke(); ctx.restore();
     }
     function drawDummy(ctx, sc) {
