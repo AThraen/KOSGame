@@ -102,10 +102,12 @@
     if (settings().view3dOn === false || store.get('view3dQ', null) === 'off') return false;
     return predicate({ protocol: root.location.protocol, variant: KOS.World.variant, webgl2: webgl2(), perfLevel: perfLevel(), deviceMemory: nav.deviceMemory, failed });
   };
-  // v1: the Optimist in free sailing only (rings, clean-up, time trial and school levels get no button; races come in step S8)
+  // v1: the Optimist in free sailing and in races (never a live race, which also covers the watch role); rings, clean-up, time trial and school levels get no button
   V.eligible = function (host, activity) {
     const a = activity || (host && host.activity) || {};
-    return !!host && host.boat === 'opti' && a.mode === 'sail' && (a.params || {}).kind === 'free';
+    if (!host || a.liveRace || host.live) return false;
+    if (a.mode === 'race') return (a.boat || host.boat) === 'opti';
+    return host.boat === 'opti' && a.mode === 'sail' && (a.params || {}).kind === 'free';
   };
   const settings = () => { try { return KOS.Storage.settings(); } catch (e) { return {}; } };
   V.wanted = function () { return settings().view3d === true; };
@@ -156,7 +158,7 @@
   V.attach = function (inst, host) {
     cur = { inst, host, view: null, canvas: null, chip: null, token: 0 };
     syncButton();
-    if (V.wanted() && V.available() && V.eligible(host)) V.set(true);
+    if (V.wanted() && V.available()) V.set(true); // the mode attaches only when it found itself eligible
   };
 
   V.set = function (on) {

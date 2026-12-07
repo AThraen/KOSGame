@@ -440,6 +440,9 @@
 
     const extra = [{ id: 'ff', icon: 'forward', labelKey: 'race.btn.ff', key: 'G' }, { id: 'layl', icon: 'compass', labelKey: 'race.btn.layl', key: 'L' }].filter(x => !LIVE || x.id !== 'ff'); // no fast-forward on a shared clock
     if (assist !== 'easy') extra.push({ id: 'turn', icon: 'turn', labelKey: 'input.turn', key: 'T' });
+    // 3D view (view-3d spec 5.5): the Optimist in a race that is not live; the round button here and an item in the portrait menu below
+    const v3d = !!(KOS.View3D && !LIVE && clsId === 'opti' && KOS.View3D.available() && KOS.View3D.eligible(host, activity));
+    if (v3d) extra.push({ id: 'view3d', icon: 'cube', labelKey: 'view3d.btn.aria', key: 'V' });
     const NOCTRL = { on() {}, emit() {}, highlight() {}, detach() {}, setSheet() {}, setIdealSheet() {}, state: {} };
     const ctrl = WATCH ? NOCTRL : KOS.Input.attach(host.layer, Object.assign({
       layout: 'sail', spinnaker: cls.hasSpinnaker !== 'none', spinnakerKind: cls.hasSpinnaker === 'asym' ? 'asym' : 'spi',
@@ -449,6 +452,7 @@
     ctrl.on('ff', () => { if (!LIVE && S.phase === 'pre' && S.clock < -14) { S.ff = !S.ff; sfx('whoosh', { vol: 0.5 }); ctrl.highlight('ff', S.ff); } });
     ctrl.on('layl', () => { S.laylines = !S.laylines; sfx('rigClick'); ctrl.highlight('layl', S.laylines); if (S.laylines) tip('laylines'); });
     ctrl.on('turn', () => { if (S.pen) { S.pen.auto = true; sfx('tap'); } });
+    if (v3d) ctrl.on('view3d', () => KOS.View3D.set(!KOS.View3D.active));
     ctrl.highlight('layl', S.laylines);
     host.layer.classList.add('race-layer');
     // portrait phones: spol frem / laylines live in the ⋯ menu (css hides the round buttons there); 'turn' stays on screen while a penalty is owed
@@ -456,6 +460,7 @@
       { id: 'ff', icon: 'forward', labelKey: 'race.btn.ff', show: () => !LIVE && S.phase === 'pre' && S.clock < -14, on: () => S.ff, run: () => ctrl.emit('ff') },
       { id: 'layl', icon: 'compass', labelKey: 'race.btn.layl', on: () => S.laylines, run: () => ctrl.emit('layl') },
     ];
+    if (v3d) host.menuItems.push({ id: 'view3d', icon: 'cube', labelKey: 'view3d.btn.aria', show: () => KOS.View3D.available(), on: () => KOS.View3D.active, run: () => KOS.View3D.set(!KOS.View3D.active) });
 
     const hud = KOS.UI.hud(host.layer, WATCH ? ['wind', 'timer'] : ['wind', 'speed', 'timer', 'place']);
     const panel = document.createElement('div');
@@ -1933,6 +1938,7 @@
     }
 
     function render(alpha) {
+      if (KOS.View3D && KOS.View3D.frame(alpha)) return; // 3D drew this frame (never in a live race)
       for (const b of remotes) if (b.drawDx || b.drawDy) { b.x += b.drawDx; b.y += b.drawDy; } // remote boats are drawn with the visual easing
       try { scene.render(alpha); } finally { for (const b of remotes) if (b.drawDx || b.drawDy) { b.x -= b.drawDx; b.y -= b.drawDy; } }
     }
@@ -1949,6 +1955,7 @@
     const snapOn = LIVE && !WATCH ? e => { if (e.type === 'pagehide' || document.hidden) saveSnap(); } : null;
     if (snapOn) { window.addEventListener('pagehide', snapOn); document.addEventListener('visibilitychange', snapOn); }
     function destroy() {
+      if (KOS.View3D) KOS.View3D.detach();
       destroyed = true;
       if (wakeVis) document.removeEventListener('visibilitychange', wakeVis);
       try { if (wakeLock) wakeLock.release().catch(() => {}); } catch (e) { /* ignore */ }
@@ -1977,9 +1984,25 @@
       scene.destroy();
       try { KOS.Audio.ambient(null); KOS.Audio.engine(null); } catch (e) { /* optional */ }
     }
+    // the read-only feed the 3D view draws from (view-3d spec 5.3): live references, no copies; marks, lines and the next mark come from the course itself
+    function view3dFeed() {
+      return {
+        venue, wind, boats, me, course, marks: course.marks, state: S, assist, clsId, t: env.t,
+        hud: {
+          nextMark() {
+            const it = me.rc && me.rc.finT == null ? seq[me.rc.leg] : null;
+            if (!it) return null;
+            const p = ptOf(it);
+            return { x: p.x, y: p.y, label: it.type === 'mark' ? it.m.label : it.type, leg: me.rc.leg, kind: it.type === 'mark' ? it.m.kind : it.type };
+          },
+          place() { return S.place; },
+          raceT() { return S.raceT; },
+        },
+      };
+    }
     function pause() { hideCoach(); try { KOS.Audio.ambient(null); } catch (e) { /* optional */ } }
     function resume() { ambient(); }
-    function onResize() { scene.resize(); if (WATCH && S.follow) watchZoom(); else if (WATCH || S.introT < 3.2) fitCourse(); else applyZoom(); }
+    function onResize() { scene.resize(); if (KOS.View3D) KOS.View3D.resize(); if (WATCH && S.follow) watchZoom(); else if (WATCH || S.introT < 3.2) fitCourse(); else applyZoom(); }
 
     // ---- test hooks: autopilot (KOS.AI sails the player's boat, start sequence included) and skipIntro
     let autopilot = null;
@@ -2003,6 +2026,8 @@
       courseInfo() { return { kinds: seq.map((_, i) => legKind(i)), course: P.course, laps: P.laps, marks: marks.map(m => m.id), seq: seq.map(it => it.type === 'mark' ? it.m.id : it.type + (it.dir ? ':' + it.dir : '')) }; },
     };
 
-    return { start, update, render, destroy, pause, resume, onResize, boat: me, boats, scene, state: S, ctrl, setAutopilot, skipIntro, debug, live: LIVE ? { remotes, goOffline, predict: b => (b.buf.stamped ? { x: b.x, y: b.y } : predictRemote(b, LIVE.serverNow())), netInfo: () => remotes.map(b => Object.assign({ rid: b.rid, name: b.short, lost: !!b.lost }, b.buf.info(LIVE.serverNow()))), get unofficial() { return !!S.unofficial; }, told: m => onFoulMsg(m) } : null, get controls() { return controls; } };
+    const inst = { start, update, render, destroy, pause, resume, onResize, boat: me, boats, scene, state: S, ctrl, setAutopilot, skipIntro, view3dFeed, debug, live: LIVE ? { remotes, goOffline, predict: b => (b.buf.stamped ? { x: b.x, y: b.y } : predictRemote(b, LIVE.serverNow())), netInfo: () => remotes.map(b => Object.assign({ rid: b.rid, name: b.short, lost: !!b.lost }, b.buf.info(LIVE.serverNow()))), get unofficial() { return !!S.unofficial; }, told: m => onFoulMsg(m) } : null, get controls() { return controls; } };
+    if (v3d) KOS.View3D.attach(inst, host);
+    return inst;
   }
 })(typeof window !== 'undefined' ? window : globalThis);

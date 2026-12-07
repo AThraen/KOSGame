@@ -79,7 +79,17 @@ async function partA() {
 
   // eligibility: Optimist free sail only
   const el = ctx.KOS.View3D.eligible;
-  ok(el({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }) && !el({ boat: 'tera' }, { mode: 'sail', params: { kind: 'free' } }) && !el({ boat: 'opti' }, { mode: 'sail', params: { kind: 'rings' } }) && !el({ boat: 'opti' }, { mode: 'race', params: {} }), 'eligible(): Optimist and sail free only');
+  ok(el({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }) && !el({ boat: 'tera' }, { mode: 'sail', params: { kind: 'free' } }) && !el({ boat: 'opti' }, { mode: 'sail', params: { kind: 'rings' } }) && !el({ boat: 'opti' }, { mode: 'rings' }), 'eligible(): Optimist free sail');
+  ok(el({ boat: 'opti' }, { mode: 'race', boat: 'opti', params: {} }) && !el({ boat: 'opti' }, { mode: 'race', boat: 'tera', params: {} }) && !el({ boat: 'opti', live: {} }, { mode: 'race', boat: 'opti', liveRace: true }) && !el({ boat: 'opti', live: { role: 'watch' } }, { mode: 'race', boat: 'opti' }), 'eligible(): Optimist races, not another class, not a live race, not the watch role');
+
+  // S8: the boat registry (spec 9): the Optimist is registered with its dims, an unknown class falls back to generic (unreachable in v1)
+  {
+    const R = await loadEsm('view3d/boats/registry.js');
+    ok(R.has('opti') && R.has('generic') && R.get('opti').dims.length === 2.31 && R.get('opti').dims.beam === 1.13, 'registry: opti registered, LOA 2.31 m, beam 1.13 m');
+    ok(R.get('hboat') === R.get('generic') && R.get(undefined) === R.get('generic') && R.get('opti') !== R.get('generic'), 'registry: an unregistered class falls back to generic');
+    const seen = []; R.register('probe', { build: () => seen.push(1), dims: {} });
+    ok(R.get('probe').dims && R.has('probe'), 'registry: register() adds a class without touching any other file');
+  }
 
   // size budget
   const size = walk('view3d').reduce((n, f) => n + fs.statSync(path.join(ROOT, f)).size, 0);
@@ -285,7 +295,9 @@ async function loadEsm(rel) {
     fs.mkdirSync(path.join(esmDir, 'vendor'));
     fs.writeFileSync(path.join(esmDir, 'package.json'), '{"type":"module"}');
     for (const f of ['three.module.min.js', 'three.core.min.js']) fs.copyFileSync(path.join(ROOT, 'view3d/vendor', f), path.join(esmDir, 'vendor', f));
-    for (const f of ['scenery.js', 'skyline.js']) fs.copyFileSync(path.join(ROOT, 'view3d', f), path.join(esmDir, f));
+    for (const f of ['scenery.js', 'skyline.js', 'rig.js', 'marks3d.js', 'effects.js']) fs.copyFileSync(path.join(ROOT, 'view3d', f), path.join(esmDir, f));
+    fs.mkdirSync(path.join(esmDir, 'boats'));
+    for (const f of fs.readdirSync(path.join(ROOT, 'view3d/boats'))) fs.copyFileSync(path.join(ROOT, 'view3d/boats', f), path.join(esmDir, 'boats', f));
   }
   const f = rel.replace(/^view3d\//, '');
   return import(require('url').pathToFileURL(path.join(esmDir, f)).href);
@@ -537,6 +549,86 @@ async function partB() {
       ok(await page.evaluate(() => { const c = window.__v3dView.debug.scenery.stats(); return c.chimneys === 3 && c.buildings > 3000 && c.lights === 5; }), 'S7: the live scene has 3 chimneys, over 3000 buildings and 5 lights');
       ok(reqs.filter(u => u.includes('/view3d/data/')).length === 2 && reqs.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')), 'S7: still only the two same-origin data files, no third-party request');
       ok(errs.length === 0, 'S7 scenery session: no console.error / pageerror / failed request' + (errs.length ? ' (' + errs.slice(0, 4).join(' | ') + ')' : ''));
+      await ctx.close();
+    }
+
+    // ---- 3. S8: boats, rig, marks and the race button (single-player triangle, Optimist, autopilot; another class shows no button)
+    {
+      const errs = [], reqs = [];
+      const ctx = await browser.newContext(Object.assign({}, DESK));
+      await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const page = await openPage(ctx, BASE + '#perf=3', errs, reqs);
+      const race = async id => {
+        await page.evaluate(id => { KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, view3d: false }); KOS.App.play(id, { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro(); }, id);
+        await page.waitForTimeout(400);
+      };
+      await race('race.opti.2'); // triangle, 5 AI boats
+      ok(!!(await page.$('.kc [data-btn="view3d"]')), 'race: the round 3D button exists for an Optimist race');
+      ok(await page.evaluate(() => { const m = KOS.App.run.host.menuItems.find(x => x.id === 'view3d'); return !!m && m.show() && m.on() === false; }), 'race: the portrait menu has a 3D item');
+      await page.evaluate(() => KOS.App.run.inst.setAutopilot(true));
+      await tap(page); await waitActive(page, true);
+      ok((await nonBlank(page, 30)) >= 20, 'race: 3D frames are drawn');
+      // run the sim to the first leg; every boat moves and the sails follow boom/awa
+      const snap = () => page.evaluate(() => { const i = KOS.App.run.inst; return i.boats.map(b => ({ x: b.x, y: b.y })); });
+      const p0 = await snap();
+      await page.evaluate(() => { const i = KOS.App.run.inst; for (let k = 0; k < 60 * 60 && i.state.phase !== 'race'; k++) i.update(KOS.DT); for (let k = 0; k < 60 * 25; k++) i.update(KOS.DT); KOS.View3D.frame(0.5); KOS.View3D.frame(0.5); });
+      const p1 = await snap();
+      ok(p1.length === 6 && p1.every((p, i) => Math.hypot(p.x - p0[i].x, p.y - p0[i].y) > 3), 'race: all 6 boats moved (' + p1.length + ' boats)');
+      const rig = await page.evaluate(() => {
+        const i = KOS.App.run.inst, v = window.__v3dView.debug.views, out = [];
+        for (const b of i.boats) {
+          const m = v.get(b); if (!m) { out.push(null); continue; }
+          const bp = m.model.full.boomPivot;
+          out.push({ vis: m.model.root.visible, px: m.model.root.position.x === b.x && m.model.root.position.z === b.y, boom: bp.rotation.y, want: b.boom, awa: b.awa, aws: b.aws });
+        }
+        return out;
+      });
+      ok(rig.every(r => r && r.vis && r.px), 'race: every boat has a posed model at its physics position');
+      ok(rig.every(r => r && Math.abs(r.boom - r.want) < 1e-9) && rig.some(r => Math.abs(r.want) > 0.2), 'race: the sail boom follows the physics boom angle (' + rig.map(r => r && r.want.toFixed(2)).join(' ') + ')');
+      ok(await page.evaluate(() => { const i = KOS.App.run.inst; return i.boats.every(b => b.cls.id === 'opti' && Number.isFinite(b.awa) && Number.isFinite(b.aws)); }), 'race: awa and aws are live physics numbers');
+      // marks: every course.marks buoy is a three object at exactly the course's own position
+      const mk = await page.evaluate(() => {
+        const f = KOS.App.run.inst.view3dFeed(), c = f.course, it = window.__v3dView.debug.marks.items;
+        const want = c.marks.concat([c.pin, c.com], c.fpin ? [c.fpin, c.fcom] : []);
+        const exact = want.every(m => it.some(o => o.id === m.id && o.obj.position.x === m.x && o.obj.position.z === m.y));
+        return { n: it.length, want: want.length, exact, same: f.marks === c.marks, next: f.hud.nextMark(), place: f.hud.place(), raceT: f.hud.raceT(), me: f.me === KOS.App.run.inst.boat, clsId: f.clsId };
+      });
+      ok(mk.n === mk.want && mk.exact, 'race: mark, pin and committee objects sit exactly at course.marks / pin / com / fpin / fcom (' + mk.n + ' objects)');
+      ok(mk.same && mk.me && mk.clsId === 'opti' && mk.raceT > 0 && mk.place >= 1 && mk.next && mk.next.leg >= 1 && Number.isFinite(mk.next.x), 'race: the feed (marks alias, me, clsId, hud.nextMark/place/raceT) is wired (' + JSON.stringify(mk.next) + ')');
+      ok(await page.evaluate(() => { const i = KOS.App.run.inst, f = i.view3dFeed(), n = f.hud.nextMark(), p = f.course.ptOf(f.course.seq[i.boat.rc.leg]), b = window.__v3dView.debug.marks.beacon; return n.x === p.x && n.y === p.y && b.visible && b.position.x === p.x && b.position.z === p.y; }), 'race: the next-mark beacon stands on seq[me.rc.leg] via course.ptOf');
+      // hidden boats are skipped, ghosts are drawn at half opacity at high
+      const hg = await page.evaluate(() => {
+        const i = KOS.App.run.inst, v = window.__v3dView.debug.views, b1 = i.boats[1], b2 = i.boats[2];
+        b1.hidden = true; b2.ghost = true; KOS.View3D.frame(0.5);
+        const r = { hidden: v.get(b1).model.root.visible, ghost: v.get(b2).model.ghost, op: v.get(b2).model.full.sailMat.opacity };
+        b1.hidden = false; b2.ghost = false; KOS.View3D.frame(0.5);
+        r.back = v.get(b1).model.root.visible && !v.get(b2).model.ghost && v.get(b2).model.full.sailMat.opacity === 1;
+        return r;
+      });
+      ok(hg.hidden === false && hg.ghost === true && hg.op === 0.5 && hg.back, 'race: a hidden boat is skipped, a ghost is drawn at 50% and restored (' + JSON.stringify(hg) + ')');
+      // 2D unchanged: back to 2D draws the 2D scene again (checked mid-race: after the finish the results screen takes over), then 3D again
+      await page.evaluate(() => { const sc = KOS.App.run.inst.scene, o = sc.render.bind(sc); window.__r2d = 0; sc.render = a => { window.__r2d++; return o(a); }; });
+      await page.keyboard.press('v'); await waitActive(page, false, 5000); await page.waitForTimeout(500);
+      ok(await page.evaluate(() => window.__r2d >= 5 && !document.getElementById('view3d-canvas') && getComputedStyle(document.getElementById('game-canvas')).visibility === 'visible'), 'race: back to 2D, the 2D scene draws again');
+      await tap(page); await waitActive(page, true, 10000);
+      ok((await nonBlank(page, 20)) >= 14, 'race: 3D draws again after a 2D round trip');
+      // the whole race: boats that have finished head for course.park (and ease off near it), stay posed; hud.nextMark() is null after the finish.
+      // The sim stops a short while after the player's finish (results), so the parking is measured over that window.
+      const fin = await page.evaluate(() => {
+        const i = KOS.App.run.inst, park = i.view3dFeed().course.park, dp = b => Math.hypot(b.x - park.x, b.y - park.y);
+        for (let k = 0; k < 60 * 900 && i.state.phase !== 'finish'; k++) i.update(KOS.DT);
+        const done = i.boats.filter(b => b.rc.finT != null), d0 = done.map(dp);
+        for (let k = 0; k < 60 * 120 && i.state.phase === 'finish'; k++) { i.update(KOS.DT); if (k % 20 === 0) KOS.View3D.frame(0.5); }
+        KOS.View3D.frame(0.5); KOS.View3D.frame(0.5);
+        const v = window.__v3dView.debug.views, d1 = done.map(dp);
+        return { done: done.length, d0: d0.map(Math.round), d1: d1.map(Math.round), closer: done.every((b, j) => d1[j] <= d0[j] + 3) && done.some((b, j) => d1[j] < d0[j] - 5), posed: i.boats.every(b => b.hidden || (v.get(b) && v.get(b).model.root.position.x === b.x && v.get(b).model.root.position.z === b.y)), nm: i.view3dFeed().hud.nextMark() };
+      });
+      ok(fin.done >= 1 && fin.closer && fin.posed, 'race: finished boats never sail away from the park spot (some head for it) and stay posed (' + fin.done + ' finished, distance to park ' + fin.d0.join(',') + ' -> ' + fin.d1.join(',') + ' m)');
+      ok(fin.nm === null, 'race: hud.nextMark() is null once the player has finished');
+      // another class: no button, no 3D
+      await race('race.tera.1');
+      ok(!(await page.$('.kc [data-btn="view3d"]')) && await page.evaluate(() => !KOS.View3D.active && !KOS.App.run.host.menuItems.some(m => m.id === 'view3d')), 'race: a Tera race shows no 3D button and no menu item');
+      ok(errs.filter(e => /pageerror|console\.error/.test(e)).length === 0, 'race: no page errors (' + errs.join(' | ') + ')');
       await ctx.close();
     }
 
