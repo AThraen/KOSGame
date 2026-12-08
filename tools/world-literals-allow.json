@@ -204,6 +204,14 @@
       "count": 1,
       "reason": "default wind-field box when the caller passes none (callers pass venue bounds); not a harbour position",
       "group": "g"
+    },
+    {
+      "file": "js/modes/rowschool.js",
+      "rule": "P2",
+      "snippet": "[640, 900]",
+      "count": 1,
+      "reason": "stand-in inland end of the kalk lane (same point as legacy world.js lane kalk) while the baked true map has no lanes; goes when lanes are baked",
+      "group": "g"
     }
   ]
 }
