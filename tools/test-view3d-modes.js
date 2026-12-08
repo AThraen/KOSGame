@@ -1489,6 +1489,7 @@ async function partB() {
         KOS.View3D.set(true);
         for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50));
         for (let k = 0; k < 6; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+        for (let k = 0; k < 200; k++) { const L = window.__v3dView.debug.layers, want = (i.view3dFeed().layers || []).length; if (L.size >= want && [...L.instances.values()].every(r => r.inst)) break; await new Promise(q => setTimeout(q, 50)); KOS.View3D.frame(0.5); } // the layer files are lazy loads: wait for them (a 90 s sim loop never yields)
         return { active: KOS.View3D.active, family: i.view3dFeed().family };
       }, [id, steps || 0, to3d !== false]);
       const frames = n => pg.evaluate(async n => { for (let k = 0; k < n; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); } }, n || 3);
@@ -1714,7 +1715,7 @@ async function partB() {
           const a = KOS.Activities.get(id); if (a.mode === 'school') { a.params.cx = 200; a.params.cy = -500; }
           KOS.App.play(id, { force: true }); const i = KOS.App.run.inst; i.skipIntro && i.skipIntro(); cancelAnimationFrame(KOS.App.run.raf);
           i.setAutopilot(true); KOS.App.run.host.finish = () => {}; // a lesson or a hunt that ends inside the window must not leave the screen
-          if (on) { KOS.View3D.set(true); for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50)); for (let k = 0; k < 6; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); } }
+          if (on) { KOS.View3D.set(true); for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50)); for (let k = 0; k < 6; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); } for (let k = 0; k < 200; k++) { const L = window.__v3dView.debug.layers, want = (i.view3dFeed().layers || []).length; if (L.size >= want && [...L.instances.values()].every(r => r.inst)) break; await new Promise(q => setTimeout(q, 50)); KOS.View3D.frame(0.5); } }
           const S = i.state, b = i.boat, out = [];
           for (let k = 1; k <= 60 * 90; k++) {
             i.update(KOS.DT);
