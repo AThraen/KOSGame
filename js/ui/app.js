@@ -1032,7 +1032,14 @@
     let m = null; try { m = /[#&]perf=([0-3])/.exec(root.location.hash || ''); } catch (e) { /* no location */ }
     if (m) { Perf.forced = +m[1]; Perf.level = Perf.forced; Perf.mark(); return; }
     let lvl = guess;
-    try { const v = S().get('perfTier', null); if (v && v.level >= 0 && v.level <= 3) lvl = v.level | 0; } catch (e) { /* none */ }
+    // A tier of 0/1 remembered by an older build on a desktop may have been judged on 3D-era frames (the governor ran while the 3D view
+    // was up) and would lock 3D out for good: such entries without the v:2 marker (written only since the governor stopped judging 3D) are dropped.
+    try {
+      const v = S().get('perfTier', null);
+      if (v && v.level >= 0 && v.level <= 3) {
+        if (v.level <= 1 && guess === 3 && v.v !== 2) S().set('perfTier', null); else lvl = v.level | 0;
+      }
+    } catch (e) { /* none */ }
     Perf.level = Math.min(lvl, Perf.cap()); Perf.mark();
   };
   // html[data-tier] lets CSS drop cosmetic work too (frosted-glass blur over the sea canvas below tier 3, see css/game.css)
@@ -1043,12 +1050,17 @@
   Perf.set = function (lvl, why) {
     if (lvl === Perf.level) return;
     Perf.level = lvl; Perf.buf.length = 0; Perf.work.length = 0; Perf.bad = 0; Perf.busy = 0; Perf.goodT = 0; Perf.why = why; Perf.mark();
-    if (why !== 'heat' && why !== 'busy') try { S().set('perfTier', { level: lvl, at: Date.now() }); } catch (e) { /* ignore */ }
+    if (why !== 'heat' && why !== 'busy') try { S().set('perfTier', { level: lvl, at: Date.now(), v: 2 }); } catch (e) { /* ignore */ }
     emit('perf:tier', { level: lvl, why });
   };
   Perf.init();
   // ms: time since the last drawn frame; work: JS ms this frame spent in update + render
+  let was3d = false;
   function govern(ms, work) {
+    // While the 3D view is up (or loading / probing) the frame interval includes its GPU time: quality.js owns that cost (view3d spec 13.3), so
+    // the 2D governor neither judges nor steps. When 3D closes its window starts empty so 3D-era frames never count against the 2D tier.
+    const v3 = !!(KOS.View3D && KOS.View3D.busy && KOS.View3D.busy());
+    if (v3 || was3d) { Perf.buf.length = 0; Perf.work.length = 0; Perf.bad = 0; Perf.busy = 0; Perf.goodT = 0; Perf.winT = 0; was3d = v3; if (v3) return; }
     if (Perf.forced !== null || !(ms > 0) || ms > 250) return; // forced tier; tab switches / breakpoints
     Perf.playMs += ms;
     const buf = Perf.buf; if (!buf.length) Perf.winT = 0; buf.push(ms); Perf.winT += ms; Perf.work.push(work || 0);
