@@ -333,6 +333,125 @@ async function wavesNodeTests() {
   ok(o.hs === 0.4 && o.dir === 0.3, 'Waves.sample reads the sea');
   params.dir = 1.0; fake.windKey = 'b'; const before = w.ver; w.update(0.016);
   ok(w.ver === before + 1, 'Waves.update follows a changed sea (windKey)');
+  await wavesLatticeNodeTests(W);
+}
+
+// R3b: the lattice, the sector blend, the visual smoothing and the continuity of the surface (spec 3.2, 3.3, 3.4), real KOS.Sea on the true map
+async function wavesLatticeNodeTests(W) {
+  const K = require('./harness').load();
+  const prevVariant = K.World.variant;
+  K.World.use('true');
+  const S = K.Sea, WD = K.World;
+  const mkWind = (deg, kn) => ({ base: { dir: deg * Math.PI / 180, speed: kn } });
+  const mkWaves = (wind, extra) => { const sea = S.bind(wind, Object.assign({ venue: 'sound', seed: 3 }, extra || {})); const w = new W.Waves(sea, wind); w.now = null; w.update(0.001); return { sea, w }; };
+  const basin = WD.anchor('pier', 'mooringBuoys', []).find(p => !S.solidAt(p.x, p.y)) || WD.venues.pier.spawn;
+  const sv = WD.venues.sound, sb = sv.bounds;
+  const sound = sv.courseArea || WD.anchor('sound', 'courseArea', null) || { x: (sb.x0 + sb.x1) / 2, y: (sb.y0 + sb.y1) / 2 };
+  const bay = WD.anchor('bay', 'schoolCentre', null) || WD.anchor('bay', 'courseArea');
+
+  // the lattice appears after update(): real dimensions, the JS height follows the local fetch
+  const w0 = mkWind(24, 12), a0 = mkWaves(w0);
+  const L0 = a0.sea.layers();
+  ok(a0.w.lat.id === L0.id && a0.w.lat.nx === L0.nx && a0.w.lat.ny === L0.ny && a0.w.lat.a.length === L0.nx * L0.ny * 4, 'Waves builds the real lattice (' + L0.nx + ' x ' + L0.ny + ' cells, RGBA32F, two textures) once the sea has computed it');
+  ok(Math.abs(a0.w.seaU[0] - (24 / 22.5 % 1)) < 1e-4 && a0.w.seaGrid[3] === L0.nx && a0.w.seaGrid[0] === L0.x0 && a0.w.seaGrid[2] === Math.fround(1 / 40), 'seaGrid = (x0, z0, 1/cell, nx); u = the fraction of the wind sector (' + a0.w.seaU[0].toFixed(3) + ')');
+  const amp = (w, p) => Array.from(w.ampAt(p.x, p.y));
+  const hsOf = a => 4 * Math.sqrt(0.5 * a.slice(0, 8).reduce((s, v) => s + v * v, 0));
+  const hb = hsOf(amp(a0.w, basin)), hz = hsOf(amp(a0.w, sound));
+  ok(hb < 0.6 * hz && hz > 0.25, 'the lattice shows the harbour sheltered from the Sound (wind-sea Hs basin ' + hb.toFixed(3) + ' m, Sound ' + hz.toFixed(3) + ' m)');
+  { let worst = 0; // the wave sum agrees with sea.amplitudes() of the core at lattice-cell centres (u = 0, no easing in progress)
+    for (const p of [basin, sound, bay]) {
+      const cx = L0.x0 + (Math.floor((p.x - L0.x0) / 40) + 0.5) * 40, cy = L0.y0 + (Math.floor((p.y - L0.y0) / 40) + 0.5) * 40;
+      const A = amp(a0.w, { x: cx, y: cy }), B = a0.sea.amplitudes(cx, cy);
+      for (let i = 0; i < 10; i++) worst = Math.max(worst, Math.abs(A[i] - B[i]));
+    }
+    ok(worst < 2e-4, 'Waves.ampAt at lattice centres equals KOS.Sea amplitudes() (worst ' + worst.toExponential(2) + ' m; the lattice stores fetch in km as Float32)'); }
+
+  // continuity along a 3 km line from the basin out to the Sound, across lattice cells (every 40 m) and the breakwater edge: the surface has no tear.
+  // The wave sum itself moves by up to sum(A k) * 0.25 m per step (its own slope), so the literal max |dh| is bounded by the waves, not by the lattice;
+  // the lattice's contribution is the height change caused by the amplitude change between two steps, sum((A1 - A0) sin(phase)): that is held to 0.01 m.
+  const dx = sound.x - basin.x, dy = sound.y - basin.y, dl = Math.hypot(dx, dy), ux = dx / dl, uy = dy / dl, STEP = 0.25, NS = 12000;
+  const lineCheck = (waves, t) => {
+    const A0 = new Float64Array(10), A1 = new Float64Array(10), a = waves.a, b = waves.b;
+    let worstAmp = 0, worstTot = 0, hmax = 0, cells = 0, lastCell = -1;
+    waves.ampAt(basin.x, basin.y, A0);
+    let hPrev = waves.height(basin.x, basin.y, t);
+    for (let s = 1; s <= NS; s++) {
+      const x = basin.x + ux * STEP * s, y = basin.y + uy * STEP * s;
+      waves.ampAt(x, y, A1);
+      let d = 0;
+      for (let i = 0; i < 10; i++) { const o = i * 4; d += (A1[i] - A0[i]) * Math.sin(a[o + 2] * (a[o] * x + a[o + 1] * y) - b[o] * t + b[o + 1]); }
+      if (Math.abs(d) > worstAmp) worstAmp = Math.abs(d);
+      const h = waves.height(x, y, t);
+      if (Math.abs(h - hPrev) > worstTot) worstTot = Math.abs(h - hPrev);
+      if (Math.abs(h) > hmax) hmax = Math.abs(h);
+      hPrev = h; A0.set(A1);
+      const cell = Math.floor((x - waves.seaGrid[0]) / 40) * 1000 + Math.floor((y - waves.seaGrid[1]) / 40);
+      if (cell !== lastCell) { cells++; lastCell = cell; }
+    }
+    return { amp: worstAmp, tot: worstTot, hmax, cells };
+  };
+  for (const [deg, kn, tag] of [[202.5, 22, 'on a sector boundary (u = 0)'], [214, 22, 'mid sector blend (u = ' + (214 / 22.5 % 1).toFixed(2) + ')'], [30, 18, 'wind from the NNE']]) {
+    const { w } = mkWaves(mkWind(deg, kn));
+    const r = lineCheck(w, 7.3);
+    ok(r.amp <= 0.01 && r.hmax > 0.05 && r.cells > 40, 'continuity 3 km line ' + tag + ': max amplitude-induced step ' + r.amp.toFixed(5) + ' m per 0.25 m (<= 0.01) over ' + r.cells + ' cells, max |h| ' + r.hmax.toFixed(2) + ', max total step ' + r.tot.toFixed(4));
+  }
+
+  // the sector blend in time: the wind turns across several sector boundaries (swap count, u range, settling), and at a swap (A takes B's sector, a new B is
+  // uploaded, u restarts) the surface does not jump: the visual direction is parked a hair before the boundary and one tiny step crosses it, in both directions
+  { const wind = mkWind(190, 16), { sea, w } = mkWaves(wind);
+    const pts = []; for (let i = 0; i < 40; i++) { const q = i / 39; pts.push({ x: basin.x + (sound.x - basin.x) * q, y: basin.y + (sound.y - basin.y) * q + 37 * Math.sin(i) }); }
+    const snap = () => pts.map(p => w.height(p.x, p.y, 0));
+    let swaps = 0, lastBi = w.lat.bi, umax = 0, umin = 1;
+    wind.base.dir = 262 * Math.PI / 180; // 8.4 -> 11.6 sectors
+    for (let f = 0; f < 1500; f++) { w.update(0.02); if (w.lat.bi !== lastBi) { swaps++; lastBi = w.lat.bi; } umax = Math.max(umax, w.seaU[0]); umin = Math.min(umin, w.seaU[0]); }
+    ok(swaps >= 3 && umin >= 0 && umax <= 1 && Math.abs(w.vis.vf - 262 / 22.5) < 0.02 && w.lat.bi === 11, 'sector blend: ' + swaps + ' seaB -> seaA swaps while the wind turned 8.4 -> 11.6 sectors, u stays in 0..1, the visual direction settles on the truth (bi ' + w.lat.bi + ', vf ' + w.vis.vf.toFixed(3) + ')');
+    const swapStep = dirDeg => { // park just below the next boundary (forward) or just above the previous (backward), then take one tiny step across
+      wind.base.dir = dirDeg * Math.PI / 180; w.update(0.001);
+      const fwd = w.vis.vf < dirDeg / 22.5; w.vis.vf = fwd ? w.lat.bi + 1 - 1e-7 : w.lat.bi + 1e-7; w._refresh();
+      const before = snap(), bi = w.lat.bi, u0 = w.seaU[0];
+      w.update(1e-6);
+      const after = snap(); let m = 0; for (let i = 0; i < pts.length; i++) m = Math.max(m, Math.abs(after[i] - before[i]));
+      return { swapped: w.lat.bi !== bi, m, u0, u1: w.seaU[0], fwd };
+    };
+    const f1 = swapStep(11 * 22.5 + 40), f2 = swapStep(6 * 22.5 + 5);
+    ok(f1.swapped && f1.fwd && f1.u0 > 0.999 && f1.u1 < 0.01 && f1.m < 1e-3, 'swap forward: seaB becomes seaA, u 1 -> 0, surface change ' + f1.m.toExponential(1) + ' m (< 1e-3)');
+    ok(f2.swapped && !f2.fwd && f2.u0 < 0.001 && f2.u1 > 0.99 && f2.m < 1e-3, 'swap backward: seaA becomes seaB, u 0 -> 1, surface change ' + f2.m.toExponential(1) + ' m (< 1e-3)');
+    ok(!!sea.layers(), 'the sea still owns its lattice');
+  }
+
+  // visual smoothing: 4 s growth, 8 s decay (a squall's jump builds over seconds, the truth is untouched)
+  { const wind = mkWind(200, 8), { sea, w } = mkWaves(wind);
+    const u0 = w.vis.U; wind.base.speed = 24; // + 16 kn
+    const tgt = sea.params().U;
+    let t = 0, at1 = 0, at4 = 0; for (let f = 0; f < 2500; f++) { w.update(0.02); t += 0.02; if (!at1 && t >= 1) at1 = w.vis.U; if (!at4 && t >= 4) at4 = w.vis.U; }
+    const g4 = (at4 - u0) / (tgt - u0), g1 = (at1 - u0) / (tgt - u0);
+    ok(g1 > 0.15 && g1 < 0.28 && g4 > 0.55 && g4 < 0.7 && Math.abs(w.vis.U - tgt) < 1e-3 * tgt, 'growth eases with tau 4 s (1 s ' + g1.toFixed(2) + ', 4 s ' + g4.toFixed(2) + ' of the jump), settles on the truth');
+    wind.base.speed = 8; const hi = w.vis.U, lo = sea.params().U; let t2 = 0, d8 = 0; for (let f = 0; f < 450; f++) { w.update(0.02); t2 += 0.02; if (!d8 && t2 >= 7.99) d8 = w.vis.U; }
+    const dec = (hi - d8) / (hi - lo);
+    ok(dec > 0.58 && dec < 0.68, 'decay eases with tau 8 s (8 s: ' + dec.toFixed(2) + ' of the drop)');
+    ok(Math.abs(sea.params().U - lo) < 1e-12, 'the sea (physics) keeps the instant truth while the visual eases');
+  }
+
+  // reduced motion: components shorter than 6 m at half amplitude; white held at <= 0.5
+  { const wind = mkWind(250, 22), { w } = mkWaves(wind, { k: 1.5 });
+    const A1 = Array.from(w.ampAt(sound.x, sound.y)); let red = false; w.setReducedSource(() => red);
+    red = true; w.update(0.01); const A2 = Array.from(w.ampAt(sound.x, sound.y));
+    const lam = i => w.b[i * 4 + 3];
+    ok(A1.every((v, i) => Math.abs(A2[i] - (lam(i) < 6 ? 0.5 : 1) * v) < 1e-12) && lam(4) < 6 && lam(3) > 6 && A1[5] > 0, 'reducedMotion halves exactly the components with lam < 6 m (' + [4, 5, 6, 7].map(i => lam(i).toFixed(1)).join(', ') + ' m)');
+    ok(w.seaS[0] === 0.5 && w.seaS[1] === 0.5, 'reducedMotion: seaS = (0.5, white cap 0.5)');
+    const o = w.sample(sound.x, sound.y, { hs: 0, white: 0, dir: 0 }); ok(o.white <= 0.5, 'reducedMotion: sample().white <= 0.5 (' + o.white.toFixed(2) + ')');
+    red = false; w.update(0.01); ok(Math.abs(w.ampAt(sound.x, sound.y)[5] - A1[5]) < 1e-12, 'reducedMotion off restores the amplitudes'); }
+
+  // before the lattice is warm: a 1 x 1 uniform lattice; then the real one arrives through the time-sliced warm (a clock that ticks 0.5 ms per read)
+  { S.reset(); const wind = mkWind(120, 14), sea = S.bind(wind, { venue: 'sound', seed: 5 }), w = new W.Waves(sea, wind); w.setReference(sound.x, sound.y);
+    ok(w.lat.nx === 1 && w.lat.ny === 1 && !w.lat.id, 'before the sea is warm the lattice is 1 x 1 (uniform fetch fallback)');
+    const hs = hsOf(Array.from(w.ampAt(0, 0))), hs2 = hsOf(Array.from(w.ampAt(2000, -3000)));
+    ok(hs === hs2 && hs > 0.05, 'the fallback is the same everywhere (Hs ' + hs.toFixed(3) + ' m)');
+    let clock = 0; w.now = () => (clock += 0.5); let frames = 0;
+    while (!w.lat.id && frames < 100000) { w.update(0.016); frames++; }
+    ok(!!w.lat.id && frames > 4 && frames < 2000, 'the real lattice arrives after ' + frames + ' frames of a 2 ms slice');
+  }
+  K.World.use(prevVariant);
 }
 
 async function sceneryDataTests() {
@@ -656,7 +775,8 @@ async function partB() {
   const tap = async page => { await page.click('.kc [data-btn="view3d"]'); };
   const waitActive = (page, on, ms) => page.waitForFunction(on => KOS.View3D.active === on, on, { timeout: ms || 30000 });
 
-  // ---- R3a: JS / shader parity of the wave sum (spec 3.4): a 64 x 1 FloatType target, seaGLSL, fadeK = 1, 64 points x 3 winds x 3 times
+  // ---- R3a / R3b: JS / shader parity of the wave sum (spec 3.4): a 64 x 1 FloatType target, seaGLSL, fadeK = 1; 64 points (harbour basin, bay, Sound and a lattice-wide
+  // spread) x three winds x three times with the real lattice textures, then a turning wind through sector swaps (u mid-blend, seaB -> seaA)
   async function waveParity() {
     const errs = [], reqs = [];
     const ctx = await browser.newContext(Object.assign({}, DESK));
@@ -671,10 +791,18 @@ async function partB() {
       const renderer = new THREE.WebGLRenderer({ canvas: cv, context: gl });
       if (!renderer.extensions.has('EXT_color_buffer_float')) { renderer.dispose(); return { skip: 'EXT_color_buffer_float missing' }; }
       const rt = new THREE.WebGLRenderTarget(64, 1, { type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
-      const pts = []; // a grid across the harbour mouth, the bay and the Sound
-      for (let i = 0; i < 64; i++) { const u = (i * 0.61803398875) % 1, v = (i * 0.7548776662) % 1; pts.push(new THREE.Vector2(-1700 + u * 4900, -2400 + v * 4350)); }
+      const W = KOS.World, S = KOS.Sea, sv = W.venues.sound, sb = sv.bounds;
+      const sound = sv.courseArea || W.anchor('sound', 'courseArea', null) || { x: (sb.x0 + sb.x1) / 2, y: (sb.y0 + sb.y1) / 2 };
+      const basin = W.anchor('pier', 'mooringBuoys', []).find(p => !S.solidAt(p.x, p.y)) || W.venues.pier.spawn;
+      const bay = W.anchor('bay', 'schoolCentre', null) || W.anchor('bay', 'courseArea');
+      const hb = W.venues.harbor.bounds, Lt = S.lattice();
+      const pts = [];
+      for (const c of [basin, bay, sound, { x: (hb.x0 + hb.x1) / 2, y: (hb.y0 + hb.y1) / 2 }]) {
+        for (let i = 0; i < 8; i++) pts.push(new THREE.Vector2(c.x + (((i * 0.61803398875) % 1) - 0.5) * 240, c.y + (((i * 0.7548776662) % 1) - 0.5) * 240));
+      }
+      for (let i = 0; i < 32; i++) { const u = ((i + 1) * 0.61803398875) % 1, v = ((i + 1) * 0.7548776662) % 1; pts.push(new THREE.Vector2(Lt.x0 + u * (Lt.x1 - Lt.x0), Lt.y0 + v * (Lt.y1 - Lt.y0))); }
       const mat = new THREE.ShaderMaterial({
-        uniforms: { waveA: { value: null }, waveB: { value: null }, seaP: { value: null }, seaQ: { value: null }, wTime: { value: 0 }, camPos: { value: new THREE.Vector3() }, pts: { value: pts } },
+        uniforms: { waveA: { value: null }, waveB: { value: null }, seaGrid: { value: null }, seaU: { value: null }, seaO: { value: null }, seaS: { value: null }, seaA: { value: null }, seaB: { value: null }, wTime: { value: 0 }, camPos: { value: new THREE.Vector3() }, pts: { value: pts } },
         vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
         fragmentShader: seaGLSL(10) + 'uniform vec2 pts[64]; void main() { vec2 p = pts[int(gl_FragCoord.x)]; gl_FragColor = vec4(waveHS(p, 1.0).x, 0.0, 0.0, 1.0); }',
       });
@@ -682,35 +810,52 @@ async function partB() {
       const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); quad.frustumCulled = false; scene.add(quad);
       const buf = new Float32Array(64 * 4);
       let worst = 0, n = 0, maxH = 0; const detail = [];
+      const bindU = waves => { for (const k of ['waveA', 'waveB', 'seaGrid', 'seaU', 'seaO', 'seaS', 'seaA', 'seaB']) mat.uniforms[k].value = waves.uniforms[k].value; };
+      const compare = (waves, t) => {
+        mat.uniforms.wTime.value = t;
+        renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.setRenderTarget(null);
+        renderer.readRenderTargetPixels(rt, 0, 0, 64, 1, buf);
+        let w = 0;
+        for (let i = 0; i < 64; i++) { const js = waves.height(pts[i].x, pts[i].y, t), d = Math.abs(js - buf[i * 4]); if (d > w) w = d; if (Math.abs(js) > maxH) maxH = Math.abs(js); n++; }
+        if (w > worst) worst = w;
+        return w;
+      };
+      let latDims = '';
       for (const [dirDeg, kn, seed] of [[200, 10, 1], [290, 18, 2], [30, 6, 3]]) {
         const wind = { base: { dir: dirDeg * Math.PI / 180, speed: kn } };
-        const sea = KOS.Sea.bind(wind, { venue: 'sound', seed });
+        const sea = S.bind(wind, { venue: 'sound', seed });
         const waves = new Waves(sea, wind);
-        mat.uniforms.waveA.value = waves.a; mat.uniforms.waveB.value = waves.b; mat.uniforms.seaP.value = waves.seaP; mat.uniforms.seaQ.value = waves.seaQ;
-        for (const t of [0, 3.7, 41.3]) {
-          mat.uniforms.wTime.value = t;
-          renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.setRenderTarget(null);
-          renderer.readRenderTargetPixels(rt, 0, 0, 64, 1, buf);
-          let w = 0;
-          for (let i = 0; i < 64; i++) { const js = waves.height(pts[i].x, pts[i].y, t), d = Math.abs(js - buf[i * 4]); if (d > w) w = d; if (Math.abs(js) > maxH) maxH = Math.abs(js); n++; }
-          detail.push(dirDeg + '/' + t + ':' + w.toFixed(5)); if (w > worst) worst = w;
+        waves.warmMs = 1e9; waves.attach(THREE); waves.update(0.016);
+        if (!waves.lat.id) return { fail: 'the lattice did not arrive for ' + dirDeg };
+        latDims = waves.lat.nx + 'x' + waves.lat.ny;
+        bindU(waves);
+        const ds = [];
+        for (const t of [0, 3.7, 41.3]) ds.push(compare(waves, t).toFixed(5));
+        detail.push(dirDeg + 'deg u=' + waves.seaU[0].toFixed(2) + ':' + ds.join('/'));
+        if (dirDeg === 200) { // the wind turns through the sector swaps: parity at every step, in the blend and at the swap
+          wind.base.dir = 250 * Math.PI / 180; let swaps = 0, last = waves.lat.bi; const us = [];
+          for (let f = 0; f < 16; f++) { waves.update(0.5); if (waves.lat.bi !== last) { swaps++; last = waves.lat.bi; } us.push(waves.seaU[0].toFixed(2)); compare(waves, 3.7); }
+          detail.push('turn:' + swaps + ' swaps u ' + us.join(','));
+          if (swaps < 2) return { fail: 'no sector swaps while the wind turned (' + swaps + ')' };
         }
       }
-      // legacy (no sea): the old seven components through the same shader
+      // legacy (no sea): the old seven components through the same shader (the 1 x 1 lattice is unused)
       { const waves = new Waves(null, { base: { dir: 1.1, speed: 12 } });
-        mat.uniforms.waveA.value = waves.a; mat.uniforms.waveB.value = waves.b; mat.uniforms.seaP.value = waves.seaP; mat.uniforms.seaQ.value = waves.seaQ; mat.uniforms.wTime.value = 5.5;
-        renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.setRenderTarget(null); renderer.readRenderTargetPixels(rt, 0, 0, 64, 1, buf);
-        let w = 0; for (let i = 0; i < 64; i++) w = Math.max(w, Math.abs(waves.height(pts[i].x, pts[i].y, 5.5) - buf[i * 4])); detail.push('legacy:' + w.toFixed(5)); if (w > worst) worst = w; }
+        waves.attach(THREE); bindU(waves);
+        const w = compare(waves, 5.5); detail.push('legacy:' + w.toFixed(5)); }
       renderer.dispose();
-      return { worst, n, maxH, detail };
+      return { worst, n, maxH, detail, latDims };
     });
     if (r.skip) console.log('SKIP wave parity GL (' + r.skip + '); the node-side seaAmp literal-table check ran in part A');
+    else if (r.fail) ok(false, 'wave parity: ' + r.fail);
     else {
-      ok(r.worst <= 2e-3 && r.maxH > 0.05, 'wave parity: JS height vs seaGLSL over ' + r.n + ' samples, worst ' + r.worst.toExponential(2) + ' m (<= 2e-3), max |h| ' + r.maxH.toFixed(3) + ' [' + r.detail.join(' ') + ']');
+      ok(r.worst <= 2e-3 && r.maxH > 0.05, 'wave parity with the ' + r.latDims + ' lattice: JS height vs seaGLSL over ' + r.n + ' samples (harbour, bay, Sound, three winds, a turning wind through sector swaps), worst ' + r.worst.toExponential(2) + ' m (<= 2e-3), max |h| ' + r.maxH.toFixed(3) + ' [' + r.detail.join(' ') + ']');
     }
     ok(errs.length === 0, 'wave parity page: no console.error / pageerror / failed request' + (errs.length ? ' (' + errs.slice(0, 4).join(' | ') + ')' : ''));
     await ctx.close();
   }
+
+  if (process.env.V3D_ONLY_PARITY) { await waveParity(); await browser.close(); await srv.close(); if (fails) process.exit(1); console.log('parity only: done'); return; }
 
   // ---- M1b: per-family remembered choice, the legacy boolean, button order, and the suspend sequence (view3d modes spec 3.3, 4.3, 4.4)
   async function m1b() {

@@ -12,6 +12,7 @@
 //   sea.warm(sector?, budgetMs?, now?) pre-computes a sector of the fetch lattice (or the two sectors + swell exposure this sea needs), time-sliced
 //     when a ms clock is given (now, or KOS.Sea.setTimer); true when done.  sea.field() -> null until warm, then the lattice for the 3D water:
 //     { x0, y0, cell, nx, ny, key, fetchA, fetchB, u, swellE, params }   (x0, y0 = lattice corner; cell centres at x0 + (i + 0.5) cell)
+//   sea.layers() -> { x0, y0, cell, nx, ny, id, sector(s), exposure() } the raw sector / exposure arrays (null until computed) for the 3D water's own blend
 //   KOS.Sea.effect(cls, sample, heading, speedMs, out?) -> { f, loss, gain }   the speed factor (section 6)
 //   KOS.Sea.setLive(obj|null) / KOS.Sea.live, KOS.Sea.setClock(fn)              the Open-Meteo Marine slot (interface only, no fetch)
 //   KOS.Sea.fingerprint(variant?)  KOS.Sea.enabled (default true; #sea=0 in the page URL turns it off)
@@ -542,6 +543,23 @@
         };
         fld = { c, s0, u, k0: wantE ? k0 : -1, p, out };
         return out;
+      },
+      /** The raw lattice for the 3D water's own sector blend (read-only arrays owned by the sea): { x0, y0, cell, nx, ny, id,
+       *  sector(s) -> Float32Array | null (null until that sector is computed), exposure() -> Float32Array | null (all ones when this sea has no swell;
+       *  null until computed) }. null without a world. `id` changes when the world (variant / venues) is rebuilt. */
+      layers() {
+        const c = context();
+        if (!c) return null;
+        return {
+          x0: c.x0, y0: c.y0, cell: LAT, nx: c.nx, ny: c.ny, id: c,
+          sector(s) { s = ((s % NSEC) + NSEC) % NSEC; return jobDone(c, 0, s) ? c.sec[s] : null; },
+          exposure() {
+            const p = params();
+            if (!(p.swellHs * p.swellK > 0)) { if (!c.ones) c.ones = new Float32Array(c.n).fill(1); return c.ones; }
+            const k0 = dirIndex(p.swellDir);
+            return jobDone(c, 1, k0) ? c.exp[k0] : null;
+          },
+        };
       },
       get windKey() {
         const b = wind.base, ul = useLive();

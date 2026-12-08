@@ -129,6 +129,7 @@ export function create(host, feed, opts) {
     // a mode that bound no sea (rowschool, future modes): a visual-only sea so the 3D never shows the old uniform ocean; node tests (plain { base } winds, no KOS.Sea) keep the old ocean
     if (f.wind && !f.wind.sea && globalThis.KOS && globalThis.KOS.Sea && globalThis.KOS.Sea.enabled) globalThis.KOS.Sea.bind(f.wind, { venue: f.venue && f.venue.id, seed: f.seed });
     waves = new Waves(f.wind.sea || null, f.wind);
+    waves.setReducedSource(() => { try { return !!globalThis.KOS.Storage.settings().reducedMotion; } catch (e) { return false; } });
     if (f.me && isFinite(f.me.x) && isFinite(f.me.y)) waves.setReference(f.me.x, f.me.y); // the uniform fetch is the fetch where the player starts
     windKey = seaKey(f.wind);
     ocean = createOcean({ waves, sunDir, preset, fog: scene.fog });
@@ -184,6 +185,7 @@ export function create(host, feed, opts) {
       if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => m.dispose());
     });
     if (ocean && ocean.dispose) ocean.dispose();
+    if (waves && waves.dispose) waves.dispose();
     if (sky) sky.dispose();
     if (nightObjs && nightObjs.tex) nightObjs.tex.dispose();
     if (lantern && lantern.vig) lantern.vig.remove();

@@ -147,7 +147,13 @@ function waterNormals() {
   return ripple || (ripple = ripples());
 }
 
-const WAVE_GLSL = seaGLSL(10);
+// R3b: the fragment stage needs the lattice values (fetch, exposure) for the normal. SEA_VARY = false: it fetches the eight texels itself (exact, no varying);
+// true: it takes the vertex stage's bilinear result as a varying (cheaper per pixel, interpolated over the triangle). Measured (headless Chrome, 1920 x 1080, 40-frame medians with a readPixels sync): high 5.4-5.6 ms with the fragment fetch vs 5.2-5.3 ms with the varying, med 4.7-4.9 vs 4.6-4.8: within 5 %, so the exact eight-fetch version stays (no interpolation error at the far rings).
+const SEA_VARY = false;
+const SEA_VAR_DECL = SEA_VARY ? 'varying vec2 vSeaFE;\n' : '';
+const WAVE_GLSL = seaGLSL(10) + SEA_VAR_DECL;
+const FE_VERTEX = SEA_VARY ? 'vec2 fe = seaFE(wp.xz); vSeaFE = fe;' : 'vec2 fe = seaFE(wp.xz);';
+const feFragment = p => SEA_VARY ? 'vSeaFE' : 'seaFE(' + p + ')';
 
 function reflectWater(waves, sunDir, normals, textureSize, wantJpg) {
   const geo = polarGrid(190, 256, 0.25, 16000);
@@ -158,10 +164,7 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg) {
   water.rotation.x = -Math.PI / 2;
   const m = water.material;
   m.uniforms.size.value = 28;
-  m.uniforms.waveA = { value: waves.a };
-  m.uniforms.waveB = { value: waves.b };
-  m.uniforms.seaP = { value: waves.seaP };
-  m.uniforms.seaQ = { value: waves.seaQ };
+  Object.assign(m.uniforms, waves.attach(THREE)); // waveA, waveB, seaGrid, seaU, seaO, seaS, seaA, seaB: shared with every water material of these waves
   m.uniforms.wTime = { value: 0 };
   m.uniforms.camPos = { value: new THREE.Vector3() };
   m.vertexShader = m.vertexShader
@@ -171,7 +174,8 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg) {
       `vec4 wp = modelMatrix * vec4( position, 1.0 );
         float dist = length(wp.xz - camPos.xz);
         float fadeK = 1.0 - smoothstep(120.0, 700.0, dist);
-        wp.y += waveHS(wp.xz, fadeK).x;
+        ${FE_VERTEX}
+        wp.y += waveHSFE(wp.xz, fadeK, fe).x;
         worldPosition = wp;
         mirrorCoord = textureMatrix * wp;
         vec4 mvPosition = viewMatrix * wp;
@@ -182,7 +186,7 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg) {
     .replace(
       'vec3 surfaceNormal = normalize( noise.xzy * vec3( 1.5, 1.0, 1.5 ) );',
       `float dist0 = length(worldPosition.xz - camPos.xz);
-        vec3 hs = waveHS(worldPosition.xz, 1.0 - smoothstep(200.0, 2500.0, dist0));
+        vec3 hs = waveHSFE(worldPosition.xz, 1.0 - smoothstep(200.0, 2500.0, dist0), ${feFragment('worldPosition.xz')});
         float nk = mix(1.0, 0.18, smoothstep(25.0, 700.0, dist0));
         vec3 surfaceNormal = normalize( noise.xzy * vec3( 2.4 * nk, 1.0, 2.4 * nk ) - vec3(hs.y, 0.0, hs.z) * 1.6 );`
     )
@@ -215,7 +219,7 @@ function shaderWater(waves, sunDir, flat, fog) {
   const geo = flat ? polarGrid(60, 64, 0.5, 16000) : polarGrid(120, 128, 0.35, 16000);
   const mat = new THREE.ShaderMaterial({
     uniforms: {
-      waveA: { value: waves.a }, waveB: { value: waves.b }, seaP: { value: waves.seaP }, seaQ: { value: waves.seaQ }, wTime: { value: 0 }, camPos: { value: new THREE.Vector3() },
+      ...waves.attach(THREE), wTime: { value: 0 }, camPos: { value: new THREE.Vector3() },
       sunDir: { value: sunDir.clone() }, sunCol: { value: new THREE.Color(1.0, 0.95, 0.85) }, flatMode: { value: flat ? 1 : 0 },
       deep: { value: new THREE.Color(0x103f42) }, horizon: { value: new THREE.Color(0xb7c9d6) }, zenith: { value: new THREE.Color(0x4d86b8) },
       fogColor: { value: fog.color.clone() }, fogDensity: { value: fog.density },
@@ -228,7 +232,8 @@ function shaderWater(waves, sunDir, flat, fog) {
         vec4 wp = modelMatrix * vec4( position, 1.0 );
         if ( flatMode < 0.5 ) {
           float fadeK = 1.0 - smoothstep( 120.0, 700.0, length( wp.xz - camPos.xz ) );
-          wp.y += waveHS( wp.xz, fadeK ).x;
+          ${FE_VERTEX}
+          wp.y += waveHSFE( wp.xz, fadeK, fe ).x;
         }
         vW = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
@@ -244,7 +249,7 @@ function shaderWater(waves, sunDir, flat, fog) {
         float d = length( camPos - vW );
         vec3 n = vec3( 0.0, 1.0, 0.0 );
         if ( flatMode < 0.5 ) {
-          vec3 hs = waveHS( vW.xz, 1.0 - smoothstep( 200.0, 2500.0, d ) );
+          vec3 hs = waveHSFE( vW.xz, 1.0 - smoothstep( 200.0, 2500.0, d ), ${feFragment('vW.xz')} );
           n = normalize( vec3( -hs.y * 1.6, 1.0, -hs.z * 1.6 ) );
         }
         vec3 r = reflect( -v, n );
