@@ -1,3 +1,5 @@
+
+**Live races (M12).** `race.js` is also the worked example of a mode that is **render-only** in 3D during a shared race (family `live`, `offer(host, activity, LIVE ? 'live' : 'race')`). The rules: (1) `update()` and everything live (sync, clock, rules, `applyRemotes`, `sendFin`) is untouched; only `render()`, the feed, eligibility and `view3dReturn2D` know about 3D. (2) `render(alpha)` applies the remote visual easing (`drawDx/drawDy`) around **both** drawers: `applyDraw(+); try { if (!(View3D && View3D.frame(alpha))) scene.render(alpha) } finally { applyDraw(-) }`. (3) Cameras: the feed's `cam.allow` filters the C key and the chip and `V.setCam` refuses a camera that is not allowed; live play is `['cockpit','chase']` (no TV, fairness), the watch role `['tv','chase']` with `default: 'tv'` and `cam.focus` (a getter: the leader, re-evaluated every 4 s, hysteresis 6 s; `cameras.js` cuts instead of flying when the followed boat changes). (4) The watch role has no `.kc` controls (`NOCTRL`): its 3D button is the round `v3d-chip-btn is-watch` chip, key `V` finds it in the play layer; `me` stays a hidden anchor (`me.hidden`), which `view3d/index.js` never models or prunes, `hud.js` and `minimap.js` draw no own-boat widgets for, and whose `hud.nextMark()` / `laylines()` return null. (5) `view3dReturn2D()`: watch restores `fitCourse()` (or `watchZoom()` plus the follow target when the follow toggle is on) because `scene.follow(inst.boat)` would target the hidden anchor; play follows `me`; both end with `onResize()` and `scene.render(0)`. (6) The facade never uses the boot-blank path when `host.live` is set: 2D draws until `V.active`, so a slow bundle cannot blank a race at the start gun. The 3D-on and 3D-off races must agree on standings, finish times and the `controls.rudder` trace (`tools/test-view3d-modes.js` part B, `V3D_ONLY_M12=1` runs only that block).
 # Building a mode for KØS SEJL
 
 A short, practical guide for mode builders. `SPEC.md` is the contract; this file shows how to use it.
@@ -222,13 +224,13 @@ host.finish({stars /*0..3*/, score, timeMs, success, stats: {...}, msgKey, msgVa
 ### Making a mode 3D-capable (optional)
 
 `KOS.View3D` (see SPEC.md "3D view") can draw any sea mode that keeps its state in plain objects. A mode opts in with five small hooks, all guarded so the
-mode still works without `KOS.View3D` (and in a live race, where 3D is off):
+mode still works without `KOS.View3D` (a live race is the family `live`, see the end of this section):
 1. **Offer.** Before building the controls: `const o3d = KOS.View3D ? KOS.View3D.offer(host, activity, 'sail') : null; const v3d = !!(o3d && o3d.on);` (the third argument is the
-   mode's **family**: `sail race school dock rib rowschool nav soslag halloween`). `offer()` remembers the family against the `host` object and `attach(inst, host)` reads it back from
+   mode's **family**: `sail race school dock rib rowschool nav soslag halloween live`). `offer()` remembers the family against the `host` object and `attach(inst, host)` reads it back from
    there (the choice made in M1b: no third argument to `attach`; the feed's `family` field is the fallback). `on` = `available()` and `eligible(host, activity, family)`. Only when
    `v3d`: put `o3d.extraButton` **last** in `extraButtons` (the Digit1-9 bindings of the other extra buttons must not shift), call `o3d.bind(ctrl)`, and add `o3d.menuItem` to
    `host.menuItems` for portrait phones. To make a new mode or class eligible, edit the `FAMILY` table (per family **and kind**) or the static `MODELS` list in `js/ui/view3d.js`;
-   every family not in the table is false, a live race is always false until M12.
+   every family not in the table is false, and a live race (`host.live` / `activity.liveRace`) is true **only** for the family `live` (M12).
 2. **Feed.** `inst.view3dFeed()` returns live references, never copies: `{venue, wind, boats, me, course?, marks?, state, assist, clsId, t, family, classes:[classId...], layers?, cam?, suspend?, hud:{nextMark(), place(), raceT(), noGo(), laylines()}}`.
    `view3dFeed()` is called several times per frame: return one cached object and cache its `boats` / `layers` arrays (rebuild only when their source changes). `feed.classes` is
    what the facade preloads before the first frame (fallback: the classes of `feed.boats`). `feed.suspend = true` hands the frame back to 2D without ending the session

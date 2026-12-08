@@ -40,9 +40,9 @@ Why this shape (the prototype's weaknesses become the design's rules):
 - 60 fps on a mid phone at the medium preset; graceful degradation below that.
 
 ### 2.3 Non-goals
-- Other boat classes in 3D (the plug-in point exists, only the Optimist ships; section 9).
-- Live multiplayer races and the big-screen "Kun vært" watch role in 3D **(designer's call: v1 excludes them; the live path adds network timing risk and the host view has no own boat. The feed API does not prevent adding them later)**.
-- Other modes (rowing, RIB, dock, nav, soslag) in 3D.
+- Other boat classes in 3D (the plug-in point exists, only the Optimist ships; section 9). **Superseded by the modes spec (`2026-12-07-view3d-modes-design.md`, M2-M4): all nine classes ship.**
+- Live multiplayer races and the big-screen "Kun vært" watch role in 3D **(designer's call: v1 excludes them; the live path adds network timing risk and the host view has no own boat. The feed API does not prevent adding them later)**. **Superseded by modes spec 9.10 (M12): live play and watch are built as render-only 3D, family `live`.**
+- Other modes (rowing, RIB, dock, nav, soslag) in 3D. **Superseded by the modes spec (M5-M11): every sea mode is built.**
 - Photo-real textures, vegetation detail, HDRI skies, reflections of buildings in water, rain/night rendering (the day sky only; Open-Meteo weather from issue #27 may tint the sky/fog colour only if cheap, otherwise it is ignored).
 - A build step. The repo stays plain static files.
 
@@ -286,6 +286,8 @@ Boats come from `feed.boats` (every `KOS.Physics` boat: player, AI, finished-and
 
 ## 9. Boat models and the plug-in point for other boat types
 
+> **Superseded by the modes spec (`2026-12-07-view3d-modes-design.md`, sections 5-6 and M2-M4):** all nine classes have a model (`boats/kit.js` shared kit, lazy class files), the registry is loaded on demand (`preload`), and a feed can name its classes (`feed.classes`). The text below describes the S8 Optimist-only state.
+
 - `view3d/boats/registry.js`: `register(classId, { build(THREE, opts) -> BoatView, dims })`, `get(classId)` falls back to `generic`.
 - `BoatView = { root: Object3D, update(b, dt, ctx), head: Vector3 (cockpit eye, local), tiller, setHull(color), setSailNo(text), dispose() }`. `ctx = {waves, t, isPlayer, quality}`.
 - `opti.js` ports the prototype's procedural Optimist (`js/boat.js`: LOA 2.31 m, beam 1.13 m, sprit rig, sail ~3.3 m2, sailor, daggerboard, rudder), hull colour from `b.colors.hull`, sail number texture from `b.sailNo` drawn to canvas, the player's cockpit body (legs, arms, gloves, vest) per `createCockpitBody`.
@@ -459,8 +461,10 @@ Each step is one builder agent's job. Full briefs (files, APIs, acceptance, exac
 After each step the orchestrator runs the listed suites itself, then a **separate reviewer agent** reads the diff against this document (acceptance criteria literally) and against the Anti-goals in section 2.4. Findings go back to a fix agent with the failing criteria quoted; repeat until clean (cap 3 rounds, then escalate to the user). Steps S1-S3 and S4 are the highest risk (race rules, caching) and get a second, independent review. S7 also gets a screenshot-reviewer agent (section 20.4).
 
 ## 19. Open points for the user (not blocking)
-1. Live multiplayer races in 3D (v1 excludes them, section 2.3).
-2. H-boat and other classes in 3D (plug-in point exists, section 9).
+> **Superseded by the modes spec (M1-M12):** points 1 (live races in 3D: built in M12, render-only, family `live`, opt-in) and 2 (other classes: all nine ship) are answered; the open points that remain are 3-5 and the modes spec section 14.
+
+1. Live multiplayer races in 3D (v1 excludes them, section 2.3). **Done in M12.**
+2. H-boat and other classes in 3D (plug-in point exists, section 9). **Done in M3.**
 3. Time of day / Open-Meteo weather (issue #27) tinting sky and fog.
 4. The ODbL decision for OSM-derived data (true-scale spec section 7): until answered, this branch and the baked scenery stay off main.
 5. Whether to offer an explicit "download 3D for offline" button.
@@ -507,7 +511,9 @@ The review recommended a decisions-only "step 0" (cross-references, role table, 
 - **Remembered 3D no longer draws 2D first.** `KOS.View3D.frame()` claims the frame (draws nothing) while a remembered 3D choice is still loading, and the `v3d` class hides the 2D canvas at once; a failed load drops the claim and 2D resumes. Asserted by a draw counter on `scene.render`.
 - **Context-loss test hook.** `debug.restoreContext()` keeps the `WEBGL_lose_context` extension (`getExtension` returns null while the context is lost). After a restore the rebuild disposes resources of the dead context, which logs WebGL warnings (not errors) once; harmless and rare.
 - `ff` (5 sim steps per update) never draws more than once per frame: the app loop calls `render` once per rAF, so "draw only the last state" holds without a change.
-- Not built, still open: live races in 3D, other boat classes, time of day, weather tint (issue #27), an explicit "download 3D for offline" button. The ODbL decision keeps this branch and `view3d/data/scenery-true.json` off `main`.
+- Not built at S10, built later by the modes spec: live races in 3D (M12), other boat classes (M2-M4). Still open: time of day, weather tint (issue #27), an explicit "download 3D for offline" button. The ODbL decision keeps this branch and `view3d/data/scenery-true.json` off `main`.
+
+- **M12 (modes spec 9.10): live races in 3D.** Remembered-open in a live race never uses the boot-blank path (2D draws until 3D is up, even when `view3dBy.live` is set); the first-open and remembered-open claims above hold for every family except `live`. `V.setCam` refuses a camera the feed does not allow. The followed boat of the camera rig changing (the leader in a live watch) cuts instead of flying over the fleet. `hud.js` and `minimap.js` draw no own-boat widgets for a hidden anchor `me`.
 
 ## 23. C1: the realistic KØS club area (`view3d/club.js`)
 

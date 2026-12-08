@@ -1,6 +1,6 @@
 # 3D view for every sea mode and every boat type
 
-Date: 2026-12-07. Branch `view-3d` (worktree `C:\Projects\KOSGame-view3d`). Builds on `2026-12-06-view3d-design.md` (called "the base spec" below; its steps S1-S10 are done, its section 22 lists the deviations, section 23 the club area). Status: design reviewed against the code (Appendix A), no product code. Builders implement the STEPS in section 15 (M1a..M12), in order.
+Date: 2026-12-07. Branch `view-3d` (worktree `C:\Projects\KOSGame-view3d`). Builds on `2026-12-06-view3d-design.md` (called "the base spec" below; its steps S1-S10 are done, its section 22 lists the deviations, section 23 the club area). Status: implemented (M1a..M12 all built; the live play and watch step M12 is section 9.10, built render-only as the family `live`). The design was reviewed against the code (Appendix A) before building; the STEPS are in section 15.
 
 Calls marked **(designer's call)** are decisions I made; the user can overrule them. Everything else is a requirement from the user or the requester.
 
