@@ -160,6 +160,15 @@ that planes downwind, RIB motor boat.
 Implemented extras: `wind.setBase(dir, speed)`, `wind.toVec(x, y)`, `wind.recenter(x, y)` (moves the gust area, same size, to
 follow the action: keep `bounds` ~600 m around the play area and recenter on the player every ~2 s, see `js/modes/sail.js`).
 
+### KOS.Sea (core/sea.js)
+The shared, deterministic, offline sea state; spec `docs/superpowers/specs/2026-12-08-view3d-seastate-sailors-design.md`. Pure (no DOM, clock, `Math.random` or network).
+`KOS.Sea.bind(wind, override?)` hangs the mission's sea on the wind object (non-enumerable `wind.sea`); it returns null when `KOS.Sea.enabled` is false (default true; `#sea=0` in the URL turns it off).
+`sea.at(x, y, out?)` → `{hs, dir, tp, lam, wind: {hs, dir, tp, lam, fetch}, swell: {hs, dir, tp, lam}, white, steep}` (metres, radians FROM, seconds), allocation-free with `out`, from the mean wind (never gusts), the fetch and a separate swell.
+`sea.setOverride(patch)`, `sea.windKey`, `sea.amplitudes(x, y)` (the ten component amplitudes for the 3D water). Override fields, all optional: `venue, seed, k, shelter, openKm, swell {hs, fromDeg, tp} | false, swellK, hsCap, calm, live`.
+`KOS.Sea.effect(cls, sample, heading, speedMs, out?)` → `{f, loss, gain}`: the gentle speed factor, `f` in `[1 - capLoss, 1 + bMax]`; a loss heading into waves (more for small boats), a small surf gain running with them.
+`KOS.Sea.setLive(obj|null)` is the Open-Meteo Marine slot (interface only, nothing is fetched): used only with `override.live` and data younger than 3 h by the clock given to `KOS.Sea.setClock(fn)`.
+Status: fetch is one uniform value (`openKm`) until the coast lattice lands (step R1b); no consumer reads the sea yet.
+
 ### KOS.Physics (core/physics.js)
 - `KOS.Physics.createBoat(classId, {x, y, heading, sailNo, name, colors, isPlayer, crewNames})` → boat:
   `{id, cls (boat def), x, y, heading, vx, vy, speed /*m/s along heading*/, yawRate, heel /*rad, + = leaning to starboard*/,
