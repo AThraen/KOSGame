@@ -1,7 +1,7 @@
 // KØS SEJL 3D - layers/zones.js: the `zones` layer (modes spec 3.2): flat translucent decals on the water: target rings, stop discs, boxes, headings sectors, polygons.
 //   element { type: 'ring'|'disc'|'sector'|'box'|'poly', x, y, r | w, h, rot, color, dash?, fill?, active?, pulse?, h1?, h2?, pts? }   live objects of the mode; game metres, radians
 //   ring: a rim of radius r (dash: broken); disc: a filled disc (rim too); sector: a fan from heading h1 to h2 (shorter way round) of radius r;
-//   box: w x h rectangle turned by rot (rim, dashed when dash, and fill when fill): a berth tolerance box and a hull-shaped outline in dock; poly: pts [{x, y}] (rim, dashed when dash, and fill when fill).
+//   box: w x h rectangle (rim: rim width in m, default 0.16) turned by rot (rim, dashed when dash, and fill when fill): a berth tolerance box and a hull-shaped outline in dock; poly: pts [{x, y}] (rim, dashed when dash, and fill when fill).
 //   color: '#rrggbb' or a number; fill: opacity of the fill 0..1 (disc default 0.3); pulse: the zone breathes (+-6 percent at 5 rad/s); grow: 0..1 scales the whole shape (a progress ring that fills up, no rebuild); active === false hides it.
 // The decals follow the waves vertex by vertex (the water is displaced), sit just above the surface and never write depth (polygonOffset, depthWrite false), so a boat is drawn over them.
 // A change in shape (r, w, h, dash, fill, points) rebuilds the geometry; a moved zone only rewrites vertex heights. Keyed by element identity (host.syncList).
@@ -9,7 +9,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import { syncList } from './host.js';
 import { removeFrom } from './common.js';
 
-const TAU = Math.PI * 2, LIFT = 0.1, RIM = 0.16;
+const TAU = Math.PI * 2, LIFT = 0.1, RIM = 0.16, CELL = 40;
 
 // a rim made of flat quads along 2-point segments [[x0,z0,x1,z1], ...] of width w; returns base xz pairs and indices
 function rimGeometry(segs, w) {
@@ -50,12 +50,37 @@ export function shapeOf(el, nSeg) {
     const n = Math.max(2, Math.min(48, Math.round(Math.abs(d) / TAU * 96) + 2)), p = [];
     for (let i = 0; i <= n; i++) { const h = h1 + d * i / n; p.push([Math.sin(h) * r, -Math.cos(h) * r]); }
     const segs = []; for (let i = 0; i < n; i++) segs.push([p[i][0], p[i][1], p[i + 1][0], p[i + 1][1]]);
-    segs.push([0, 0, p[0][0], p[0][1]], [0, 0, p[n][0], p[n][1]]);
-    rim = rimGeometry(segs, RIM); fill = fanGeometry(0, 0, p); fo = f || 0.25;
+    // a long wedge (nav's sector light: 700 m) is cut into rings of at most CELL metres: the decal only follows the waves at its vertices
+    const nr = Math.max(1, Math.ceil(r / CELL));
+    for (const q of [p[0], p[n]]) for (let j = 0; j < nr; j++) segs.push([q[0] * j / nr, q[1] * j / nr, q[0] * (j + 1) / nr, q[1] * (j + 1) / nr]);
+    rim = rimGeometry(segs, RIM);
+    if (nr > 1) {
+      const xz = [], idx = [], row = n + 1;
+      for (let j = 1; j <= nr; j++) for (let i = 0; i <= n; i++) xz.push(p[i][0] * j / nr, p[i][1] * j / nr);
+      xz.push(0, 0); const c0 = xz.length / 2 - 1; // the apex is the last vertex
+      for (let i = 0; i < n; i++) idx.push(c0, i, i + 1);
+      for (let j = 1; j < nr; j++) for (let i = 0; i < n; i++) { const a0 = (j - 1) * row + i, b0 = a0 + 1, d0 = a0 + row, e0 = d0 + 1; idx.push(a0, b0, e0, a0, e0, d0); }
+      fill = { xz, idx };
+    } else fill = fanGeometry(0, 0, p);
+    fo = f || 0.25;
   } else if (type === 'box') {
     const w = (el.w || 1) / 2, h = (el.h || 1) / 2, c = [[-w, -h], [w, -h], [w, h], [-w, h]];
-    rim = rimGeometry(outlineSegs(c, !!el.dash), RIM);
-    if (f > 0) { fill = { xz: c.flat(), idx: [0, 1, 2, 0, 2, 3] }; }
+    // a big box (nav's ferry lane: 2300 x 280 m) is cut into cells of at most CELL metres, because the decal only follows the waves at its vertices
+    const nx = Math.max(1, Math.ceil(w * 2 / CELL)), ny = Math.max(1, Math.ceil(h * 2 / CELL));
+    if (nx * ny > 1 && !el.dash) {
+      const segs = [];
+      for (let i = 0; i < nx; i++) { const x0 = -w + w * 2 * i / nx, x1 = -w + w * 2 * (i + 1) / nx; segs.push([x0, -h, x1, -h], [x1, h, x0, h]); }
+      for (let j = 0; j < ny; j++) { const y0 = -h + h * 2 * j / ny, y1 = -h + h * 2 * (j + 1) / ny; segs.push([w, y0, w, y1], [-w, y1, -w, y0]); }
+      rim = rimGeometry(segs, el.rim || RIM);
+    } else rim = rimGeometry(outlineSegs(c, !!el.dash), el.rim || RIM);
+    if (f > 0) {
+      if (nx * ny > 1) {
+        const xz = [], idx = [];
+        for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) xz.push(-w + w * 2 * i / nx, -h + h * 2 * j / ny);
+        for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const a = j * (nx + 1) + i, b = a + 1, d = a + nx + 1, e = d + 1; idx.push(a, b, e, a, e, d); }
+        fill = { xz, idx };
+      } else fill = { xz: c.flat(), idx: [0, 1, 2, 0, 2, 3] };
+    }
   } else if (type === 'poly' && el.pts && el.pts.length > 2) {
     const c = el.pts.map(p => [p.x, p.y]);
     rim = rimGeometry(outlineSegs(c, !!el.dash), RIM);
