@@ -138,19 +138,19 @@ async function partA() {
   };
   {
     const V = loadFacade();
-    // independent copy of the rollout state after M8b: the eight sailing classes have a model, the four sail kinds, the race, the school, the dock, the RIB missions and halloween (hunt and Lucia) are open
+    // independent copy of the rollout state after M9: the eight sailing classes have a model, the four sail kinds, the race, the school, the dock, the RIB missions, halloween (hunt and Lucia) and nav (every kind) are open
     const MODELED = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70', 'rib'];
     const CLASSES = ['opti', 'tera', 'feva', 'zest', 'ilca', '29er', 'hboat', 'j70', 'rib', 'generic', undefined];
     const MODES = ['sail', 'race', 'school', 'dock', 'rib', 'nav', 'soslag', 'halloween', 'rowschool', 'capsize', 'knots', 'quiz', 'rigging', 'shed', 'rings'];
     const KINDS = ['free', 'rings', 'cleanup', 'timetrial', undefined];
     const FAM = [undefined, 'sail', 'race', 'school', 'dock', 'rib', 'nav', 'soslag', 'halloween', 'rowschool', 'bogus'];
-    const open = (mode, kind, fam) => fam === mode && ((mode === 'sail' && ['free', 'rings', 'cleanup', 'timetrial'].includes(kind)) || mode === 'race' || mode === 'school' || mode === 'dock' || mode === 'halloween');
+    const open = (mode, kind, fam) => fam === mode && ((mode === 'sail' && ['free', 'rings', 'cleanup', 'timetrial'].includes(kind)) || mode === 'race' || mode === 'school' || mode === 'dock' || mode === 'halloween' || mode === 'nav');
     let bad = [], n = 0;
     for (const mode of MODES) for (const kind of KINDS) for (const boat of CLASSES) for (const live of [0, 1, 2]) for (const fam of FAM) {
       const host = { boat }, a = { mode, params: kind ? { kind } : {} };
       if (live === 1) host.live = {}; if (live === 2) a.liveRace = true;
       const f = fam === undefined ? mode : fam;
-      const w = !live && ((mode === 'rib' && f === 'rib') || (MODELED.includes(boat) && open(mode, kind, f) && (boat !== 'rib' || (mode === 'sail' && f === 'sail') || (mode === 'dock' && f === 'dock')))); // M4: the RIB in sail free-sail; M6: and in dock; M7: the RIB missions are always the RIB, whatever the player's own boat
+      const w = !live && ((mode === 'rib' && f === 'rib') || (mode === 'nav' && f === 'nav' && (MODELED.includes(boat))) || (MODELED.includes(boat) && open(mode, kind, f) && (boat !== 'rib' || (mode === 'sail' && f === 'sail') || (mode === 'dock' && f === 'dock')))); // M4: the RIB in sail free-sail; M6: and in dock; M7: the RIB missions are always the RIB, whatever the player's own boat
       n++;
       if (V.eligible(host, a, fam) !== w) bad.push([mode, kind, boat, live, fam].join('/'));
     }
@@ -164,7 +164,7 @@ async function partA() {
     o.bind(ctrl); ok(typeof handlers.view3d === 'function', 'offer().bind(ctrl) registers the "view3d" handler');
     const glDoc = { createElement: () => ({ getContext: () => ({ getExtension: () => null }) }), body: null, querySelector: () => null };
     const V2 = loadFacade({ document: glDoc });
-    const yes = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no1 = V2.offer({ boat: 'rib' }, { mode: 'race' }, 'race'), yesRib = V2.offer({ boat: 'rib' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no2 = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'bogus' } }, 'sail'), no3 = V2.offer({ boat: 'opti' }, { mode: 'nav' }, 'nav');
+    const yes = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no1 = V2.offer({ boat: 'rib' }, { mode: 'race' }, 'race'), yesRib = V2.offer({ boat: 'rib' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no2 = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'bogus' } }, 'sail'), no3 = V2.offer({ boat: 'opti' }, { mode: 'soslag' }, 'soslag'); // (nav opened in M9, soslag is next)
     ok(yes.on === true && yesRib.on === true && no1.on === false && no2.on === false && no3.on === false, 'offer(): on for the Optimist and the RIB in free sail, off for the RIB in a race, an unknown kind, a mode that is not open yet (' + [yes.on, yesRib.on, no1.on, no2.on, no3.on] + ')');
     ok(no1.extraButton.id === 'view3d' && no3.menuItem.show() === true, 'offer(): off still returns the full shape (the menu item shows when 3D is available)');
   }
@@ -1241,6 +1241,92 @@ async function partA() {
       }
     } finally { delete globalThis.KOS; }
     ok(['fog', 'ghosts'].every(t => fs.existsSync(path.join(ROOT, 'view3d/layers/' + t + '.js')) && new RegExp('layers/' + t + '\\.js').test(read('view3d/manifest.json'))), 'M8b: layers/fog.js and layers/ghosts.js exist and are in the view3d manifest');
+  }
+
+  // ---- M9: the layers of nav: depth (shoals and rocks), marks opts (no labels, the mode's hues, the sector lamp colour), big decals in zones (node, real three.js, no GL)
+  {
+    const T = await loadEsm('view3d/vendor/three.module.min.js'), Host = await loadEsm('view3d/layers/host.js');
+    const DP = await loadEsm('view3d/layers/depth.js'), MK = await loadEsm('view3d/layers/marks.js'), ZN = await loadEsm('view3d/layers/zones.js');
+    const near = (a, b, tol) => Math.abs(a - b) <= tol;
+    const mkHost = (types, preset) => { const scene = new T.Scene(); return { scene, host: Host.createLayerHost({ THREE: T, scene, ctx: { quality: () => ({ id: preset || 'high' }) }, warn: () => {}, load: type => Promise.resolve(types[type]) }) }; };
+    const settle = async (host, layers, waves, feed) => { host.update(layers, 0, 0.016, waves, feed || {}); await new Promise(q => setTimeout(q, 40)); host.update(layers, 0.1, 0.016, waves, feed || {}); };
+    let prevDoc9;
+    try {
+      globalThis.KOS = { Storage: { settings: () => ({ reducedMotion: false }) } };
+      prevDoc9 = globalThis.document; const g9 = new Proxy({}, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
+      globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => g9 }) }; // the label sprites paint a canvas
+      // depth: shoals follow the waves, rocks are the points the mode hands over, hidden hides both
+      {
+        const wave = { height: (x, z, t) => 0.2 * Math.sin(x * 0.1 + t) + 0.1 * Math.cos(z * 0.1) };
+        const { scene, host } = mkHost({ depth: DP });
+        const sq = (cx, cy, h) => [[cx - h, cy - h], [cx + h, cy - h], [cx + h, cy + h], [cx - h, cy + h]];
+        const shoals = [{ poly: sq(0, 0, 50), d: 0.4, sand: true }, { poly: sq(200, 0, 30), d: 1.6, sand: true }, { poly: sq(0, 200, 40), d: 0.5, rocks: 9 }];
+        const rocks = []; for (let i = 0; i < 9; i++) rocks.push({ x: -20 + i * 5, y: 190 + (i % 3) * 8, r: 1.1 + (i % 4) * 0.5, ph: i, rot: i * 0.7 });
+        let hide = false;
+        const layers = [{ key: 'd', type: 'depth', list: shoals, opts: { rocks, hidden: () => hide } }];
+        await settle(host, layers, wave);
+        const D = host.instances.get('d').inst;
+        ok(D.count === 3 && D.rocks === 9 && D.shown, 'M9 depth: one decal per shoal of S.shoals (' + D.count + ') and one rock per point of the list (' + D.rocks + ')');
+        const pos = D.live[0].mesh.geometry.attributes.position, nv = pos.count;
+        let maxErr = 0; for (let i = 0; i < nv; i++) maxErr = Math.max(maxErr, Math.abs(pos.getY(i) - (wave.height(pos.getX(i), pos.getZ(i), 0.1) + 0.12)));
+        ok(nv > 60 && maxErr < 1e-5, 'M9 depth: the sand patch (' + nv + ' vertices, cells of at most 9 m) follows the waves vertex by vertex (worst error ' + maxErr.toExponential(1) + ')');
+        const idx = D.live[0].mesh.geometry.index.array; let longest = 0;
+        for (let i = 0; i < idx.length; i += 3) for (let k = 0; k < 3; k++) { const a = idx[i + k], b = idx[i + (k + 1) % 3]; longest = Math.max(longest, Math.hypot(pos.getX(a) - pos.getX(b), pos.getZ(a) - pos.getZ(b))); }
+        ok(longest <= 9.01, 'M9 depth: no edge of a shoal decal is longer than 9 m (longest ' + longest.toFixed(2) + ')');
+        ok(D.live[0].mesh.material.opacity > D.live[1].mesh.material.opacity, 'M9 depth: the shallower shoal (0.4 m) is more opaque than the deeper one (1.6 m): ' + D.live[0].mesh.material.opacity + ' > ' + D.live[1].mesh.material.opacity);
+        // rocks: positions equal the list
+        const rm = D.group.children.find(c => c.isInstancedMesh && c.geometry.type === 'IcosahedronGeometry'), m4 = new T.Matrix4(), p = new T.Vector3(), q = new T.Quaternion(), s = new T.Vector3();
+        let worst = 0, sizeOk = true;
+        for (let i = 0; i < 9; i++) { rm.getMatrixAt(i, m4); m4.decompose(p, q, s); worst = Math.max(worst, Math.hypot(p.x - rocks[i].x, p.z - rocks[i].y)); sizeOk = sizeOk && near(s.x, rocks[i].r, 1e-5); }
+        ok(rm.count === 9 && worst < 1e-5 && sizeOk, 'M9 depth: the 9 rocks stand exactly at the points and radii of the list (worst offset ' + worst.toExponential(1) + ' m)');
+        hide = true; host.update(layers, 1, 0.016, wave, {});
+        ok(D.shown === false && D.group.visible === false, 'M9 depth: hidden() hides the shoals and the rocks (depth on Pro)');
+        hide = false; host.update(layers, 2, 0.016, wave, {});
+        ok(D.group.visible && D.rocks === 9 && D.group.children.includes(rm) && rm.count === 9, 'M9 depth: a rock list that keeps its identity and length is not rebuilt');
+        const rocks2 = rocks.slice(0, 4); layers[0].opts.rocks = rocks2; host.update(layers, 3, 0.016, wave, {});
+        ok(D.rocks === 4, 'M9 depth: a new rock list is rebuilt (' + D.rocks + ' rocks)');
+        shoals.pop(); host.update(layers, 4, 0.016, wave, {});
+        ok(D.count === 2, 'M9 depth: a shoal that leaves S.shoals loses its decal');
+        host.dispose(); ok(scene.children.length === 0, 'M9 depth: dispose leaves nothing in the scene');
+      }
+      // subdivide() is pure and bounded
+      {
+        const r = DP.subdivide([0, 0, 100, 0, 100, 100, 0, 100], [0, 1, 2, 0, 2, 3], 9, 2600);
+        ok(r.idx.length % 3 === 0 && r.xz.length / 2 <= 900 && r.xz.length / 2 > 100, 'M9 depth: subdivide() splits a 100 m square into ' + r.idx.length / 3 + ' triangles on ' + r.xz.length / 2 + ' vertices (capped at about 870)');
+      }
+      // marks: no label sprite with labels:false, the mode's hues, lamp colour per element
+      {
+        const { scene, host } = mkHost({ marks: MK });
+        const els = [{ x: 0, y: 0, kind: 'port', label: 'Rød om bagbord', light: 'Fl R 3s' }, { x: 10, y: 0, kind: 'stbd', label: 'x' }, { x: 20, y: 0, kind: 'cardN' }, { x: 30, y: 0, kind: 'safe', light: 'Iso W 4s', get lightColor() { return 0x33ff7a; } }, { x: 40, y: 0, kind: 'special' }];
+        const colors = { port: '#e8323c', stbd: '#18a957', safe: '#e8323c', special: '#ffd21f', cardinal: '#1e2128', cardY: '#ffd21f' };
+        const layers = [{ key: 'm', type: 'marks', list: els, opts: { labels: false, colors } }, { key: 'm2', type: 'marks', list: [{ x: 0, y: 5, kind: 'port', label: 'Rød' }] }];
+        const feed = { wind: { dir: 0 }, night: () => 1 };
+        await settle(host, layers, { height: () => 0 }, feed);
+        const M = host.instances.get('m').inst, M2 = host.instances.get('m2').inst;
+        ok(M.live.every(o => !o.sprite) && !!M2.live[0].sprite, 'M9 marks: labels:false draws no label sprite (nav: its labels are 2D text); without the option the label shows');
+        const hex = o => { let h = null; o.obj.traverse(c => { if (c.isMesh && h == null && c.material.color) h = c.material.color.getHex(); }); return h; };
+        ok(hex(M.live[0]) === 0xe8323c && hex(M.live[1]) === 0x18a957 && hex(M2.live[0]) === 0xd8222c, 'M9 marks: the can and the cone take the hue of the mode (red ' + hex(M.live[0]).toString(16) + ', green ' + hex(M.live[1]).toString(16) + ') while a layer without colours keeps the default (' + hex(M2.live[0]).toString(16) + ')');
+        const bands = []; M.live[2].obj.traverse(c => { if (c.isMesh && c.material.color.getHex() === 0xffd21f) bands.push(c); });
+        ok(bands.length >= 1 && hex(M.live[2]) === 0x1e2128, 'M9 marks: the cardinal drum is the mode\'s dark ' + hex(M.live[2]).toString(16) + ' with yellow bands');
+        // the sector lamp: Iso W 4s (on 2 s of 4): sample 8 s, find a lit frame; the glow takes the element's lightColor
+        let lit = null, maxOp = 0;
+        for (let k = 0; k < 64 && !lit; k++) { host.update(layers, 0.1 + k * 0.125, 0.125, { height: () => 0 }, feed); const o = M.live[3]; if (o.glow.material.opacity > 0.5) lit = { op: o.glow.material.opacity, col: o.glow.material.color.getHex(), lamp: o.lamp.material.color.getHex() }; maxOp = Math.max(maxOp, o.glow.material.opacity); }
+        ok(lit && lit.col === 0x33ff7a && lit.lamp !== 0x4a4636, 'M9 marks: a lit sector lamp glows in its lightColor (' + (lit ? lit.col.toString(16) : 'never lit') + ')');
+        host.dispose(); ok(scene.children.length === 0, 'M9 marks: dispose leaves nothing in the scene');
+      }
+      // zones: a big box (the ferry lane) and a long sector (the sector light) are cut into cells of at most 40 m so the decal follows the waves
+      {
+        const edgeMax = sh => { let m = 0; for (let i = 0; i < sh.idx.length; i += 3) for (let k = 0; k < 3; k++) { const a = sh.idx[i + k], b = sh.idx[i + (k + 1) % 3]; m = Math.max(m, Math.hypot(sh.xz[a * 2] - sh.xz[b * 2], sh.xz[a * 2 + 1] - sh.xz[b * 2 + 1])); } return m; };
+        const lane = ZN.shapeOf({ type: 'box', w: 2300, h: 280, fill: 0.07, rim: 0.5 }), small = ZN.shapeOf({ type: 'box', w: 6, h: 3, fill: 0.2 });
+        ok(lane.fill.xz.length / 2 === 59 * 8 && edgeMax(lane.fill) < 57.5 && lane.rim.xz.length / 8 > 2 * 58 + 2 * 7 - 1 && small.fill.xz.length / 2 === 4 && small.rim.xz.length / 8 === 4, 'M9 zones: the 2300 x 280 m lane is ' + lane.fill.xz.length / 2 + ' vertices in 40 m cells (longest edge ' + edgeMax(lane.fill).toFixed(1) + ' m); a small box is still one quad');
+        const wedge = ZN.shapeOf({ type: 'sector', r: 700, h1: 0, h2: 0.11, fill: 0.3 }), fan = ZN.shapeOf({ type: 'sector', r: 20, h1: 0, h2: 1, fill: 0.3 });
+        const ring = wedge.fill.xz.length / 2;
+        ok(ring > 17 * 3 && edgeMax(wedge.fill) < 100 && Math.abs(wedge.fill.xz[wedge.fill.xz.length - 1]) < 1e-9 && fan.fill.xz.length / 2 === 1 + fan.fill.idx.length / 3 + 1, 'M9 zones: a 700 m sector is cut in rings (' + ring + ' vertices, longest edge ' + edgeMax(wedge.fill).toFixed(0) + ' m); a short one stays a fan');
+        const far = Math.max(...Array.from({ length: wedge.fill.xz.length / 2 }, (_, i) => Math.hypot(wedge.fill.xz[i * 2], wedge.fill.xz[i * 2 + 1])));
+        ok(near(far, 700, 1e-6), 'M9 zones: the wedge reaches its full radius (' + far.toFixed(1) + ' m)');
+      }
+    } finally { delete globalThis.KOS; if (prevDoc9 === undefined) delete globalThis.document; else globalThis.document = prevDoc9; }
+    ok(fs.existsSync(path.join(ROOT, 'view3d/layers/depth.js')) && /layers\/depth\.js/.test(read('view3d/manifest.json')), 'M9: layers/depth.js exists and is in the warm list (view3d/manifest.json)');
   }
 
   // ---- draw-cost budget skeleton (grows with every mode step): the base race scene sets the bar
@@ -2661,6 +2747,225 @@ async function partB() {
       ok(cerrs9.length === 0, 'M8b B: no page errors' + (cerrs9.length ? ': ' + cerrs9.slice(0, 3).join(' | ') : ''));
       const lazy9 = ['/view3d/layers/pickups.js', '/view3d/layers/ghosts.js', '/view3d/layers/fog.js'];
       ok(lazy9.every(f => reqs9.some(u => u.includes(f))) && reqs9.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')) && !reqs9.some(u => /\.(png|jpe?g|webp|gif)(\?|$)/i.test(u) && /\/view3d\//.test(u) && !/waternormals/.test(u)), 'M8b B: the three layer files are lazy same-origin loads, nothing third-party, no texture file under view3d/ but the water normals');
+    }
+
+    // ==================================================================== M9: nav (all eight kinds) in 3D
+    {
+      const reqs10 = [], cerrs10 = [];
+      const KINDS9 = ['buoys', 'channel', 'swim', 'cardinal', 'compass', 'night', 'depth', 'ferry'];
+      const golden9 = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/fixtures/nav-rocks-golden.json'), 'utf8'));
+      const newPage = async size => {
+        const cx = await browser.newContext({ viewport: size || { width: 1100, height: 650 } });
+        await cx.addInitScript(() => { window.__KOS_V3D_TEST = true; let s = 777; Math.random = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; });
+        const p = await cx.newPage();
+        p.on('pageerror', e => cerrs10.push('pageerror: ' + e.message));
+        p.on('console', m => { if (m.type() === 'error') cerrs10.push('console.error: ' + m.text()); });
+        p.on('request', r => reqs10.push(r.url()));
+        await p.goto(BASE);
+        await p.waitForFunction(() => window.KOS && KOS.App && KOS.Perf && KOS.View3D, null, { timeout: 20000 });
+        return { cx, p };
+      };
+      // open the activity (App loop stopped: the test drives the sim), switch to 3D, wait for the seven layer instances
+      const open10 = (pg, kind, extra) => pg.evaluate(async ([kind, extra]) => {
+        KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings(Object.assign({ sound: false, unlockAll: true, assist: 'easy', view3dCam: null, view3dCamBy: {}, view3dBy: {}, reducedMotion: false }, extra || {}));
+        KOS.App.play('nav.' + kind, { force: true }); const i = KOS.App.run.inst; i.skipIntro(); cancelAnimationFrame(KOS.App.run.raf); KOS.App.run.host.finish = () => {};
+        for (let k = 0; k < 5; k++) i.update(KOS.DT);
+        KOS.View3D.set(true);
+        for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50));
+        for (let k = 0; k < 8; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+        for (let k = 0; k < 200 && window.__v3dView.debug.layers.size < 7; k++) { await new Promise(q => setTimeout(q, 50)); KOS.View3D.frame(0.5); }
+        const L = window.__v3dView.debug.layers;
+        for (let k = 0; k < 200 && ![...L.instances.values()].every(r => r.inst); k++) { await new Promise(q => setTimeout(q, 50)); KOS.View3D.frame(0.5); }
+        return { active: KOS.View3D.active, family: i.view3dFeed().family, cam: window.__v3dView.debug.cam.mode, layers: L.size, night: window.__v3dView.debug.night.k, preset: window.__v3dView.preset, classes: i.view3dFeed().classes };
+      }, [kind, extra || null]);
+      const run10 = (pg, n, every, probe) => pg.evaluate(async ([n, every, probe]) => {
+        const i = KOS.App.run.inst, v = window.__v3dView, out = [], fn = probe ? (new Function('i', 'v', 'KOS', 'return (' + probe + ')'))() : null;
+        for (let k = 1; k <= n; k++) { i.update(KOS.DT); if (k % every === 0) { KOS.View3D.frame(0.5); if (fn) { const r = fn(i, v, KOS); if (r !== undefined) out.push(r); } } }
+        return out;
+      }, [n, every, probe || null]);
+
+      // ---- the 2D truth did not change: the rocks the refactored nav.js draws equal the golden captured from the unmodified code (24 cases), and rockPoints() per shoal gives the same points
+      {
+        const cap = await require('./capture-nav-rocks-golden').capture(browser, srv.url + '?world=true');
+        const sameCases = JSON.stringify(cap.cases) === JSON.stringify(golden9.cases);
+        ok(cap.errs.length === 0 && sameCases && golden9.cases.length === 24, 'M9 B: the 2D rocks and shoals are what the unmodified nav.js drew: the recapture equals tools/fixtures/nav-rocks-golden.json (' + cap.cases.length + ' cases' + (sameCases ? '' : ', first difference at ' + cap.cases.findIndex((c, k) => JSON.stringify(c) !== JSON.stringify(golden9.cases[k]))) + ')');
+        const { cx, p: pg } = await newPage();
+        const rp = await pg.evaluate(g => {
+          KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, assist: 'easy' });
+          const bad = [], seen = {};
+          for (const c of g.cases) if (c.assist === 'easy') {
+            const flat = []; c.shoals.forEach(s => { for (const r of KOS.NavMode.rockPoints(s, s.si)) flat.push({ x: r.x, y: r.y, r: r.r, rot: r.rot }); });
+            if (JSON.stringify(flat) !== JSON.stringify(c.rocks)) bad.push(c.id); seen[c.id] = flat.length;
+          }
+          const none = KOS.NavMode.rockPoints({ poly: [[0, 0], [1, 0], [1, 1]], d: 1 }, 0).length === 0 && KOS.NavMode.rockPoints(null, 0).length === 0;
+          return { bad, seen, none, rocksArray: (() => { KOS.App.play('nav.channel', { force: true }); const n = KOS.App.run.inst.state.rocks.length; return n; })() };
+        }, golden9);
+        ok(rp.bad.length === 0 && rp.none && rp.seen['nav.channel'] === 52 && rp.seen['nav.cardinal'] === 36 && rp.seen['nav.depth'] === 0, 'M9 B: rockPoints(shoal, si) over every shoal equals the golden rocks (x, y, r, rot) exactly, for all eight kinds (channel ' + rp.seen['nav.channel'] + ', cardinal ' + rp.seen['nav.cardinal'] + ', depth ' + rp.seen['nav.depth'] + ' rocks); a shoal without rocks gives none');
+        ok(rp.rocksArray === 0, 'M9 B: S.rocks is the unused empty array and the 3D view does not read it (' + rp.rocksArray + ')');
+        await cx.close();
+      }
+
+      // ---- every kind starts in 3D; counts equal the mode's own arrays; model length equals L; the venue is the mode's copy
+      for (const kind of KINDS9) {
+        const { cx, p: pg } = await newPage();
+        const o = await open10(pg, kind);
+        ok(o.active === true && o.family === 'nav' && o.cam === 'cockpit' && o.layers === 7 && o.night === (kind === 'night' ? 1 : 0) && o.classes.length === 1, 'M9 B: nav.' + kind + ' starts in 3D: family nav, cockpit camera, seven layers, night ' + o.night + ' (' + JSON.stringify(o.classes) + ')');
+        ok(await pg.evaluate(() => KOS.View3D.eligible(KOS.App.run.host, KOS.App.run.activity || { mode: 'nav', boat: 'opti' }, 'nav')), 'M9 B: nav.' + kind + ' is eligible for 3D (family nav)');
+        const c = await pg.evaluate(() => {
+          const i = KOS.App.run.inst, S = i.state, v = window.__v3dView, I = n => v.debug.layers.instances.get(n).inst, f = i.view3dFeed();
+          const M = I('marks'), Pp = I('people'), V = I('vessels'), D = I('depth'), Z = I('zones'), Ln = I('lines'), Sc = I('sector');
+          const sameEls = (inst, arr) => inst.live.length === arr.length && inst.live.every((o, k) => o.el === arr[k]);
+          return { marks: M.count, marksSrc: S.marks.length, mSame: sameEls(M, S.marks), noLabels: M.live.every(o => !o.sprite), people: Pp.count, peopleSrc: S.swimmers.length, pSame: sameEls(Pp, S.swimmers),
+            vessels: V.count, vesselsSrc: S.ferries.length, vSame: sameEls(V, S.ferries), vL: V.live.map(o => [o.view.L, o.el.L, o.view.B, o.el.B]), vKind: [...new Set(V.live.map(o => o.el.kind))].join(),
+            shoals: D.count, shoalsSrc: S.shoals.length, rocks: D.rocks, shown: D.shown, zones: Z.count, lines: Ln.count, linesSrc: f.layers.find(l => l.key === 'lines').list.length, sector: Sc.count, sectorSrc: S.sector ? 1 : 0,
+            kinds: [...new Set(S.swimmers.map(s => s.kind))].sort().join(), mapWin: f.mapWindow, chart: S.chart,
+            next: (() => { const n = f.hud.nextMark(); return n ? [n.x, n.y] : null; })() };
+        });
+        ok(c.marks === c.marksSrc && c.mSame && c.noLabels, 'M9 B: nav.' + kind + ': ' + c.marks + ' marks equal S.marks (' + c.marksSrc + '), the very same element objects, no label sprites (2D text only)');
+        ok(c.people === c.peopleSrc && c.pSame && (kind === 'swim' ? c.people === 29 && c.kinds === 'flamingo,sup,swimmer' : c.people === 0), 'M9 B: nav.' + kind + ': ' + c.people + ' people equal S.swimmers (' + c.peopleSrc + (kind === 'swim' ? '; 26 swimmers, 2 SUPs and the flamingo: ' + c.kinds : '') + ')');
+        ok(c.vessels === c.vesselsSrc && c.vSame && (kind === 'ferry' ? c.vessels === 4 && c.vL.every(q => q[0] === 110 && q[0] === q[1] && q[2] === 20 && q[2] === q[3]) && c.vKind === 'ferry' : c.vessels === 0), 'M9 B: nav.' + kind + ': ' + c.vessels + ' vessels equal S.ferries (' + c.vesselsSrc + ')' + (kind === 'ferry' ? '; every model is 110 x 20 m = its L x B' : ''));
+        ok(c.shoals === c.shoalsSrc && c.shown === true && c.mapWin && Math.abs(c.mapWin.cx - (c.chart.x0 + c.chart.x1) / 2) < 1e-9 && Math.abs(c.mapWin.half * 2 - (c.chart.x1 - c.chart.x0)) < 1e-9, 'M9 B: nav.' + kind + ': ' + c.shoals + ' shoal decals equal S.shoals (' + c.shoalsSrc + '), ' + c.rocks + ' rocks; the minimap window is S.chart (' + (c.mapWin ? Math.round(c.mapWin.half) : '-') + ' m half)');
+        ok(c.sector === c.sectorSrc && c.zones === (kind === 'night' ? 3 : kind === 'ferry' ? 1 : 0) && c.lines === c.linesSrc && (kind === 'compass' ? c.lines === 0 : c.lines >= 1), 'M9 B: nav.' + kind + ': zones ' + c.zones + ' (night: three sector wedges, ferry: the lane box), lines ' + c.lines + ', sector lamp ' + c.sector);
+        ok(Array.isArray(c.next) && c.next.every(Number.isFinite), 'M9 B: nav.' + kind + ': the next-mark read-out points at the target on Easy (' + JSON.stringify(c.next.map(Math.round)) + ')');
+        await cx.close();
+      }
+
+      // ---- rocks in 3D equal the fixture (channel, cardinal: the kinds that have rocks; depth has shoals and no rocks in the 2D code either)
+      for (const kind of ['channel', 'cardinal', 'buoys', 'night', 'depth']) {
+        const { cx, p: pg } = await newPage();
+        await open10(pg, kind);
+        const want = golden9.cases.find(c => c.id === 'nav.' + kind && c.assist === 'easy').rocks;
+        const got = await pg.evaluate(async () => {
+          const T = await import('/view3d/vendor/three.module.min.js');
+          const D = window.__v3dView.debug.layers.instances.get('depth').inst, f = KOS.App.run.inst.view3dFeed();
+          const rm = D.group.children.find(c => c.isInstancedMesh && c.geometry.type === 'IcosahedronGeometry'), m = new T.Matrix4(), p = new T.Vector3(), q = new T.Quaternion(), s = new T.Vector3(), out = [];
+          for (let k = 0; k < D.rocks; k++) { rm.getMatrixAt(k, m); m.decompose(p, q, s); out.push({ x: p.x, y: p.z, r: s.x }); }
+          return { out, feed: f.layers.find(l => l.key === 'depth').opts.rocks.map(r => ({ x: r.x, y: r.y, r: r.r, rot: r.rot })) };
+        });
+        const worst = got.out.reduce((w, q, k) => Math.max(w, Math.hypot(q.x - want[k].x, q.y - want[k].y), Math.abs(q.r - want[k].r)), 0);
+        ok(got.out.length === want.length && JSON.stringify(got.feed) === JSON.stringify(want) && worst < 5e-3, 'M9 B: nav.' + kind + ': ' + got.out.length + ' rocks in 3D match the golden fixture (' + want.length + '): the feed hands over exactly the 2D points, the drawn rocks are within ' + worst.toExponential(1) + ' m (float32)');
+        await cx.close();
+      }
+
+      // ---- depth on Pro: the shoals are invisible (feed venue without them, decals and rocks hidden), the physics still has them
+      {
+        const { cx, p: pg } = await newPage();
+        await open10(pg, 'depth', { assist: 'pro' });
+        const r = await pg.evaluate(() => {
+          const i = KOS.App.run.inst, f = i.view3dFeed(), D = window.__v3dView.debug.layers.instances.get('depth').inst;
+          const base = KOS.World.get('sound');
+          return { shown: D.shown, venueDepth: f.venue.depth.length, baseDepth: base.depth.length, shoals: i.state.shoals.length };
+        });
+        ok(r.shown === false && r.venueDepth === r.baseDepth && r.shoals > 10, 'M9 B: depth on Pro: shoals and rocks are hidden in 3D (decals ' + (r.shown ? 'shown' : 'hidden') + ') and the water tint venue has no shoals (' + r.venueDepth + ' = ' + r.baseDepth + ' depth areas), the sim keeps its ' + r.shoals + ' shoals');
+        await cx.close();
+      }
+
+      // ---- night: the marks blink per their parsed light period (12 s of sim time), the day kinds do not blink; the sector lamp shows the sector the boat is in
+      {
+        const { cx, p: pg } = await newPage();
+        await open10(pg, 'night');
+        const r = await pg.evaluate(async () => {
+          const i = KOS.App.run.inst, v = window.__v3dView, M = v.debug.layers.instances.get('marks').inst, Sc = v.debug.layers.instances.get('sector').inst;
+          const LI = await import('/view3d/lights.js');
+          const lit = M.live.filter(o => o.el.light), samples = lit.map(() => []);
+          const sec = [];
+          for (let k = 1; k <= 60 * 12; k++) { i.update(KOS.DT); if (k % 6 === 0) { KOS.View3D.frame(0.5); lit.forEach((o, n) => samples[n].push(+o.glow.material.opacity.toFixed(3))); sec.push([Sc.live[0].glow.material.opacity, Sc.live[0].glow.material.color.getHex(), i.state.sectorCol]); } }
+          return { n: lit.length, lights: lit.map(o => o.el.light), periods: lit.map(o => LI.parseLight(o.el.light).period), samples, sec, night: v.debug.night.k, sunLow: v.debug.sky ? v.debug.sky.night : null };
+        });
+        const edges = a => a.reduce((n, q, k) => n + (k && a[k - 1] < 0.3 && q >= 0.3 ? 1 : 0), 0), frac = a => a.filter(q => q >= 0.3).length / a.length;
+        const good = r.samples.map((a, n) => { const e = edges(a), per = r.periods[n]; return Math.abs(e - 120 / 10 / per) <= 1 && frac(a) > 0.05 && frac(a) < 0.9; });
+        ok(r.n >= 4 && good.every(Boolean) && r.night === 1, 'M9 B: nav.night: ' + r.n + ' lit marks blink at the rate of their light text over 12 s of sim time (' + r.lights.map((l, n) => l + ' ' + edges(r.samples[n]) + ' flashes (period ' + r.periods[n] + ' s, on ' + (frac(r.samples[n]) * 100).toFixed(0) + ' %)').join('; ') + ')');
+        const lamp = r.sec.filter(q => q[0] > 0.3);
+        ok(lamp.length > 5 && lamp.every(q => (q[2] === 'W' && q[1] === 0xfffbe0) || (q[2] === 'R' && q[1] === 0xff3b3b) || (q[2] === 'G' && q[1] === 0x33ff7a)), 'M9 B: nav.night: the sector lamp is lit ' + lamp.length + ' of ' + r.sec.length + ' samples in the colour of the sector the boat is in (' + [...new Set(lamp.map(q => q[2]))].join('') + ')');
+      }
+      {
+        const { cx, p: pg } = await newPage();
+        await open10(pg, 'buoys');
+        const r = await run10(pg, 600, 6, '(i, v) => v.debug.layers.instances.get("marks").inst.live.filter(o => o.glow).reduce((m, o) => Math.max(m, o.glow.material.opacity), 0)');
+        ok(r.length === 100 && Math.max(...r) === 0, 'M9 B: nav.buoys (day): the lamps stay dark (' + Math.max(...r) + ' over 10 s)');
+        await cx.close();
+      }
+
+      // ---- grounding in 3D happens exactly as in 2D: the boat is put on a shoal of the depth kind, the same grounding events, errors and track come out with 3D off and on
+      {
+        const ground = async on => {
+          const { cx, p } = await newPage();
+          const r = await p.evaluate(async on => {
+            KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, assist: 'normal', view3dBy: {} });
+            KOS.App.play('nav.depth', { force: true }); const i = KOS.App.run.inst; i.skipIntro(); cancelAnimationFrame(KOS.App.run.raf); KOS.App.run.host.finish = () => {};
+            if (on) { KOS.View3D.set(true); for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50)); for (let k = 0; k < 6; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); } for (let k = 0; k < 200 && window.__v3dView.debug.layers.size < 7; k++) { await new Promise(q => setTimeout(q, 50)); KOS.View3D.frame(0.5); } }
+            const S = i.state, b = i.boat, ev = [], h = e => { if (e.boat === b) ev.push([+S.time.toFixed(3), e.type]); }; KOS.Events.on('boat:ground', h);
+            const sh = S.shoals.filter(s => s.d < 0.7).slice(0, 2);
+            const out = [];
+            for (const s of sh) {
+              const cx0 = s.poly.reduce((a, q) => a + q[0], 0) / s.poly.length, cy0 = s.poly.reduce((a, q) => a + q[1], 0) / s.poly.length;
+              // start 40 m south of the shoal's middle heading north at 3 m/s: the keel runs onto it
+              b.x = cx0; b.y = cy0 + 40; b.heading = 0; b.vx = 0; b.vy = -3; b.speed = 3;
+              for (let k = 1; k <= 60 * 8; k++) { i.update(KOS.DT); if (on && k % 6 === 0) KOS.View3D.frame(0.5); }
+              out.push([b.x, b.y, S.grounds, S.errors, S.time, S.phase]);
+            }
+            KOS.Events.off('boat:ground', h);
+            return { ev, out, grounds: S.grounds, n: sh.length, active: KOS.View3D.active };
+          }, on);
+          await cx.close();
+          return r;
+        };
+        const off = await ground(false), on = await ground(true);
+        ok(off.n === 2 && off.grounds >= 1 && off.ev.length >= 1 && JSON.stringify(off.ev) === JSON.stringify(on.ev) && JSON.stringify(off.out) === JSON.stringify(on.out) && on.active === true && off.active === false, 'M9 B: nav.depth grounding: the keel touches the shoal in 3D exactly as in 2D (' + off.ev.length + ' ground events, ' + off.grounds + ' groundings, same events, errors and track with 3D off and on)');
+      }
+
+      // ---- trace equality: 3D off vs on, on the SAME http URL (?world=true), seeded Math.random, autopilot, sim time
+      {
+        const trace = async (kind, on) => {
+          const { cx, p } = await newPage({ width: 1100, height: 650 });
+          const r = await p.evaluate(async ([kind, on]) => {
+            KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, assist: 'easy', view3dBy: {} });
+            KOS.App.play('nav.' + kind, { force: true }); const i = KOS.App.run.inst; i.skipIntro(); cancelAnimationFrame(KOS.App.run.raf);
+            i.setAutopilot(true); KOS.App.run.host.finish = () => {};
+            if (on) { KOS.View3D.set(true); for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50)); for (let k = 0; k < 6; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); } for (let k = 0; k < 200 && window.__v3dView.debug.layers.size < 7; k++) { await new Promise(q => setTimeout(q, 50)); KOS.View3D.frame(0.5); } }
+            const S = i.state, b = i.boat, out = [];
+            for (let k = 1; k <= 60 * 150; k++) {
+              i.update(KOS.DT);
+              if (k % 60 === 0) {
+                out.push([k, b.x, b.y, b.heading, b.speed, b.vx, b.vy, b.heel, S.time, S.phase, S.stepI, S.errors, S.grounds, S.penalty, S.livesLeft, S.ringsGot, S.swims, S.gatesOk, S.sectorCol, S.uk,
+                  S.swimmers.map(q => [q.x, q.y, q.scare || 0]), S.ferries.map(f => [f.x, f.y, f.h, f.s]), S.marks.length, S.result ? [S.result.stars, S.result.score] : null]);
+                if (on) KOS.View3D.frame(0.5);
+              }
+            }
+            return { out, active: KOS.View3D.active, layers: window.__v3dView ? window.__v3dView.debug.layers.size : 0, phase: S.phase, step: S.stepI };
+          }, [kind, on]);
+          await cx.close();
+          return r;
+        };
+        for (const kind of ['buoys', 'swim', 'night', 'depth']) {
+          const off = await trace(kind, false), on = await trace(kind, true);
+          const same = JSON.stringify(off.out) === JSON.stringify(on.out), last = off.out[off.out.length - 1];
+          ok(on.active === true && on.layers === 7 && off.active === false && off.out.length === 150 && same && (off.step >= 1 || kind === 'swim' || kind === 'depth'), 'M9 B: trace equality nav.' + kind + ': 150 s of sim time, 3D off and on give the same boat, steps, errors, groundings, swimmers, ferries and state at every second (' + off.out.length + ' samples, ' + on.layers + ' layers; ended ' + off.phase + ' at step ' + off.step + ', errors ' + last[11] + ', groundings ' + last[12] + ')' + (same ? '' : ' first difference at sample ' + off.out.findIndex((q, k) => JSON.stringify(q) !== JSON.stringify(on.out[k]))));
+        }
+      }
+
+      // ---- 2D -> 3D -> 2D: the 2D camera is where it was (the App loop runs for real in 2D first)
+      for (const kind of KINDS9) {
+        const { cx, p: pg } = await newPage();
+        const r = await pg.evaluate(async kind => {
+          KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, assist: 'easy', view3dBy: {} });
+          KOS.App.play('nav.' + kind, { force: true }); const i = KOS.App.run.inst; await new Promise(q => setTimeout(q, 1500)); i.skipIntro(); await new Promise(q => setTimeout(q, 1200));
+          for (let k = 0; k < 60; k++) i.scene.updateCamera(0.25);
+          const c0 = { x: i.scene.camera.x, y: i.scene.camera.y, z: i.scene.camera.zoom }, t0 = i.scene.target, ph = i.state.phase;
+          KOS.View3D.set(true); for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50));
+          await new Promise(q => setTimeout(q, 600));
+          const was3d = KOS.View3D.active;
+          KOS.View3D.set(false); await new Promise(q => setTimeout(q, 400));
+          for (let k = 0; k < 60; k++) i.scene.updateCamera(0.25);
+          const c1 = { x: i.scene.camera.x, y: i.scene.camera.y, z: i.scene.camera.zoom }, t1 = i.scene.target;
+          return { ph, was3d, d: Math.hypot(c1.x - c0.x, c1.y - c0.y), db: Math.hypot(c1.x - i.boat.x, c1.y - i.boat.y), dz: Math.abs(c1.z / c0.z - 1), sameTarget: t0 === t1 && t1 === i.boat, active: KOS.View3D.active, w: i.scene.w, canvas: !document.getElementById('view3d-canvas') };
+        }, kind);
+        ok(r.ph === 'go' && r.was3d && r.active === false && r.sameTarget && r.db < 12 && r.dz < 0.05 && r.canvas && r.w > 100, 'M9 B: nav.' + kind + ' 2D -> 3D -> 2D: the 2D camera follows the same boat and is ' + r.db.toFixed(2) + ' m from it (look-ahead, limit 12) and ' + (r.dz * 100).toFixed(1) + ' % zoom from where it was, 3D canvas gone (moved ' + r.d.toFixed(2) + ' m while the boat sailed on)');
+        await cx.close();
+      }
+      ok(cerrs10.length === 0, 'M9 B: no page errors' + (cerrs10.length ? ': ' + cerrs10.slice(0, 3).join(' | ') : ''));
+      const lazy10 = ['/view3d/layers/depth.js', '/view3d/layers/zones.js', '/view3d/layers/lines.js', '/view3d/layers/marks.js', '/view3d/layers/people.js', '/view3d/layers/vessels.js'];
+      ok(lazy10.every(f => reqs10.some(u => u.includes(f))) && reqs10.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')) && !reqs10.some(u => /\.(png|jpe?g|webp|gif)(\?|$)/i.test(u) && /\/view3d\//.test(u) && !/waternormals/.test(u)), 'M9 B: the six layer files are lazy same-origin loads, nothing third-party, no texture file under view3d/ but the water normals');
     }
 
     ok(errs.length === 0, 'B: no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));

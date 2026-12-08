@@ -93,10 +93,10 @@ async function partA() {
     for (const mode of MODES) for (const kind of KINDS) for (const boat of CLASSES) for (const live of [0, 1, 2]) for (const fam of [mode, 'sail', 'race', 'school', undefined]) {
       const host = { boat }, a = { mode, params: kind ? { kind } : {} };
       if (live === 1) host.live = {}; if (live === 2) a.liveRace = true;
-      const ribOk = boat !== 'rib' || (mode === 'sail' && fam === 'sail') || (mode === 'dock' && fam === 'dock'); // M4: the RIB model is eligible in sail free-sail; M6: and in dock
-      const want = !live && MODELED.includes(boat) && fam === mode && ribOk && ((mode === 'sail' && !!kind) || mode === 'race' || mode === 'school' || mode === 'dock' || mode === 'halloween'); // M5: every sail kind and school; M6: dock; M8b: halloween
+      const ribOk = boat !== 'rib' || (mode === 'sail' && fam === 'sail') || (mode === 'dock' && fam === 'dock') || (mode === 'nav' && fam === 'nav'); // M4: the RIB model is eligible in sail free-sail; M6: and in dock
+      const want = !live && MODELED.includes(boat) && fam === mode && ribOk && ((mode === 'sail' && !!kind) || mode === 'race' || mode === 'school' || mode === 'dock' || mode === 'halloween' || mode === 'nav'); // M5: every sail kind and school; M6: dock; M8b: halloween; M9: nav (the RIB too: the mode sails an Optimist then)
       // family undefined falls back to the mode
-      const want2 = fam === undefined ? (!live && MODELED.includes(boat) && (boat !== 'rib' || mode === 'sail' || mode === 'dock') && ((mode === 'sail' && !!kind) || mode === 'race' || mode === 'school' || mode === 'dock' || mode === 'halloween')) : want;
+      const want2 = fam === undefined ? (!live && MODELED.includes(boat) && (boat !== 'rib' || mode === 'sail' || mode === 'dock' || mode === 'nav') && ((mode === 'sail' && !!kind) || mode === 'race' || mode === 'school' || mode === 'dock' || mode === 'halloween' || mode === 'nav')) : want;
       const ribMission = mode === 'rib' && (fam === 'rib' || fam === undefined); // M7: the RIB missions are always the RIB, whatever the player's own boat
       n++;
       if (V.eligible(host, a, fam) !== (ribMission ? !live : want2)) bad.push([mode, kind, boat, live, fam].join('/'));
@@ -637,8 +637,8 @@ async function partB() {
     ok(await page.evaluate(() => KOS.App.run.inst.view3dFeed().family === 'race' && KOS.App.run.inst.view3dFeed().classes.join() === 'opti'), 'M1b: the race feed carries family and classes');
     const f1 = await page.evaluate(() => { const i = KOS.App.run.inst, a = i.view3dFeed(), b = i.view3dFeed(); return a.boats === b.boats && a.layers === b.layers && a.hud === b.hud; });
     ok(f1, 'M1b: view3dFeed() does not allocate per call (same boats, layers and hud)');
-    await play('nav.buoys'); await page.waitForTimeout(500);
-    ok(await page.evaluate(() => !KOS.View3D.active && !document.getElementById('view3d-canvas') && !document.querySelector('.kc [data-btn="view3d"]') && !document.body.hasAttribute('data-v3d')), 'M1b: 2D elsewhere: nav has no 3D (until M9), no button, no canvas');
+    await play('soslag.duel1'); await page.waitForTimeout(500);
+    ok(await page.evaluate(() => !KOS.View3D.active && !document.getElementById('view3d-canvas') && !document.querySelector('.kc [data-btn="view3d"]') && !document.body.hasAttribute('data-v3d')), 'M1b: 2D elsewhere: soslag has no 3D (until M10), no button, no canvas');
     // per family writes: tap 2D in a race: race false, sail untouched, the legacy boolean follows only sail and race
     await play('race.opti.2'); await waitActive(page, true, 30000);
     await tap(page); await waitActive(page, false, 5000);
