@@ -59,6 +59,8 @@ export function create(_THREE, ctx) {
             place(o, p0.x + (p1.x - p0.x) * k, p0.y + (p1.y - p0.y) * k, i, waves, t);
           }
           o.mesh.count = n;
+        } else if (el.pts) { // a polyline that has no segment yet (rowschool's replay trail in its first quarter second): nothing to draw, not an error
+          o.mesh.count = 0; o.n = 0; continue;
         } else {
           const a = el.a, b = el.b;
           n = Math.max(2, Math.min(CAP, Math.round(Math.hypot(b.x - a.x, b.y - a.y) / 3)));
