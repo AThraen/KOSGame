@@ -69,6 +69,34 @@ async function view3dCases(browser) {
     let r = await probe(c.page);
     ok(r.btn && r.q === 'low', 'lowFx=true caps the 3D preset at low (' + JSON.stringify(r) + ')');
     await c.ctx.close();
+    // Bug: the 2D governor judged frames while 3D was up, stepped Perf.level to 0 and locked 3D out ("Din enhed kan ikke vise 3D") after turning it off
+    c = await openH(DESK, '');
+    await sail(c.page, 700);
+    await tapOn(c.page);
+    await c.page.evaluate(() => { const i = KOS.App.run.inst, rd = i.render; window.__rdOrig = rd; i.render = function () { const t = performance.now(); while (performance.now() - t < 45) { /* a heavy 3D frame */ } return rd.apply(this, arguments); }; });
+    await c.page.waitForTimeout(6000);
+    r = await c.page.evaluate(() => ({ level: KOS.Perf.level, saved: KOS.Storage.get('perfTier', null), active: KOS.View3D.active, avail: KOS.View3D.available(), buf: KOS.Perf.buf.length }));
+    ok(r.level === 3 && r.saved === null && r.buf === 0, 'long slow-frame 3D session: the 2D governor neither steps nor remembers a tier (' + JSON.stringify(r) + ')');
+    await c.page.evaluate(() => { KOS.App.run.inst.render = window.__rdOrig; });
+    if (r.active) {
+      await tapOff(c.page);
+      r = await c.page.evaluate(() => ({ btn: !!document.querySelector('.kc [data-btn="view3d"]'), avail: KOS.View3D.available(), level: KOS.Perf.level, buf: KOS.Perf.buf.length }));
+      ok(r.btn && r.avail && r.level === 3, 'after the heavy 3D session 3D is still available and the 2D window starts empty (' + JSON.stringify(r) + ')');
+      await tapOn(c.page);
+      ok(await c.page.evaluate(() => KOS.View3D.active), '3D turns on again after being turned off');
+    }
+    await c.ctx.close();
+    // already-damaged device: a desktop with a perfTier 0 saved by the old governor (no v:2 marker) must still get 3D, and the entry is dropped
+    c = await openH(DESK, '', null);
+    await c.page.evaluate(() => { KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true }); KOS.Storage.set('perfTier', { level: 0, at: Date.now() }); });
+    await c.page.reload();
+    await c.page.waitForFunction(() => window.KOS && KOS.App && KOS.Perf && KOS.View3D, null, { timeout: 20000 });
+    r = await c.page.evaluate(() => ({ level: KOS.Perf.level, saved: KOS.Storage.get('perfTier', null), avail: KOS.View3D.available() }));
+    ok(r.level === 3 && r.saved === null && r.avail, 'a legacy perfTier 0 (judged on 3D-era frames) is dropped and 3D stays available (' + JSON.stringify(r) + ')');
+    await c.page.evaluate(() => KOS.Storage.set('perfTier', { level: 0, at: Date.now(), v: 2 }));
+    await c.page.evaluate(() => { KOS.Perf.level = 0; });
+    ok(await c.page.evaluate(() => KOS.View3D.available()), 'even a genuine remembered tier 0 does not hide 3D on a desktop (only #perf=0 does)');
+    await c.ctx.close();
     c = await openH(DESK, '#perf=3', null, srv.url + '?world=legacy');
     await c.page.evaluate(() => { KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true }); });
     r = await probe(c.page);

@@ -3,7 +3,7 @@
 //   - door 1 -> card -> play -> God win -> gold bauble; find elf 1 at its spot -> 1/24 -> gallery shows it
 //   - 1 Dec first visit: toast, then (once it has gone) the hatted coach, clear of the pin at 390x844 and 844x390; a tap
 //     on it opens the calendar. A ready door swings open (motion on). Calendar fit at 844x390 (no scroll) and 320x568
-//   - 13 Dec (13 ready) and 24 Dec (24/24 opened): the Julekalender pin >= 4 px clear of every other pin (badge, label, NY,
+//   - 13 Dec (13 ready) and 24 Dec (24/24 opened), legacy AND true map: the Julekalender pin >= 4 px clear of every other pin (badge, label, NY,
 //     "Start her") at 320x568, 390x844 and 1280x800, da and en, its label text never cut off
 //   - teaser: no elf chip; "Alle steder" lists the Julekalender first, Halloween after the areas
 //   - 28 Oct (Halloween) unchanged; the 'event' area lists no xmas activities
@@ -26,13 +26,13 @@ const tap = (p, sel) => p.evaluate(s => { const e = document.querySelector(s); i
 const cur = p => p.evaluate(() => KOS.App.cur);
 const clean = p => p.evaluate(() => { document.getElementById('toasts').innerHTML = ''; KOS.UI.coachClose && KOS.UI.coachClose(); let d; while ((d = KOS.UI.topDialog())) d.close(); });
 
-async function open(browser, hash, w, h, motion) {
+async function open(browser, hash, w, h, motion, world) {
   const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: w < 900, isMobile: w < 900 });
   const page = await ctx.newPage();
   page.on('pageerror', e => { errs++; console.error('PAGEERR', e.message); });
   page.on('console', m => { if (m.type() === 'error') { errs++; console.error('CONSOLE', m.text()); } });
   await page.goto('about:blank');
-  await page.goto(INDEX + hash);
+  await page.goto(INDEX + (world === 'true' ? '?world=true' : '') + hash);
   await page.waitForFunction(() => document.documentElement.classList.contains('booted') && window.KOS && KOS.Xmas, null, { timeout: 20000 });
   await page.evaluate(m => {
     KOS.Storage.saveProfile({ name: 'Nisse', age: '10-12', sailNo: '7', boatColor: '#ff7a3d' });
@@ -73,8 +73,9 @@ const show = async (page, s) => { await page.evaluate(s => KOS.App.show(s), s); 
   // ---------------------------------------------------------------- the pin is clear of every other pin (badge, label,
   // "NY" tag, Sejlerskolen's "Start her" ring) by >= 4 px in both languages, down to 320x568 (a fresh player: "Start her"
   // shows), with the shortest (13 Dec, nothing opened) and the longest status line (24 Dec, "24/24 doors opened")
-  for (const date of ['2026-12-13', '2026-12-24']) for (const [w, h] of [[320, 568], [390, 844], [1280, 800]]) for (const lang of ['da', 'en']) {
-    const { ctx, page } = await open(browser, '#god=1&date=' + date, w, h);
+  // on both maps (the true map has its own hub.events.xmas and areaOff, see tools/world-overrides.json) and also at 1440x900 / 1280x720
+  for (const world of ['legacy', 'true']) for (const date of ['2026-12-13', '2026-12-24']) for (const [w, h] of [[320, 568], [390, 844], [1280, 800], [1440, 900], [1280, 720]]) for (const lang of ['da', 'en']) {
+    const { ctx, page } = await open(browser, '#god=1&date=' + date, w, h, false, world);
     await page.evaluate(([l, all]) => { KOS.Storage.saveSettings({ lang: l }); KOS.App.applySettings(); if (all) for (let i = 1; i <= 24; i++) KOS.Xmas.openDoor(i); }, [lang, date === '2026-12-24']);
     await show(page, 'hub');
     await page.waitForTimeout(1000);
@@ -92,7 +93,28 @@ const show = async (page, s) => { await page.evaluate(s => KOS.App.show(s), s); 
       pin.querySelectorAll('.hub-pin-name, .hub-pin-stars').forEach(e => { if (e.scrollWidth > e.clientWidth + 1) out.push('cut off: ' + e.textContent); });
       return [...new Set(out)];
     });
-    ok(hits.length === 0, date.slice(5) + ' ' + w + 'x' + h + ' ' + lang + ' the Julekalender pin is >= 4 px clear of the other pins ' + JSON.stringify(hits));
+    ok(hits.length === 0, world + ' ' + date.slice(5) + ' ' + w + 'x' + h + ' ' + lang + ' the Julekalender pin is >= 4 px clear of the other pins ' + JSON.stringify(hits));
+    await ctx.close();
+  }
+
+  // ---------------------------------------------------------------- true map: NO two hub pins (areas + the event pin) overlap, with the Julekalender (13 Dec) and with Halloween (20 Oct)
+  // (the true map keeps the legacy hub.areaOff placeholders except pier / rules, whose offsets assumed the legacy poi layout; 844x390 landscape phones are not covered)
+  for (const date of ['2026-12-13', '2026-10-20']) for (const [w, h] of [[1440, 900], [1280, 720], [390, 844], [320, 568]]) {
+    const { ctx, page } = await open(browser, '#god=1&date=' + date, w, h, false, 'true');
+    await show(page, 'hub');
+    await page.waitForTimeout(1000);
+    await clean(page);
+    const hits = await page.evaluate(() => {
+      const R = e => e.getBoundingClientRect();
+      const pins = [...document.querySelectorAll('.hub-pin')].map(p => ({ id: p.getAttribute('data-area') || (p.className.match(/hub-pin-ev-(w+)/) || [])[1], parts: [...p.querySelectorAll('.hub-pin-badge,.hub-pin-label,.hub-pin-ring,.hub-pin-new')].filter(e => R(e).width) }));
+      const out = [];
+      for (let i = 0; i < pins.length; i++) for (let j = i + 1; j < pins.length; j++) for (const a of pins[i].parts) for (const b of pins[j].parts) {
+        const x = R(a), y = R(b), ix = Math.min(x.right, y.right) + 4 - Math.max(x.left, y.left), iy = Math.min(x.bottom, y.bottom) + 4 - Math.max(x.top, y.top);
+        if (ix > 0 && iy > 0) out.push(pins[i].id + ' x ' + pins[j].id);
+      }
+      return [...new Set(out)];
+    });
+    ok(hits.length === 0, 'true map ' + date.slice(5) + ' ' + w + 'x' + h + ' no two hub pins overlap ' + JSON.stringify(hits));
     await ctx.close();
   }
 

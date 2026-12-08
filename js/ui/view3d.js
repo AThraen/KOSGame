@@ -88,7 +88,11 @@
     }
     return gl2;
   }
-  const perfLevel = () => (KOS.Perf && typeof KOS.Perf.level === 'number' ? KOS.Perf.level : 3);
+  // A remembered 2D tier of 0 never hides 3D on a desktop (older builds could store one judged on 3D-era frames); only #perf=0 or a phone does.
+  const perfLevel = () => {
+    const P = KOS.Perf, l = P && typeof P.level === 'number' ? P.level : 3;
+    return l < 1 && P && !P.mobile && P.forced === null ? 1 : l;
+  };
   const nav = root.navigator || {};
 
   const store = { get: (k, d) => { try { return KOS.Storage.get(k, d); } catch (e) { return d; } }, set: (k, v) => { try { KOS.Storage.set(k, v); } catch (e) { /* storage blocked */ } } };
@@ -154,6 +158,7 @@
   // is the family 'live' and only that. hasModel is static (a build-time list, never the lazy registry whose has() means "loaded"): every class step adds its id here with its model file (M2a: tera, ilca; M2b: zest, feva; M3: 29er, hboat, j70; M4: rib).
   const MODELS = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70', 'rib'];
   const FAMILY = { sail: { modes: ['sail'], kinds: ['free', 'rings', 'cleanup', 'timetrial'] }, race: { modes: ['race'] }, school: { modes: ['school'] }, dock: { modes: ['dock'] }, rib: { modes: ['rib'] }, halloween: { modes: ['halloween'] }, nav: { modes: ['nav'] }, soslag: { modes: ['soslag'] }, rowschool: { modes: ['rowschool'] }, live: { modes: ['race'] } };
+  V.busy = () => !!(V.active || (cur && (cur.probing || cur.boot)));
   V.hasModel = id => MODELS.indexOf(id) >= 0;
   V.eligible = function (host, activity, family) {
     const a = activity || (host && host.activity) || {};

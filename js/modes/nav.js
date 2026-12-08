@@ -272,7 +272,7 @@
   // Built when a nav activity starts (createNav), never at load: the world variant can change after this file is loaded.
   function makeAxis() {
     const ch = KOS.World.anchor('global', 'nav.channel');
-    const c0 = P2(KOS.World.chanX(ch.y0), ch.y0), u = unit(ch.ux, ch.uy), n = P2(-u.y, u.x);
+    const c0 = P2(ch.x0 != null ? ch.x0 : KOS.World.chanX(ch.y0), ch.y0), u = unit(ch.ux, ch.uy), n = P2(-u.y, u.x);
     return { c0, u, n, hOut: U.heading(u.x, u.y), at: (s, off) => P2(c0.x + u.x * s + n.x * (off || 0), c0.y + u.y * s + n.y * (off || 0)) };
   }
 
@@ -328,7 +328,8 @@
     const base = KOS.World.get(P.venue) || KOS.World.get('harbor');
     const AXIS = makeAxis();
     const NA = (name) => KOS.World.anchor('global', 'nav.' + name);
-    const windDir = U.rad(P.windDeg);
+    // the true map's channel runs north from the harbour mouth, so its channel lesson overrides the wind (anchor nav.channelWindDeg) to keep both ways reachable
+    const windDir = U.rad(kind === 'channel' && KOS.World.hasAnchor('global', 'nav.channelWindDeg') ? NA('channelWindDeg') : P.windDeg);
     const LIVES = P.lives || { easy: 0, normal: 3, pro: 1 };
 
     const S = {
@@ -524,13 +525,22 @@
     function buildSwim() {
       const sw = NA('swim');
       spawn = { x: sw.spawn.x, y: sw.spawn.y, heading: sw.spawn.heading * D2R };
-      const ys = sw.gateY;
-      ys.forEach((y, i) => S.steps.push({ type: 'gate', a: P2(sw.gateX[0], y), b: P2(sw.gateX[1], y), wrong: [], n: i + 1, silent: true, aim: P2(sw.gateAimX, y) }));
+      const ys = sw.gateY || [];
+      // the true map's beach runs diagonally: it lists its gates / rings / swimmers itself (sw.gates, sw.rings, sw.swimLine); the legacy beach is a straight north-south strip
+      if (sw.gates) sw.gates.forEach((g, i) => S.steps.push({ type: 'gate', a: P2(g.a.x, g.a.y), b: P2(g.b.x, g.b.y), wrong: [], n: i + 1, silent: true, aim: P2(g.aim.x, g.aim.y) }));
+      else ys.forEach((y, i) => S.steps.push({ type: 'gate', a: P2(sw.gateX[0], y), b: P2(sw.gateX[1], y), wrong: [], n: i + 1, silent: true, aim: P2(sw.gateAimX, y) }));
       const fa = P2(sw.finish.a.x, sw.finish.a.y), fb = P2(sw.finish.b.x, sw.finish.b.y);
       addMark(fa.x, fa.y, 'finish'); addMark(fb.x, fb.y, 'finish');
       S.steps.push({ type: 'finish', a: fa, b: fb, n: 4, aim: P2(sw.finish.aim.x, sw.finish.aim.y) });
-      for (let i = 0; i < 9; i++) { const y = sw.ringY0 - i * 42; S.rings.push({ x: sw.ringX + (i % 3) * 5, y, r: 1.6, ph: rand() * TAU, taken: false }); }
-      for (let i = 0; i < 26; i++) S.swimmers.push({ x: sw.swimBox.x + rand() * sw.swimBox.w, y: sw.swimBox.y + rand() * sw.swimBox.h, ph: rand() * TAU, cap: ['#ff7a3d', '#ffd21f', '#e8323c', '#49c6f2', '#ffffff', '#b78cff'][i % 6], vx: (rand() - 0.5) * 0.25 });
+      if (sw.rings) sw.rings.forEach(r => S.rings.push({ x: r.x, y: r.y, r: 1.6, ph: rand() * TAU, taken: false }));
+      else for (let i = 0; i < 9; i++) { const y = sw.ringY0 - i * 42; S.rings.push({ x: sw.ringX + (i % 3) * 5, y, r: 1.6, ph: rand() * TAU, taken: false }); }
+      const swPos = () => { // a swimmer's spot: in the legacy box, or along the true beach (pushed out to water if the line clips the shore)
+        if (!sw.swimLine) return { x: sw.swimBox.x + rand() * sw.swimBox.w, y: sw.swimBox.y + rand() * sw.swimBox.h };
+        const L = sw.swimLine, k = rand(); let x = L.a.x + (L.b.x - L.a.x) * k + (rand() - 0.5) * L.w, y = L.a.y + (L.b.y - L.a.y) * k + (rand() - 0.5) * L.w;
+        for (let i = 0; i < 60 && (KOS.World.isSolid(base, x, y) || KOS.World.isSolid(base, x - 8, y)); i++) x += 4;
+        return { x, y };
+      };
+      for (let i = 0; i < 26; i++) S.swimmers.push(Object.assign(swPos(), { ph: rand() * TAU, cap: ['#ff7a3d', '#ffd21f', '#e8323c', '#49c6f2', '#ffffff', '#b78cff'][i % 6], vx: (rand() - 0.5) * 0.25 }));
       S.swimmers.push({ x: sw.sups[0].x, y: sw.sups[0].y, ph: 1, sup: true, rot: 0.3 }, { x: sw.sups[1].x, y: sw.sups[1].y, ph: 2, sup: true, rot: -0.5 }, { x: sw.flamingo.x, y: sw.flamingo.y, ph: 3, flamingo: true, rot: 0.6 });
       // what the 3D `people` layer reads (additive: the 2D drawSwimmer keeps using sup / flamingo / rot): the figure kind and a heading (swimmers drift east or west with vx)
       S.swimmers.forEach(w => { w.kind = w.sup ? 'sup' : w.flamingo ? 'flamingo' : 'swimmer'; w.heading = w.sup || w.flamingo ? w.rot : (w.vx < 0 ? -Math.PI / 2 : Math.PI / 2); });

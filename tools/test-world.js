@@ -254,10 +254,13 @@ function trueHarbourChecks(W, KOS, T) {
   const leg = {}, tru = {};
   W.use('legacy'); leg.g = canon(W.anchors); for (const id of W.ids) leg[id] = canon([W.get(id).anchors, W.get(id).tune]);
   W.use('true'); tru.g = canon(W.anchors); for (const id of W.ids) tru[id] = canon([W.get(id).anchors, W.get(id).tune]);
-  const noBuoys = (id) => { const a = Object.assign({}, W.get(id).anchors); delete a.mooringBuoys; delete a.dockPlan; return canon([a, W.get(id).tune]); };
-  const truNoB = {}; for (const id of W.ids) truNoB[id] = id === 'pier' ? noBuoys(id) : tru[id];
-  W.use('legacy'); const legNoB = {}; for (const id of W.ids) legNoB[id] = id === 'pier' ? noBuoys(id) : leg[id];
-  ok(leg.g === tru.g && W.ids.every(id => legNoB[id] === truNoB[id]), 'true variant carries the legacy anchors/tune as placeholders (until the true values are authored; step 4 re-authored pier.mooringBuoys, step 6 pier.dockPlan)');
+  // authored for the true map since the placeholders: pier.mooringBuoys / dockPlan (steps 4, 6), bay.courseArea / playArea / schoolCentre and the global nav table (sea-start fixes, see section 3e)
+  const SKIP = { pier: ['mooringBuoys', 'dockPlan'], bay: ['courseArea', 'playArea', 'schoolCentre'] };
+  const noAuth = (id) => { const a = Object.assign({}, W.get(id).anchors); for (const k of SKIP[id] || []) delete a[k]; return canon([a, W.get(id).tune]); };
+  const noNav = () => { const a = JSON.parse(JSON.stringify(W.anchors)); delete a.nav; delete a.hub.areaOff.pier; delete a.hub.areaOff.rules; delete a.hub.events.xmas; return canon(a); }; // + the hub pins re-authored for the true map (pier / rules offsets, events.xmas)
+  const truNoB = {}; for (const id of W.ids) truNoB[id] = SKIP[id] ? noAuth(id) : tru[id]; const truG = noNav();
+  W.use('legacy'); const legNoB = {}; for (const id of W.ids) legNoB[id] = SKIP[id] ? noAuth(id) : leg[id]; const legG = noNav();
+  ok(legG === truG && W.ids.every(id => legNoB[id] === truNoB[id]), 'true variant carries the legacy anchors/tune as placeholders (until the true values are authored; step 4 re-authored pier.mooringBuoys, step 6 pier.dockPlan, the sea-start fixes bay.courseArea/playArea/schoolCentre, nav and the hub pier / rules / xmas pins)');
   W.use('true'); ok(canon(W.get('pier').anchors.mooringBuoys) !== canon([{ x: -30, y: -50 }, { x: -60, y: -40 }]), 'true mooring buoys differ from the legacy ones'); W.use('legacy');
   W.use('legacy');
 }
@@ -351,6 +354,32 @@ function trueHarbourChecks(W, KOS, T) {
   }
   ok(W.misses.length === base.anchorMisses, 'sweep baseline: anchor fallbacks recorded on legacy = ' + base.anchorMisses + ' (got ' + W.misses.length + ')');
   console.log('  sweep baseline (legacy, unchecked fallback sites per mode): ' + Object.keys(counts).map(k => k + '=' + counts[k]).join(' '));
+}
+
+// ---- 3e. true-map sea activities start in water (regression: school lessons aground on the beach, nav.channel into the quay, soslag.duel1 on land)
+// Anchor level (node, fast); the e2e that really starts every school / soslag / nav / sail activity is tools/test-world-sea.js (suite 'worldsea').
+{
+  W.use('true');
+  const bay = W.get('bay'), har = W.get('harbor');
+  const wet = (v, x, y, draft) => !W.isSolid(v, x, y) && !W.hit(v, x, y, 1.5, draft) && W.depthAt(v, x, y) >= (draft || 1) + 0.3;
+  const ring = (v, c, r, draft) => { for (let a = 0; a < 360; a += 15) for (const k of [0.25, 0.5, 0.75, 1]) if (!wet(v, c.x + Math.cos(a * Math.PI / 180) * r * k, c.y + Math.sin(a * Math.PI / 180) * r * k, draft)) return false; return wet(v, c.x, c.y, draft); };
+  const inB = (v, x, y, m) => x > v.bounds.x0 + m && x < v.bounds.x1 - m && y > v.bounds.y0 + m && y < v.bounds.y1 - m;
+  const SC = W.anchor('bay', 'schoolCentre'), CA = W.anchor('bay', 'courseArea'), PA = W.anchor('bay', 'playArea');
+  ok(inB(bay, SC.x, SC.y, 60) && ring(bay, SC, 200, 1.2), 'true bay.schoolCentre: inside the bay bounds, all water within 200 m (every school lesson spans < ~170 m)');
+  ok(ring(bay, CA, CA.r, 1.2) && inB(bay, CA.x - CA.r, CA.y - CA.r, 0) && inB(bay, CA.x + CA.r, CA.y + CA.r, 0), 'true bay.courseArea: an all-water circle inside the bay bounds');
+  ok(PA.x0 >= bay.bounds.x0 && PA.x1 <= bay.bounds.x1 && PA.y0 >= bay.bounds.y0 && PA.y1 <= bay.bounds.y1, 'true bay.playArea lies inside the bay bounds');
+  const fs0 = W.anchor('bay', 'freeSpawn'); ok(wet(bay, fs0.x, fs0.y, 1.2) && inB(bay, fs0.x, fs0.y, 0), 'true bay.freeSpawn is water');
+  const NA = n => W.anchor('global', 'nav.' + n);
+  const cs = NA('channelSpawn'); ok(ring(har, cs, 30, 1.2), 'true nav.channelSpawn: water with room (30 m) to manoeuvre');
+  const mg = NA('marinaGate'); ok(wet(har, mg.g.x, mg.g.y, 1) && wet(har, mg.r.x, mg.r.y, 1) && wet(har, (mg.g.x + mg.r.x) / 2, (mg.g.y + mg.r.y) / 2, 1.2), 'true nav.marinaGate: both buoys and the passage between them are water');
+  const ch = NA('channel'), cu = Math.hypot(ch.ux, ch.uy), axis = (s, o) => ({ x: (ch.x0 != null ? ch.x0 : W.chanX(ch.y0)) + ch.ux / cu * s + (-ch.uy / cu) * o, y: ch.y0 + ch.uy / cu * s + (ch.ux / cu) * o });
+  let chOk = true; for (const [s, hw] of [[64, 30], [170, 30], [262, 0], [95, 28], [185, 28], [275, 28], [160, 28], [230, 28], [300, 28], [370, 28], [430, 0]]) for (const o of hw ? [-hw, 0, hw] : [0]) { const q = axis(s, o); if (!wet(har, q.x, q.y, 1)) { chOk = false; console.error('  channel axis s=' + s + ' off=' + o + ' (' + q.x.toFixed(0) + ',' + q.y.toFixed(0) + ') is not water'); } }
+  ok(chOk, 'true nav.channel axis: every channel / buoys / night gate, the safe-water buoy and the buoys start are water');
+  const sw = NA('swim'); let swOk = sw.spawn && ring(bay, sw.spawn, 30, 1.2);
+  const pts = [].concat(sw.gates.reduce((a, g) => a.concat([g.a, g.b, g.aim]), []), [sw.finish.a, sw.finish.b, sw.finish.aim], sw.rings, [sw.flamingo], sw.sups);
+  for (const q of pts) if (!wet(bay, q.x, q.y, 1.2)) { swOk = false; console.error('  nav.swim point (' + q.x + ',' + q.y + ') is not water'); }
+  ok(swOk, 'true nav.swim: spawn, gates, finish, rings, sups and flamingo are all water');
+  W.use('legacy');
 }
 
 // ---- 4. token hygiene: a fake token must never reach stdout, stderr, the cache dir or the baked file
