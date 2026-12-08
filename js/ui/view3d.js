@@ -150,18 +150,20 @@
     if (settings().view3dOn === false || store.get('view3dQ', null) === 'off') return false;
     return predicate({ protocol: root.location.protocol, variant: KOS.World.variant, webgl2: webgl2(), perfLevel: perfLevel(), deviceMemory: nav.deviceMemory, failed });
   };
-  // The whole eligibility table (view3d modes spec 10), pure: per family AND kind. A family is false until the step that draws its items; live is false
-  // until M12. hasModel is static (a build-time list, never the lazy registry whose has() means "loaded"): every class step adds its id here with its model file (M2a: tera, ilca; M2b: zest, feva; M3: 29er, hboat, j70; M4: rib).
+  // The whole eligibility table (view3d modes spec 10), pure: per family AND kind. A family is false until the step that draws its items; live (play and watch, M12)
+  // is the family 'live' and only that. hasModel is static (a build-time list, never the lazy registry whose has() means "loaded"): every class step adds its id here with its model file (M2a: tera, ilca; M2b: zest, feva; M3: 29er, hboat, j70; M4: rib).
   const MODELS = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70', 'rib'];
-  const FAMILY = { sail: { modes: ['sail'], kinds: ['free', 'rings', 'cleanup', 'timetrial'] }, race: { modes: ['race'] }, school: { modes: ['school'] }, dock: { modes: ['dock'] }, rib: { modes: ['rib'] }, halloween: { modes: ['halloween'] }, nav: { modes: ['nav'] }, soslag: { modes: ['soslag'] }, rowschool: { modes: ['rowschool'] } };
+  const FAMILY = { sail: { modes: ['sail'], kinds: ['free', 'rings', 'cleanup', 'timetrial'] }, race: { modes: ['race'] }, school: { modes: ['school'] }, dock: { modes: ['dock'] }, rib: { modes: ['rib'] }, halloween: { modes: ['halloween'] }, nav: { modes: ['nav'] }, soslag: { modes: ['soslag'] }, rowschool: { modes: ['rowschool'] }, live: { modes: ['race'] } };
   V.hasModel = id => MODELS.indexOf(id) >= 0;
   V.eligible = function (host, activity, family) {
     const a = activity || (host && host.activity) || {};
-    if (!host || a.liveRace || host.live) return false;
+    if (!host) return false;
+    if (!!(a.liveRace || host.live) !== (family === 'live')) return false; // a live race (play or watch) is the family 'live' and nothing else, and 'live' is never a single-player family (M12)
     const key = family || a.mode, f = Object.prototype.hasOwnProperty.call(FAMILY, key) ? FAMILY[key] : null;
     if (!f || f.modes.indexOf(a.mode) < 0) return false;
     if (f.kinds && f.kinds.indexOf((a.params || {}).kind) < 0) return false;
     let id = key === 'rib' ? 'rib' : (a.boat || host.boat); // the RIB missions are always the RIB (their feed adds the dinghies)
+    if (key === 'live') { const lb = host.live && host.live.cfg && host.live.cfg.boat; id = lb && KOS.Boats && KOS.Boats.get && KOS.Boats.get(lb) ? lb : 'opti'; } // the room's class (race.js wantBoat), whatever the player's own boat is // the RIB missions are always the RIB (their feed adds the dinghies)
     if (key === 'rowschool') id = 'zest'; // any scenario: the player sails a dinghy (a Zest unless the player's own class fits) or the RIB, whatever the player's own boat is (rowschool.js prepare)
     if (key === 'soslag') id = 'hboat'; // the duel is always sailed in two H-boats, whatever the player's own boat is (soslag.js clsId)
     if (key === 'nav' && id === 'rib') id = 'opti'; // nav is a sailing lesson: the mode sails an Optimist (the H-boat on depth) when the player's own boat is the RIB (nav.js)
@@ -186,7 +188,7 @@
     return al.indexOf(c) >= 0 ? c : (f && f.cam && al.indexOf(f.cam.default) >= 0 ? f.cam.default : al[0]);
   };
   V.setCam = function (id) {
-    if (CAMS.indexOf(id) < 0) return;
+    if (CAMS.indexOf(id) < 0 || allowed(feedOf()).indexOf(id) < 0) return; // a camera the run does not offer (live play has no TV, the big screen no cockpit) is never taken or stored
     const fam = curFamily();
     try {
       const patch = {};

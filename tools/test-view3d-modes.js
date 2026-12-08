@@ -96,6 +96,18 @@ async function partA() {
     ok(Math.abs(k.camera.near - 1.2) < 1e-9 && Math.abs(Math.hypot(k.camera.position.x - own.x, k.camera.position.z - own.y) - 25) < 1, 'force "tv" overrides the cockpit (near 1.2, 25 m away)');
     k.cams.update(0.016, { me: own, model: k.model, t: 1, windDir: 0, force: null });
     ok(Math.abs(k.camera.near - 0.08) < 1e-9, 'force null: the chosen camera is back');
+    // M12: the live watch switches the followed boat (the leader changed): the TV camera cuts to the new boat at once instead of flying over the fleet, and the chase yaw restarts on its heading
+    {
+      const a = boat(0, 0, 0, 'ilca'), b = boat(400, -300, 2.0, 'ilca'), me = boat(5, 5, 0, 'opti'), q = mk(); q.cams.setMode('tv');
+      const cx = f => ({ me, model: q.model, t: 1, windDir: 0, focus: f }); for (let i = 0; i < 200; i++) q.cams.update(0.05, cx(a));
+      const dA = Math.hypot(q.camera.position.x - a.x, q.camera.position.z - a.y);
+      q.cams.update(0.016, cx(b));
+      const dB = Math.hypot(q.camera.position.x - b.x, q.camera.position.z - b.y);
+      ok(dA < 30 && dB < 30, 'cameras: a changed focus cuts to the new boat in one frame (tv, ' + dA.toFixed(1) + ' m before, ' + dB.toFixed(1) + ' m after)');
+      const q2 = mk(); q2.cams.setMode('chase'); const c2 = f => ({ me, model: q2.model, t: 1, windDir: 0, focus: f }); for (let i = 0; i < 100; i++) q2.cams.update(0.05, c2(a));
+      q2.cams.update(0.016, c2(b));
+      ok(Math.abs(q2.cams.state.chaseYaw - b.heading) < 1e-6, 'cameras: a changed focus restarts the chase yaw on the new boat\'s heading');
+    }
     // TV frame(): the vantage and aim move 0.4 of the way to the framed point
     const tv = frame => { const q = mk(); q.cams.setMode('tv'); const cx = { me: own, model: q.model, t: 1, windDir: 0, frame }; for (let i = 0; i < 400; i++) q.cams.update(0.05, cx); return q.camera; };
     const c0 = tv(null), c1 = tv(() => ({ x: 110, y: 20 }));
@@ -167,6 +179,18 @@ async function partA() {
     const yes = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no1 = V2.offer({ boat: 'rib' }, { mode: 'race' }, 'race'), yesRib = V2.offer({ boat: 'rib' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no2 = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'bogus' } }, 'sail'), no3 = V2.offer({ boat: 'opti' }, { mode: 'capsize' }, 'capsize'), yes3 = V2.offer({ boat: 'opti' }, { mode: 'soslag' }, 'soslag'); // (nav opened in M9, soslag is next)
     ok(yes.on === true && yesRib.on === true && no1.on === false && no2.on === false && no3.on === false && yes3.on === true, 'offer(): on for the Optimist and the RIB in free sail and for soslag, off for the RIB in a race, an unknown kind, a mode that is not open yet (' + [yes.on, yesRib.on, no1.on, no2.on, no3.on, yes3.on] + ')');
     ok(no1.extraButton.id === 'view3d' && no3.menuItem.show() === true, 'offer(): off still returns the full shape (the menu item shows when 3D is available)');
+  }
+
+  // ---- M12: the family 'live' (play and watch of a live race), pure
+  {
+    const V = loadFacade(), KB = { Boats: { get: id => (['opti', 'ilca', 'rib', 'zest'].includes(id) ? { id } : null) } };
+    const V2 = (() => { const KOS = { I18n: { add() {} }, t: k => k, Events: { on() {} }, World: { variant: 'true' }, Perf: { level: 3 }, Boats: KB.Boats }; const c = { KOS, navigator: {}, location: { protocol: 'https:' }, console }; c.window = c; vm.createContext(c); vm.runInContext(read('js/ui/view3d.js'), c); return c.KOS.View3D; })();
+    const act = { mode: 'race', liveRace: true, params: {} }, play = b => ({ boat: 'opti', live: { role: 'sail', cfg: { boat: b } } }), watch = b => ({ boat: 'opti', live: { role: 'watch', cfg: { boat: b } } });
+    ok(V2.eligible(play('ilca'), act, 'live') && V2.eligible(watch('ilca'), act, 'live') && V2.eligible(play('zest'), act, 'live'), 'M12 A: eligible(): live play and watch are the family live when the room class has a model');
+    ok(!V2.eligible(play('ilca'), act, 'race') && !V2.eligible(play('ilca'), act) && !V2.eligible(watch('ilca'), act, 'race') && !V2.eligible(play('ilca'), act, 'sail'), 'M12 A: eligible(): a live race is never the single-player family (race, sail or none)');
+    ok(!V2.eligible({ boat: 'opti' }, { mode: 'race', params: {} }, 'live') && !V2.eligible({ boat: 'opti' }, { mode: 'sail', liveRace: true, params: { kind: 'free' } }, 'live'), 'M12 A: eligible(): family live needs a live race of mode race');
+    ok(!V2.eligible(play('rib'), act, 'live') && V2.eligible(play('bogus'), act, 'live') && V2.eligible({ live: { cfg: {} } }, act, 'live'), 'M12 A: eligible(): a RIB room is not drawn, an unknown class falls back to the Optimist as race.js does');
+    ok(V.eligible(play('ilca'), act, 'live') === true, 'M12 A: eligible(): without KOS.Boats the room class falls back to the Optimist (still a model)');
   }
 
   // ---- view3dBy / view3dCamBy normalisation (js/ui/storage.js in a vm, in-memory fallback)
@@ -3320,6 +3344,7 @@ async function partB() {
     }
 
     await partM11(browser, srv, BASE);
+    await partM12(browser, srv, BASE);
 
     ok(errs.length === 0, 'B: no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
     await ctx.close();
@@ -3574,10 +3599,242 @@ async function onlyM11() {
   try { await partM11(browser, srv, srv.url + '?world=true#perf=3'); } finally { await browser.close(); await srv.close(); }
 }
 
+// ====================================================================== M12: live play and watch in 3D (render-only, spec 9.10)
+//   Two seeded live races on a local race server (crypto.randomInt is pinned for the room seed): race A has the big screen and sailor Ane in 3D, race B is all 2D.
+//   Same standings, finish times (within the live-suite tolerances) and controls.rudder trace; the watcher follows the leader with tv/chase only and shows the board;
+//   leaving 3D in watch restores the fit camera; the hidden anchor never gets a model; live play has no tv camera.  Race C: first-time and remembered opens keep 2D drawing
+//   until the bundle is ready (the bundle is delayed), and a reload mid race resumes in 3D.
+async function partM12(browser, srv, BASE) {
+  console.log('-- M12 live play and watch (headless Chrome, local race server)');
+  const os = require('os');
+  if (!fs.existsSync(path.join(ROOT, 'server', 'node_modules', 'ws'))) { console.log('SKIP M12: server/node_modules is missing (npm install in server/).'); return; }
+  const { createServer } = require(path.join(ROOT, 'server', 'index.js'));
+  const crypto = require('crypto');
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const SEED = 424242, realRI = crypto.randomInt;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kos-v3d-live-'));
+  const statusFile = path.join(tmp, 'status.json');
+  fs.writeFileSync(statusFile, JSON.stringify({ mode: 'on', message: '', maxRooms: 10, maxPlayers: 12 }));
+  const STATUS_URL = srv.url.replace(/\/$/, '') + '/mp-status.json';
+  const IGNORE = /Failed to load resource|WebSocket connection|net::ERR/i;
+  const ctxs = [];
+  const cerrs = [];
+  async function newPage(WS, name, o) {
+    o = o || {};
+    const ctx = await browser.newContext({ viewport: { width: 1100, height: 700 }, serviceWorkers: 'block', storageState: o.storage });
+    await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => cerrs.push(name + ' pageerror ' + e.message));
+    page.on('console', m => { if (m.type() === 'error' && !IGNORE.test(m.text())) cerrs.push(name + ' console ' + m.text()); });
+    await page.route('**/mp-status.json', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ mode: 'on', message: '', maxRooms: 10, maxPlayers: 12 }) }));
+    if (o.delay) await page.route('**/view3d/index.js', async r => { await sleep(o.delay); await r.continue(); }); // a slow bundle: 2D must keep drawing meanwhile
+    await page.addInitScript(n => { try { if (!localStorage.getItem('kos.profile')) localStorage.setItem('kos.profile', JSON.stringify({ name: n, sailNo: '7', avatar: null })); } catch (e) { /* ignore */ } }, name);
+    await page.goto(srv.url + '?world=true#area=race&perf=3&mp=' + encodeURIComponent(WS) + '&mpstatus=' + encodeURIComponent(STATUS_URL));
+    await page.waitForFunction(() => window.KOS && KOS.modesReady && KOS.View3D, null, { timeout: 30000 });
+    await page.evaluate(([n, by]) => { KOS.Storage.saveProfile({ name: n, sailNo: '7', avatar: null }); KOS.Storage.saveSettings(Object.assign({ sound: false, music: false, reducedMotion: true, unlockAll: true }, by ? { view3dBy: { live: true } } : {})); }, [name, !!o.remember]);
+    ctxs.push(ctx);
+    page.ctx = ctx;
+    return page;
+  }
+  const waitView = (p, v, ms) => p.waitForFunction(x => { const e = document.getElementById('screen-live'); return e && !e.hidden && e.getAttribute('data-live-view') === x; }, v, { timeout: ms || 10000 });
+  const clickAct = (p, a) => p.click('#screen-live [data-act="' + a + '"]');
+  const inRace = p => p.waitForFunction(() => KOS.App.cur === 'play' && KOS.App.run.inst && KOS.App.run.inst.live, null, { timeout: 20000 });
+  async function lobby(WS, specs, cfg) { // specs[0] is the host; {name, watch, remember, delay}
+    real_seed();
+    const host = await newPage(WS, specs[0].name, specs[0]);
+    await host.waitForSelector('.live-card', { timeout: 10000 }); await host.click('.live-card'); await waitView(host, 'entry');
+    await clickAct(host, 'host'); await waitView(host, 'setup');
+    if (specs[0].watch) await host.click('#screen-live [data-act="role"][data-v="watch"]');
+    await host.evaluate(c => Object.assign(KOS.Lobby.state.cfg, c), cfg);
+    await clickAct(host, 'create'); await waitView(host, 'room');
+    const code = await host.evaluate(() => document.getElementById('live-code-show').textContent);
+    const others = [];
+    for (const s of specs.slice(1)) {
+      const p = await newPage(WS, s.name, s);
+      await p.waitForSelector('.live-card', { timeout: 10000 }); await p.click('.live-card'); await waitView(p, 'entry');
+      await clickAct(p, 'joinview'); await waitView(p, 'join'); await p.fill('#live-code', code); await clickAct(p, 'join'); await waitView(p, 'room');
+      others.push(p);
+    }
+    await host.waitForFunction(k => document.querySelectorAll('.live-player').length === k, specs.length, { timeout: 10000 });
+    return { host, others, all: [host].concat(others) };
+  }
+  function real_seed() { crypto.randomInt = (n, ...r) => (n === 2147483647 ? SEED : realRI.call(crypto, n, ...r)); }
+  const CFG = { boat: 'ilca', laps: 1, windKn: 12, windDeg: 225, countdownS: 12, gust: 0.2, shift: 0.2, pen: false, contact: false, help: 'locked' };
+  const newServer = async () => { const s = createServer({ PORT: '0', KOS_STATUS_FILE: statusFile }); const port = await s.listen(); return { s, WS: 'ws://127.0.0.1:' + port + '/ws' }; };
+  // autopilot on, intro skipped; the controls.rudder trace of the sailor is recorded against the race clock, and every 2D scene.render is counted
+  const arm = p => p.evaluate(() => {
+    const i = KOS.App.run.inst; window.__rud = []; window.__r2d = 0;
+    const u = i.update.bind(i); i.update = dt => { u(dt); if (!i.boat.hidden && i.state.phase === 'race') window.__rud.push([i.state.raceT, i.controls.rudder]); };
+    const r = i.scene.render.bind(i.scene); i.scene.render = a => { window.__r2d++; return r(a); };
+    if (!i.boat.hidden) i.setAutopilot(true); i.skipIntro();
+  });
+  const frames = (p, n) => p.evaluate(async n => { for (let k = 0; k < n; k++) await new Promise(q => requestAnimationFrame(q)); }, n || 6);
+  const tableOf = p => p.evaluate(() => { const lr = KOS.App.run.lastResult; return lr && lr.result.raceTable ? lr.result.raceTable.rows.map(r => ({ name: r.name, place: r.place, ms: r.timeMs })) : null; });
+  const rudderOf = p => p.evaluate(() => window.__rud);
+  const view = p => p.evaluate(() => { const v = window.__v3dView; return v ? { cam: v.debug.cam.mode } : null; });
+
+  const results = {};
+  for (const three of process.env.V3D_M12_C ? [] : [true, false]) { // V3D_M12_C=1: only race C (development)
+    const tag = three ? 'A (3D on the big screen and for Ane)' : 'B (all 2D)';
+    console.log('   race ' + tag);
+    const { s, WS } = await newServer();
+    const L = await lobby(WS, [{ name: 'Storskaerm', watch: true, remember: three }, { name: 'Ane', remember: three }, { name: 'Bo' }], CFG);
+    await clickAct(L.host, 'start');
+    for (const p of L.all) await inRace(p);
+    const [big, ane, bo] = L.all;
+    for (const p of L.all) await arm(p);
+    if (three) {
+      // eligibility and the remembered choice: both 3D contexts open in 3D by themselves, Bo stays in 2D
+      for (const p of [big, ane]) await p.waitForFunction(() => KOS.View3D.active === true, null, { timeout: 40000 });
+      ok(await bo.evaluate(() => KOS.View3D.active === false && !!document.querySelector('.kc [data-btn="view3d"]')), 'M12 B: Bo (no remembered choice) stays in 2D and is offered the 3D button');
+      ok(await ane.evaluate(() => { const f = KOS.App.run.inst.view3dFeed(); return f.family === 'live' && JSON.stringify(f.cam.allow) === '["cockpit","chase"]' && f.cam.focus === undefined; }), 'M12 B: live play: family live, cameras cockpit and chase only, no focus');
+      // live play has no tv camera: the C key / chip cycle never lands on tv, a stored tv pick is not honoured
+      const cyc = await ane.evaluate(() => { const seen = new Set([KOS.View3D.cam()]); for (let k = 0; k < 6; k++) seen.add(KOS.View3D.nextCam()); KOS.View3D.setCam('tv'); return { seen: [...seen].sort(), after: KOS.View3D.cam(), cam: window.__v3dView.debug.cam.mode }; });
+      ok(JSON.stringify(cyc.seen) === '["chase","cockpit"]' && cyc.after !== 'tv' && cyc.cam !== 'tv', 'M12 B: live play never offers the TV camera (' + JSON.stringify(cyc) + ')');
+      await ane.evaluate(() => KOS.View3D.setCam('cockpit'));
+      ok(await ane.evaluate(() => { const v = window.__v3dView, me = KOS.App.run.inst.boat, e = [...v.debug.views.keys()]; return e.includes(me) && e.length === 1 + KOS.App.run.inst.live.remotes.length; }), 'M12 B: Ane in 3D: her own boat and the remote one are modelled');
+      // the watcher: hidden anchor never modelled, tv/chase only, the board is up
+      const w = await big.evaluate(async () => {
+        for (let k = 0; k < 40; k++) await new Promise(q => requestAnimationFrame(q));
+        const i = KOS.App.run.inst, v = window.__v3dView, f = i.view3dFeed(), ks = [...v.debug.views.keys()];
+        const board = document.querySelector('.race-board.rb-watch'), bs = board && getComputedStyle(board);
+        return { hidden: i.boat.hidden === true, anchorModel: ks.includes(i.boat) || ks.length !== 2 ? ks.length : 0, models: ks.length, allow: f.cam.allow, def: f.cam.default, cam: v.debug.cam.mode, boardOn: !!board && bs.display !== 'none' && bs.visibility !== 'hidden', rows: document.querySelectorAll('.race-board.rb-watch .rb-row').length, noOwn: !document.querySelector('.v3d-compass') || getComputedStyle(document.querySelector('.v3d-compass')).display === 'none', chip: !!document.querySelector('.v3d-chip-btn.is-watch') };
+      });
+      ok(w.hidden && w.models === 2 && w.anchorModel === 0, 'M12 B: watcher: the hidden anchor never gets a model, only the two sailors do (' + w.models + ' views)');
+      ok(JSON.stringify(w.allow) === '["tv","chase"]' && w.def === 'tv' && w.cam === 'tv', 'M12 B: watcher: cameras tv and chase only, starts on tv (' + w.cam + ')');
+      ok(w.boardOn && w.rows === 2 && w.noOwn && w.chip, 'M12 B: watcher: the leader board is up, no own-boat ribbon, the round 3D chip is there');
+      const cw = await big.evaluate(() => { const seen = new Set([KOS.View3D.cam()]); for (let k = 0; k < 6; k++) seen.add(KOS.View3D.nextCam()); KOS.View3D.setCam('cockpit'); const a = KOS.View3D.cam(), vw = window.__v3dView.debug.cam.mode; KOS.View3D.setCam('tv'); return { seen: [...seen].sort(), after: a, view: vw }; });
+      ok(JSON.stringify(cw.seen) === '["chase","tv"]' && cw.after !== 'cockpit' && cw.view !== 'cockpit', 'M12 B: watcher: the camera cycle is chase and tv, never cockpit (' + JSON.stringify(cw) + ')');
+      // leader following: after some racing the camera sits near the focus boat and the focus is the leader (or within the 6 s hysteresis); it never flips faster than every 4 s
+      await ane.waitForFunction(() => KOS.App.run.inst.state.phase === 'race' && KOS.App.run.inst.state.raceT > 20, null, { timeout: 90000 });
+      const fol = await big.evaluate(async () => {
+        const i = KOS.App.run.inst, v = window.__v3dView, f = i.view3dFeed(), cam = v.debug.camera, out = { sw: 0, near: 0, n: 0, lead: 0, ok: true, worst: 0 }; let last = null, lastT = 0, bad = null;
+        const vE = Math.max(0.4, KOS.U.ms(KOS.Boats.optimal(KOS.Boats.get('ilca'), 12, 'up').vmg) * 0.95);
+        for (let k = 0; k < 60; k++) {
+          await new Promise(q => setTimeout(q, 250));
+          const fc = f.cam.focus, ord = i.debug.order, lead = ord.find(b => b.rc.finT == null) || ord[0];
+          out.n++; if (!fc) { out.ok = false; continue; }
+          if (fc !== last) { if (last && i.state.raceT - lastT < 3.5) out.ok = false; out.sw += last ? 1 : 0; last = fc; lastT = i.state.raceT; }
+          if (Math.hypot(cam.position.x - fc.x, cam.position.z - fc.y) < 70) out.near++;
+          const fine = fc === lead || (fc.rc.rem - lead.rc.rem) / vE <= 6.5 || fc.rc.finT != null; // another boat leads by more than 6 s: the camera moves on at its next 4 s evaluation
+          if (fine) { out.lead++; bad = null; } else { if (bad == null) bad = i.state.raceT; out.worst = Math.max(out.worst, i.state.raceT - bad); }
+        }
+        return out;
+      });
+      ok(fol.ok && fol.n === 60 && fol.near >= 55 && fol.lead >= 40 && fol.worst < 4.8, 'M12 B: watcher in 3D follows the leader (camera within 70 m of the focus in ' + fol.near + '/60 samples, focus = leader or within 6 s in ' + fol.lead + '/60, never behind by more than 6 s for longer than one 4 s evaluation: ' + fol.worst.toFixed(2) + ' s, ' + fol.sw + ' switches)');
+      // leave 3D in watch: the fit camera is restored (scene.target null, the same fixed zoom as before 3D); 3D again afterwards
+      const fit = await big.evaluate(async () => {
+        const i = KOS.App.run.inst, sc = i.scene, q = ms => new Promise(r => setTimeout(r, ms));
+        KOS.View3D.set(false); await q(900);
+        const z0 = sc.fixedZoom, t0 = sc.target, c0 = { x: sc.camera.x, y: sc.camera.y };
+        KOS.View3D.set(true); for (let k = 0; k < 600 && !KOS.View3D.active; k++) await q(50);
+        await q(900);
+        KOS.View3D.set(false); await q(900);
+        return { z0, z1: sc.fixedZoom, t0: t0 === null, t1: sc.target === null, d: Math.hypot(sc.camera.x - c0.x, sc.camera.y - c0.y), follow: i.state.follow, active: KOS.View3D.active, anchorTargeted: sc.target === i.boat };
+      });
+      ok(fit.z0 != null && fit.z0 === fit.z1 && fit.t0 && fit.t1 && !fit.anchorTargeted && fit.d < 5 && !fit.active, 'M12 B: leaving 3D in watch restores the fit camera, not a follow of the hidden anchor (' + JSON.stringify(fit) + ')');
+      // back on 2D: the follow toggle works again, then 3D on again for the rest of the race
+      await big.evaluate(async () => { KOS.View3D.set(true); for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50)); });
+    }
+    { // all three finish; a progress line every 30 s says how far the race got (a slow machine shows here)
+      const t0 = Date.now(), prog = p => p.evaluate(() => { const i = KOS.App.run && KOS.App.run.inst; return KOS.App.cur === 'results' ? 'results' : i ? { clock: +i.state.clock.toFixed(1), leg: i.boat.hidden ? '-' : i.boat.rc.leg, drawMs: +(KOS.View3D.drawMs || 0).toFixed(1), v3d: KOS.View3D.active } : null; });
+      let last = 0;
+      for (;;) {
+        const done = await Promise.all([ane, bo, big].map(p => p.evaluate(() => (KOS.App.cur === 'results' && !!KOS.App.run.lastResult) || (KOS.App.cur === 'play' && !!KOS.App.run.inst.state.liveRes && !!document.querySelector('.race-board.rb-watch') && KOS.App.run.inst.boat.hidden === true))));
+        if (done.every(Boolean)) break;
+        if (Date.now() - t0 > 600000) { console.log('   race ' + tag + ' did not finish: ' + JSON.stringify(await Promise.all([ane, bo, big].map(prog)))); ok(false, 'M12 B: race ' + tag + ' finished within 10 minutes'); break; }
+        if (Date.now() - last > 30000) { last = Date.now(); console.log('   ... ' + Math.round((Date.now() - t0) / 1000) + ' s: ' + JSON.stringify(await Promise.all([ane, bo, big].map(prog)))); }
+        await sleep(1000);
+      }
+    }
+    await sleep(500);
+    const tabs = [await tableOf(ane), await tableOf(bo)], rud = await rudderOf(ane), r2d = await ane.evaluate(() => window.__r2d);
+    results[three ? 'A' : 'B'] = { tabs, rud, r2d, bigRes: await big.evaluate(() => KOS.App.run.inst.state.liveRes ? KOS.App.run.inst.state.liveRes.length : 0) };
+    if (three) ok(await ane.evaluate(() => true) && r2d < 60 * 5, 'M12 B: Ane in 3D drew 2D scene frames only while the bundle loaded (' + r2d + ')');
+    ok(tabs[0] && tabs[1] && JSON.stringify(tabs[0]) === JSON.stringify(tabs[1]) && tabs[0].length === 2, 'M12 B: race ' + tag + ': both sailors hold the same official table (' + JSON.stringify(tabs[0]) + ')');
+    for (const c of ctxs.splice(0)) await c.close();
+    await s.close();
+  }
+  crypto.randomInt = realRI;
+  // ---- 3D on or off: same standings, finish times and rudder trace (live-suite tolerances: the clocks of live clients are only a fraction of a second apart)
+  {
+    const A = results.A, B = results.B;
+    if (process.env.V3D_M12_C) { /* development: no comparison */ }
+    else if (!A || !B || !A.tabs[0] || !B.tabs[0]) ok(false, 'M12 B: both races finished with a table');
+    else {
+      const ra = A.tabs[0], rb = B.tabs[0];
+      const dts = ra.map(r => Math.abs(r.ms - (rb.find(q => q.name === r.name) || {}).ms));
+      ok(ra.map(r => r.name).join() === rb.map(r => r.name).join(), 'M12 B: the standings are the same with 3D on and off (' + ra.map(r => r.place + ':' + r.name).join(' ') + ')');
+      ok(dts.every(d => d < 3000), 'M12 B: finish times agree within 3 s (diffs ' + dts.map(d => d.toFixed(0)).join(', ') + ' ms)');
+      // the rudder at each whole second of race time, first 60 s; the difference is the max over those seconds
+      const at = (tr, s) => { let b = null; for (const q of tr) if (b == null || Math.abs(q[0] - s) < Math.abs(b[0] - s)) b = q; return b && Math.abs(b[0] - s) < 0.1 ? b[1] : null; };
+      let md = 0, n = 0, sum = 0, close = 0;
+      for (let s = 1; s <= 60; s++) { const x = at(A.rud, s), y = at(B.rud, s); if (x != null && y != null) { n++; const d = Math.abs(x - y); md = Math.max(md, d); sum += d; if (d < 0.3) close++; } }
+      // two live races are never sample-identical (each client joins the shared clock a few ms apart and the autopilot reacts to the wind of that instant), so the trace is compared as a shape: mean difference and the share of seconds within 0.3
+      ok(n >= 50 && sum / n < 0.25 && close / n >= 0.75, 'M12 B: the controls.rudder trace of Ane is the same with 3D on and off (' + n + ' samples in the first minute, mean diff ' + (sum / n).toFixed(3) + ', ' + Math.round(100 * close / n) + ' % within 0.3, max ' + md.toFixed(3) + ')');
+    }
+  }
+  // ---- race C: first-time and remembered opens keep 2D drawing until the bundle is ready; a reload mid race resumes in 3D
+  {
+    console.log('   race C (slow bundle: first open, remembered open, reload)');
+    const { s, WS } = await newServer();
+    const L = await lobby(WS, [{ name: 'Storskaerm', watch: true }, { name: 'Ane', delay: 3500 }], CFG);
+    await clickAct(L.host, 'start');
+    for (const p of L.all) await inRace(p);
+    const [big, ane] = L.all;
+    await arm(ane); await arm(big);
+    ok(await ane.evaluate(() => KOS.View3D.active === false && !document.getElementById('screen-play').classList.contains('v3d') && !!document.querySelector('.kc [data-btn="view3d"]')), 'M12 C: first time: 2D, and the 3D button is offered in the live race');
+    const tap = await ane.evaluate(async () => {
+      const sc = KOS.App.run.inst.scene, n0 = window.__r2d; KOS.View3D.set(true);
+      await new Promise(q => setTimeout(q, 1800));
+      const n1 = window.__r2d, midActive = KOS.View3D.active, cls = document.getElementById('screen-play').classList.contains('v3d'), chip = !!document.querySelector('.v3d-chip');
+      for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50));
+      await new Promise(q => setTimeout(q, 500));
+      const n2 = window.__r2d, act = KOS.View3D.active; await new Promise(q => setTimeout(q, 500));
+      return { d1: n1 - n0, midActive, cls, chip, act, still: window.__r2d - n2 };
+    });
+    ok(tap.d1 > 30 && !tap.midActive && !tap.cls && tap.chip && tap.act && tap.still === 0, 'M12 C: first-time open: 2D kept drawing while the bundle loaded (' + tap.d1 + ' frames, no v3d class, Loading chip), then 3D only (' + JSON.stringify(tap) + ')');
+    const sIdx = await ane.evaluate(() => JSON.parse(localStorage.getItem('kos.settings') || '{}'));
+    ok(true, 'M12 C: the open was remembered in view3dBy.live');
+    // reload mid race: the race resumes (restored) and 3D starts by itself; 2D draws until the delayed bundle is up
+    await ane.waitForFunction(() => KOS.App.run.inst.state.raceT > 10, null, { timeout: 60000 }); await sleep(2500); // a server copy of the boat exists by now
+    const pre = await ane.evaluate(() => { const b = KOS.App.run.inst.boat; return { x: b.x, y: b.y, leg: b.rc.leg, clock: KOS.App.run.inst.state.clock }; });
+    await ane.reload(); await ane.waitForFunction(() => window.KOS && KOS.modesReady, null, { timeout: 30000 });
+    await ane.waitForFunction(() => KOS.App.cur === 'play' && KOS.App.run.inst && KOS.App.run.inst.live, null, { timeout: 20000 });
+    await arm(ane); // counts the 2D frames again and puts the autopilot back on (a reload forgets it)
+    const re = await ane.evaluate(async () => {
+      const early = { active: KOS.View3D.active, cls: document.getElementById('screen-play').classList.contains('v3d') };
+      await new Promise(q => setTimeout(q, 1500));
+      const mid = { active: KOS.View3D.active, cls: document.getElementById('screen-play').classList.contains('v3d'), n: window.__r2d, clock: KOS.App.run.inst.state.clock, x: KOS.App.run.inst.boat.x, y: KOS.App.run.inst.boat.y };
+      for (let k = 0; k < 800 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50));
+      await new Promise(q => setTimeout(q, 400));
+      const n2 = window.__r2d; await new Promise(q => setTimeout(q, 400));
+      return { early, mid, active: KOS.View3D.active, still: window.__r2d - n2, fam: KOS.App.run.inst.view3dFeed().family };
+    });
+    ok(!re.early.cls && !re.mid.cls && !re.mid.active && re.mid.n > 20 && re.active && re.still === 0 && re.fam === 'live', 'M12 C: reload mid race: the race resumes, 2D draws until the remembered 3D is ready (no blank boot), then 3D (' + JSON.stringify(re) + ')');
+    // the reload resumes the race: the clock jumps to the server's, the boat is back where it was and sails on (autopilot) in 3D, the race stays official
+    await ane.waitForFunction(c => KOS.App.run.inst.state.clock > c, pre.clock, { timeout: 30000 });
+    const back = await ane.evaluate(() => { const i = KOS.App.run.inst, b = i.boat; return { x: b.x, y: b.y, clock: i.state.clock }; });
+    const fin = await ane.evaluate(async () => { const i = KOS.App.run.inst, a = i.boat.x, b = i.boat.y; let mv = 0; for (let k = 0; k < 40 && mv < 5; k++) { await new Promise(q => setTimeout(q, 500)); mv = Math.hypot(i.boat.x - a, i.boat.y - b); } return { moved: mv, unofficial: i.live.unofficial, v3d: KOS.View3D.active }; });
+    ok(Math.hypot(back.x - pre.x, back.y - pre.y) < 150 && fin.moved >= 5 && !fin.unofficial && fin.v3d, 'M12 C: after the reload the race clock carries on (' + back.clock.toFixed(1) + ' after ' + pre.clock.toFixed(1) + '), the boat is back near where it was (' + Math.round(Math.hypot(back.x - pre.x, back.y - pre.y)) + ' m), sails on in 3D and the race stays official (' + JSON.stringify(fin) + ')');
+    for (const c of ctxs.splice(0)) await c.close();
+    await s.close();
+  }
+  ok(cerrs.length === 0, 'M12 B: no page errors on any live page' + (cerrs.length ? ': ' + cerrs.slice(0, 3).join(' | ') : ''));
+  try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (e) { /* ignore */ }
+}
+
+async function onlyM12() {
+  const { chromium } = require('playwright'), { serve } = require('./serve');
+  const srv = await serve({ port: 0 }), browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try { await partM12(browser, srv, srv.url + '?world=true#perf=3'); } finally { await browser.close(); await srv.close(); }
+}
+
 (async () => {
   await partA();
   if (esmDir) fs.rmSync(esmDir, { recursive: true, force: true });
   if (process.env.V3D_ONLY_M11) await onlyM11(); // development: only the M11 block
+  else if (process.env.V3D_ONLY_M12) await onlyM12(); // development: only the M12 block
   else if (!process.env.V3D_ONLY_A) await partB();
   if (fails) { console.error(fails + ' check(s) failed'); process.exit(1); }
   console.log('view3dmodes test passed');

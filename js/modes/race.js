@@ -441,9 +441,9 @@
     const extra = [{ id: 'ff', icon: 'forward', labelKey: 'race.btn.ff', key: 'G' }, { id: 'layl', icon: 'compass', labelKey: 'race.btn.layl', key: 'L' }].filter(x => !LIVE || x.id !== 'ff'); // no fast-forward on a shared clock
     if (assist !== 'easy') extra.push({ id: 'turn', icon: 'turn', labelKey: 'input.turn', key: 'T' });
     // 3D view: the offer comes from KOS.View3D.offer(); the round button goes LAST in extraButtons (G, L, T keep their order), an item in the portrait menu below
-    const o3d = KOS.View3D ? KOS.View3D.offer(host, activity, 'race') : null;
+    const o3d = KOS.View3D ? KOS.View3D.offer(host, activity, LIVE ? 'live' : 'race') : null; // a live race (play and watch) has its own family, so a single-player 3D choice never opens 3D in an official race unasked (M12)
     const v3d = !!(o3d && o3d.on);
-    if (v3d) extra.push(o3d.extraButton);
+    if (v3d && !WATCH) extra.push(o3d.extraButton);
     const NOCTRL = { on() {}, emit() {}, highlight() {}, detach() {}, setSheet() {}, setIdealSheet() {}, state: {} };
     const ctrl = WATCH ? NOCTRL : KOS.Input.attach(host.layer, Object.assign({
       layout: 'sail', spinnaker: cls.hasSpinnaker !== 'none', spinnakerKind: cls.hasSpinnaker === 'asym' ? 'asym' : 'spi',
@@ -454,6 +454,17 @@
     ctrl.on('layl', () => { S.laylines = !S.laylines; sfx('rigClick'); ctrl.highlight('layl', S.laylines); if (S.laylines) tip('laylines'); });
     ctrl.on('turn', () => { if (S.pen) { S.pen.auto = true; sfx('tap'); } });
     if (v3d) o3d.bind(ctrl);
+    // the big screen has no .kc controls (NOCTRL): its 3D button is the round chip, bottom left above the follow button (css .v3d-chip-btn.is-watch); key V finds it in the play layer
+    let chip3d = null;
+    if (v3d && WATCH) {
+      chip3d = document.createElement('button');
+      chip3d.type = 'button'; chip3d.className = 'v3d-chip-btn is-watch'; chip3d.setAttribute('data-btn', 'view3d');
+      chip3d.setAttribute('aria-label', t('view3d.btn.aria')); chip3d.title = t('view3d.btn.aria');
+      chip3d.innerHTML = '<b>' + t('view3d.btn.on') + '</b>'; // view3d.js syncButton() keeps the label ("3D" / "2D")
+      chip3d.addEventListener('pointerdown', e => e.stopPropagation());
+      chip3d.addEventListener('click', () => { chip3d.blur(); o3d.menuItem.run(); });
+      host.layer.appendChild(chip3d);
+    }
     ctrl.highlight('layl', S.laylines);
     host.layer.classList.add('race-layer');
     // portrait phones: spol frem / laylines live in the ⋯ menu (css hides the round buttons there); 'turn' stays on screen while a penalty is owed
@@ -1939,9 +1950,9 @@
     }
 
     function render(alpha) {
-      if (KOS.View3D && KOS.View3D.frame(alpha)) return; // 3D drew this frame (never in a live race)
-      for (const b of remotes) if (b.drawDx || b.drawDy) { b.x += b.drawDx; b.y += b.drawDy; } // remote boats are drawn with the visual easing
-      try { scene.render(alpha); } finally { for (const b of remotes) if (b.drawDx || b.drawDy) { b.x -= b.drawDx; b.y -= b.drawDy; } }
+      const applyDraw = k => { for (const b of remotes) if (b.drawDx || b.drawDy) { b.x += k * b.drawDx; b.y += k * b.drawDy; } };
+      applyDraw(1); // remote boats are drawn with the visual easing, in 2D and in 3D alike (3D reads the same boats; update() never sees the offset)
+      try { if (!(KOS.View3D && KOS.View3D.frame(alpha))) scene.render(alpha); } finally { applyDraw(-1); }
     }
     // keep the screen awake for the whole live race (and re-take the lock when the page comes back to the foreground)
     let wakeLock = null, wakeVis = null;
@@ -1973,7 +1984,7 @@
         const owed = !WATCH && me.rc.finT != null && !S.finAck && !S.gone && LIVE.keepFin && LIVE.keepFin(Math.round(me.rc.finT * 1000));
         if (!owed) LIVE.detach ? LIVE.detach() : LIVE.leave();
       }
-      [wCount, wFollow, wEnd, fwinEl, hostBtn, hostMenu].forEach(e => { if (e) e.remove(); });
+      [wCount, wFollow, wEnd, fwinEl, hostBtn, hostMenu, chip3d].forEach(e => { if (e) e.remove(); });
       for (const k in handlers) KOS.Events.off(k, handlers[k]);
       host.layer.removeEventListener('wheel', onWheel);
       host.layer.classList.remove('race-layer', 'race-go', 'race-pen', 'race-done');
@@ -1988,11 +1999,11 @@
     // the read-only feed the 3D view draws from (view-3d spec 5.3): live references, no copies; marks, lines and the next mark come from the course itself
     // (called several times per frame: one cached object; `boats` and `course.marks` are stable arrays, `layers` is empty, only t changes)
     const feed3d = {
-        venue, wind, boats, me, course, marks: course.marks, layers: [], state: S, assist, clsId, family: 'race', classes: [clsId],
+        venue, wind, boats, me, course, marks: course.marks, layers: [], state: S, assist, clsId, family: LIVE ? 'live' : 'race', classes: [clsId],
         get t() { return env.t; },
         hud: {
           nextMark() {
-            const it = me.rc && me.rc.finT == null ? seq[me.rc.leg] : null;
+            const it = !WATCH && me.rc && me.rc.finT == null ? seq[me.rc.leg] : null; // the big screen has no own boat: no next-mark arrow, ribbon tick or minimap line
             if (!it) return null;
             const p = ptOf(it);
             return { x: p.x, y: p.y, label: it.type === 'mark' ? it.m.label : it.type, leg: me.rc.leg, kind: it.type === 'mark' ? it.m.kind : it.type };
@@ -2003,13 +2014,35 @@
           noGo() { return assist === 'easy' && (Math.abs(me.twa) < cls.noGo + 0.12 || me.inIrons); },
           // the mark the laylines belong to while L is on and a beat is being sailed (the 2D scene.showLaylines / laylineTarget), else null
           laylines() {
-            if (!S.laylines || S.phase === 'finish' || (me.rc && me.rc.finT != null)) return null;
+            if (WATCH || !S.laylines || S.phase === 'finish' || (me.rc && me.rc.finT != null)) return null;
             const tg = currentTarget(), lk = legKind(me.rc.leg);
             return tg && (lk === 'beat' || (lk === 'start' && S.phase !== 'pre')) ? (tg.mark || FL.mid) : null;
           },
         },
     };
+    // Live in 3D (M12, spec 9.10). Play: cockpit and chase only (no TV: a view of the fleet in the player's own race would be an advantage over 2D cockpit play).
+    // Watch: me stays the hidden anchor (never modelled), the camera follows the leading boat, tv and chase only. The leader is re-evaluated every 4 s and the camera
+    // only moves on when another boat leads the followed one by more than 6 s (the board's own gap estimate); a boat that finished hands the camera to the one still racing.
+    if (LIVE && !WATCH) feed3d.cam = { allow: ['cockpit', 'chase'], default: 'cockpit' };
+    if (WATCH) {
+      const W3 = { focus: null, at: -1e9 }, vLead = Math.max(0.4, U.ms(KOS.Boats.optimal(cls, P.windKn, 'up').vmg) * 0.95);
+      feed3d.cam = { allow: ['tv', 'chase'], default: 'tv', get focus() {
+        if (env.t - W3.at < 4 && W3.focus && remotes.indexOf(W3.focus) >= 0) return W3.focus;
+        W3.at = env.t;
+        const cand = order.find(b => b.rc.finT == null && !b.hidden) || order[0] || remotes[0];
+        if (!cand) return W3.focus;
+        const cur = W3.focus;
+        if (!cur || remotes.indexOf(cur) < 0 || cur.rc.finT != null || (cand !== cur && (cur.rc.rem - cand.rc.rem) / vLead > 6)) W3.focus = cand;
+        return W3.focus;
+      } };
+    }
     function view3dFeed() { return feed3d; }
+    // leaving 3D (the 2D tap, a failure, a suspend): the big screen goes back to its fit or leader-follow camera (inst.boat is the hidden anchor, scene.follow(me) would yank it), a sailor follows the boat
+    function view3dReturn2D() {
+      if (WATCH) { if (S.follow) { scene.unfit(); watchZoom(); if (S.followB) scene.target = S.followB; } else fitCourse(); }
+      else scene.follow(me);
+      onResize(); scene.render(0);
+    }
     function pause() { hideCoach(); try { KOS.Audio.ambient(null); } catch (e) { /* optional */ } }
     function resume() { ambient(); }
     function onResize() { scene.resize(); if (KOS.View3D) KOS.View3D.resize(); if (WATCH && S.follow) watchZoom(); else if (WATCH || S.introT < 3.2) fitCourse(); else applyZoom(); }
@@ -2036,7 +2069,7 @@
       courseInfo() { return { kinds: seq.map((_, i) => legKind(i)), course: P.course, laps: P.laps, marks: marks.map(m => m.id), seq: seq.map(it => it.type === 'mark' ? it.m.id : it.type + (it.dir ? ':' + it.dir : '')) }; },
     };
 
-    const inst = { start, update, render, destroy, pause, resume, onResize, boat: me, boats, scene, state: S, ctrl, setAutopilot, skipIntro, view3dFeed, debug, live: LIVE ? { remotes, goOffline, predict: b => (b.buf.stamped ? { x: b.x, y: b.y } : predictRemote(b, LIVE.serverNow())), netInfo: () => remotes.map(b => Object.assign({ rid: b.rid, name: b.short, lost: !!b.lost }, b.buf.info(LIVE.serverNow()))), get unofficial() { return !!S.unofficial; }, told: m => onFoulMsg(m) } : null, get controls() { return controls; } };
+    const inst = { start, update, render, destroy, pause, resume, onResize, boat: me, boats, scene, state: S, ctrl, setAutopilot, skipIntro, view3dFeed, view3dReturn2D, debug, live: LIVE ? { remotes, goOffline, predict: b => (b.buf.stamped ? { x: b.x, y: b.y } : predictRemote(b, LIVE.serverNow())), netInfo: () => remotes.map(b => Object.assign({ rid: b.rid, name: b.short, lost: !!b.lost }, b.buf.info(LIVE.serverNow()))), get unofficial() { return !!S.unofficial; }, told: m => onFoulMsg(m) } : null, get controls() { return controls; } };
     if (v3d) KOS.View3D.attach(inst, host);
     return inst;
   }

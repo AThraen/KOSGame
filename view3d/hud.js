@@ -158,8 +158,13 @@ export function createHud({ layer, tr }) {
     if (arrowTxt.textContent !== d + ' m') arrowTxt.textContent = d + ' m';
   }
 
+  // a hidden anchor (live watch, M12) is nobody's boat: the ribbon, the trim dial and the next-mark arrow are the player's own instruments and stay hidden; the float texts stay
+  let ownHidden = false;
   function update(f, dt, camera) {
     if (destroyed) return;
+    const noOwn = !!(f.me && f.me.hidden);
+    if (noOwn !== ownHidden) { ownHidden = noOwn; ribbon.style.display = noOwn ? 'none' : ''; if (noOwn) { trim.style.display = 'none'; arrow.style.display = 'none'; } }
+    if (noOwn) { state.arrow = false; state.trimShown = false; state.noGoWedge = false; state.markBearing = null; state.sector = null; state.turn = null; return; }
     frameN++;
     if (frameN % 2 === 0) { drawRibbon(f); drawTrim(f); }
     drawArrow(f, camera);

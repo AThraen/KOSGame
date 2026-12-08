@@ -70,7 +70,7 @@
       if (['cockpit', 'chase', 'tv'].indexOf(s.view3dCam) < 0) s.view3dCam = 'cockpit';
       // 3D remembered choice per family (view3d modes spec 4.3): {family: boolean}; unknown family ids and non-booleans are dropped. Absent (never saved):
       // the legacy boolean seeds only sail and race, in memory (reading never writes). view3dCamBy: {family: 'cockpit'|'chase'|'tv'}, same rules.
-      const FAM = ['sail', 'race', 'school', 'dock', 'rib', 'rowschool', 'nav', 'soslag', 'halloween'];
+      const FAM = ['sail', 'race', 'school', 'dock', 'rib', 'rowschool', 'nav', 'soslag', 'halloween', 'live'];
       const mapOf = (v, ok) => { const o = {}; if (isObj(v)) for (const k of FAM) if (Object.prototype.hasOwnProperty.call(v, k) && ok(v[k])) o[k] = v[k]; return o; };
       s.view3dBy = isObj(s.view3dBy) ? mapOf(s.view3dBy, x => typeof x === 'boolean') : { sail: s.view3d, race: s.view3d };
       s.view3dCamBy = mapOf(s.view3dCamBy, x => x === 'cockpit' || x === 'chase' || x === 'tv');

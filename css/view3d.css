@@ -81,3 +81,7 @@ body[data-v3d="suspended"] .v3d-credit { display: none !important; }
 @media (orientation: portrait) and (max-width: 520px) {
   body.phone-ui .v3d-chip-btn { display: none; }
 }
+
+/* live watch (M12): the big screen's board takes the right side, so its 3D chip sits bottom left above the follow button; in 3D the follow button has nothing to do (the camera follows the leader) */
+.v3d-chip-btn.is-watch { right: auto; top: auto; left: calc(var(--safe-l, 0px) + 14px); bottom: calc(var(--safe-b, 0px) + 64px); }
+body[data-v3d="on"] .watch-follow { display: none; }

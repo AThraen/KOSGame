@@ -35,7 +35,7 @@ export function createCameras({ camera, waves, isLand, reduced }) {
   let mode = 'cockpit';
   const st = { lookYaw: 0, lookPitch: 0, dragging: false, idle: 0, chaseYaw: null, tvAng: null, tvDist: TV_DIST, tvT: 1e9, reduced: false, redT: 0, clampedUp: 0 };
   const euler = new THREE.Euler(0, 0, 0, 'YXZ'), tmp = new THREE.Vector3(), aim = new THREE.Vector3(), tvPos = new THREE.Vector3();
-  let tvReady = false, aimReady = false, lastEff = null;
+  let tvReady = false, aimReady = false, lastEff = null, lastSubj = null;
 
   function setMode(id) {
     if (!IDS.includes(id)) return mode;
@@ -65,6 +65,10 @@ export function createCameras({ camera, waves, isLand, reduced }) {
     // the cockpit is the player's own eye: following someone else turns it into the chase; a mode can force a camera
     let eff = ctx.force && IDS.includes(ctx.force) ? ctx.force : mode;
     if (eff === 'cockpit' && subj !== me) eff = 'chase';
+    if (subj !== lastSubj) { // the followed boat changed (live watch: the leader changed): cut to it, no fly-over of the fleet
+      if (lastSubj) { tvReady = false; aimReady = false; st.chaseYaw = null; st.tvT = 1e9; }
+      lastSubj = subj;
+    }
     if (eff !== lastEff) {
       if (lastEff) { tvReady = false; aimReady = false; st.chaseYaw = null; st.tvT = 1e9; }
       lastEff = eff; camera.near = NEAR[eff]; camera.updateProjectionMatrix();

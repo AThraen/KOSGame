@@ -152,10 +152,12 @@ export function createMinimap({ layer, World, venue, course, me, tr, onTap }) {
       g.fillStyle = (b.colors && b.colors.hull) || '#ffffff'; g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 1 * u;
       g.beginPath(); g.arc(X(b.x), Y(b.y), 2.4 * u, 0, TAU); g.fill(); g.stroke();
     }
-    // the player: an arrow along the heading
-    g.save(); g.translate(X(me.x), Y(me.y)); g.rotate(me.heading);
-    g.beginPath(); g.moveTo(0, -5.5 * u); g.lineTo(3.6 * u, 4 * u); g.lineTo(0, 2 * u); g.lineTo(-3.6 * u, 4 * u); g.closePath();
-    g.fillStyle = '#fff'; g.fill(); g.lineWidth = 1.2 * u; g.strokeStyle = '#0d1321'; g.stroke(); g.restore();
+    // the player: an arrow along the heading (a hidden anchor, the live watch, is nobody's boat)
+    if (!me.hidden) {
+      g.save(); g.translate(X(me.x), Y(me.y)); g.rotate(me.heading);
+      g.beginPath(); g.moveTo(0, -5.5 * u); g.lineTo(3.6 * u, 4 * u); g.lineTo(0, 2 * u); g.lineTo(-3.6 * u, 4 * u); g.closePath();
+      g.fillStyle = '#fff'; g.fill(); g.lineWidth = 1.2 * u; g.strokeStyle = '#0d1321'; g.stroke(); g.restore();
+    }
     g.restore();
     // the rim, the wind arrow (points downwind, drawn at the top rim) and N
     g.lineWidth = 2 * dpr; g.strokeStyle = 'rgba(255,255,255,.75)'; g.beginPath(); g.arc(S / 2, S / 2, S / 2 - 1, 0, TAU); g.stroke();
