@@ -2,13 +2,14 @@
 // landmarks, chimneys, lights, baked OSM buildings, trees, far skyline via skyline.js)
 // Builds the authoritative layer of the harbour from KOS.World (what physics and the 2D map use, so a later map edit flows into 3D) plus the
 // baked OSM layer (view3d/data/scenery-true.json: shore material cells, green polygons, buildings, trees, chimneys, skyline).
-//   createScenery({ World, venue, roles, baked, preset }) -> { group, update(camPos, t), setPreset(p), stats(), dispose(), info }
+//   createScenery({ World, venue, roles, baked, preset }) -> { group, update(camPos, t), setPreset(p), setNight(n 0..1), stats(), dispose(), info }
 // Frame (spec 7.2): game (x, y) -> three (X = x, Z = y), heading h -> rotation.y = -h, water Y = 0, land top +0.9 m.
 // Everything here is deterministic (no Math.random): a fixed seed and position hashes give the speckle.
 import * as THREE from './vendor/three.module.min.js';
 import { createSkyline } from './skyline.js';
 import { createClub, concreteTexture } from './club.js';
-import { parseLight, lightOn } from './lights.js';
+import { parseLight, lightLevel, reducedMotion } from './lights.js';
+import { glowSprite } from './effects.js';
 
 export const LAND_Y = 0.9;      // quay height above the water
 export const WALL_Y0 = -0.6;    // quay wall foot
@@ -242,6 +243,21 @@ export function windowTexture() {
     g.fillStyle = '#d9dde0'; g.fillRect(31, 17, 2, 28);
     g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(14, 48, 36, 2);               // sill shadow
   });
+}
+/** The lit variant of the window tile (night preset, M8a): an emissive map of 4 x 2 tiles, each tile with the same pane rectangle as windowTexture() and about half of them lit warm (a seeded pattern, repeat 0.25 x 0.5 on the material). */
+export function litWindowTexture() {
+  const t = canvasTexture(256, 128, (g, w, h) => {
+    g.fillStyle = '#000000'; g.fillRect(0, 0, w, h);
+    const R = mulberry32(11);
+    for (let j = 0; j < 2; j++) for (let i = 0; i < 4; i++) {
+      if (R() > 0.5) continue;
+      const x = i * 64, y = j * 64, gr = g.createLinearGradient(0, y + 17, 0, y + 45);
+      gr.addColorStop(0, '#ffe2a0'); gr.addColorStop(1, '#e8a04e');
+      g.fillStyle = gr; g.fillRect(x + 17, y + 17, 30, 28);
+    }
+  });
+  if (t) t.repeat.set(0.25, 0.5);
+  return t;
 }
 /** A window / glazed-door pane: dark glass with a pale reflection stripe, frame and two mullions (stretched over one pane). */
 export function glassTexture() {
@@ -508,7 +524,11 @@ export function createScenery({ World, venue, roles, baked, preset }) {
   const lmBaked = (baked && baked.lm) || {};
   const info = { clubhouse: null, chimneys: [], powerstation: null, sheds: [], landmarks: 0, lights: [], buildingCount: 0 };
   const blinkers = []; // {fn(t)}: lamps animated by update(camPos, t)
+  const glows = [];   // the additive glow sprite of every lamp (night preset: visible above night 0.3)
   const pointLights = [];
+  let nightK = 0, red = false; // the night preset (setNight) and reduced motion (read once per update)
+  const winMats = []; // the materials that carry the window tile: they get the lit variant at night
+  const winMat = o => { const m = stdMat(o); winMats.push(m); return m; };
   const winTex = own(windowTexture()), bandTex = own(bandTexture());
   if (bandTex) bandTex.repeat.set(1, 1);
   const stdMat = o => matStd(Object.assign({ vertexColors: true, roughness: 0.9 }, o));
@@ -543,7 +563,7 @@ export function createScenery({ World, venue, roles, baked, preset }) {
     const b = new Buf(true), brick = new THREE.Color(0xb8664a), brick2 = new THREE.Color(0xc2a58d);
     walls(b, -W / 2, W / 2, -D / 2, D / 2, 0, H, brick, 3.2); roofTop(b, -W / 2, W / 2, -D / 2, D / 2, H, new THREE.Color(0x5d5a56));
     walls(b, -W / 2 - 38, -W / 2, -D / 2 + 6, D / 2 - 6, 0, H * 0.55, brick2, 3.2); roofTop(b, -W / 2 - 38, -W / 2, -D / 2 + 6, D / 2 - 6, H * 0.55, new THREE.Color(0x5d5a56));
-    addMesh(g, b, stdMat({ map: winTex, roughness: 0.9 }), 'powerstation-hall');
+    addMesh(g, b, winMat({ map: winTex, roughness: 0.9 }), 'powerstation-hall');
     info.powerstation = { x: l.x, y: l.y, w: W, d: D, h: H };
   }
   function chimney(c) {
@@ -562,7 +582,14 @@ export function createScenery({ World, venue, roles, baked, preset }) {
     const lit = new THREE.Color(colour), dim = new THREE.Color(colour).multiplyScalar(0.12);
     let pl = null;
     if (withLight) { pl = new THREE.PointLight(colour, 0, 70, 2); pl.position.set(x, y + 0.3, z); pl.name = name + '-pl'; group.add(pl); pointLights.push(pl); }
-    blinkers.push({ name, ch, phase: phase || 0, fn(t) { const on = lightOn(ch, t + this.phase); m.color.copy(on ? lit : dim); if (pl) pl.intensity = on ? 220 : 0; return on; } });
+    const glow = glowSprite(colour, Math.max(4, r * 16)); glow.position.set(x, y, z); glow.name = name + '-glow'; glow.visible = false; glow.frustumCulled = false; own(glow.material); group.add(glow); glows.push(glow);
+    blinkers.push({ name, ch, phase: phase || 0, fn(t) {
+      const lv = lightLevel(ch, t + this.phase, red); // 0 or 1 (a hard blink), the reduced-motion fade, or the held 50 percent of a quick light
+      if (lv >= 1) m.color.copy(lit); else if (lv <= 0) m.color.copy(dim); else m.color.copy(dim).lerp(lit, lv);
+      if (pl) pl.intensity = 220 * lv;
+      glow.material.opacity = nightK > 0.3 ? 0.9 * lv : 0;
+      return lv > 0.5;
+    } });
     return s;
   }
 
@@ -613,7 +640,7 @@ export function createScenery({ World, venue, roles, baked, preset }) {
   // ---- baked buildings: 500 m chunks, one merged BufferGeometry each (vertex colours + window tile), tallest first so a draw range keeps the skyline
   const bchunks = []; // {mesh, x, z, r, all, tall}
   {
-    const blds = decodeBuildings(baked && baked.buildings), mat = stdMat({ map: winTex, roughness: 0.92 });
+    const blds = decodeBuildings(baked && baked.buildings), mat = winMat({ map: winTex, roughness: 0.92 });
     info.buildingCount = blds.length;
     const HELLERUP = (b) => b.cy < -900 && b.cx < 700 && b.h >= 16;
     const pick = (b) => {
@@ -669,7 +696,7 @@ export function createScenery({ World, venue, roles, baked, preset }) {
     for (const b of boulders) b.mesh.count = Math.ceil(b.total * frac);
     const cap = Math.min(trees.length, cur.trees === undefined ? 1500 : cur.trees);
     for (const m of treeMeshes) { m.count = cap; m.visible = cap > 0; }
-    for (const pl of pointLights) pl.visible = cur.id !== 'low';
+    for (const pl of pointLights) pl.visible = cur.id !== 'low' && !(nightK > 0.3 && cur.id === 'med'); // at night med keeps its one PointLight for the lantern (spec 7.3)
     if (skyline) skyline.setPreset(cur);
     club.setPreset(cur);
     update(null);
@@ -686,9 +713,25 @@ export function createScenery({ World, venue, roles, baked, preset }) {
       c.mesh.visible = d < range + c.r;
       c.mesh.geometry.setDrawRange(0, d - c.r > range * 0.55 ? c.tall : c.all);
     }
-    if (t !== undefined) { for (const b of blinkers) b.fn(t); if (skyline) skyline.update(t); }
+    if (t !== undefined) { red = reducedMotion(); for (const b of blinkers) b.fn(t); if (skyline) skyline.update(t); }
   }
   setPreset(cur);
+
+  // the night preset (spec 7.3, M8a): glow sprites on the lights, the lit variant of the window tile on the buildings; 0 leaves the scene exactly as by day
+  let litTex = null, litOn = false;
+  function setNight(n) {
+    const k = n > 0.3 ? n : 0, was = nightK > 0.3;
+    nightK = n || 0;
+    const on = nightK > 0.3;
+    for (const g of glows) g.visible = on;
+    if (on !== litOn) {
+      litOn = on;
+      if (on && !litTex) litTex = own(litWindowTexture());
+      for (const m of winMats) { m.emissiveMap = on ? litTex : null; m.emissive.setHex(on ? 0xffffff : 0x000000); m.emissiveIntensity = on ? 1.4 : 1; m.needsUpdate = true; }
+    }
+    if (on !== was) { for (const pl of pointLights) pl.visible = cur.id !== 'low' && !(on && cur.id === 'med'); }
+    return k;
+  }
 
   function stats() {
     let tris = 0, meshes = 0, inst = 0;
@@ -701,5 +744,5 @@ export function createScenery({ World, venue, roles, baked, preset }) {
     for (const d of disposables) if (d && d.dispose) d.dispose();
     group.traverse(o => { if (o.isInstancedMesh) o.dispose(); });
   }
-  return { group, update, setPreset, stats, dispose, info, buildingChunks: bchunks };
+  return { group, update, setPreset, setNight, stats, dispose, info, buildingChunks: bchunks };
 }

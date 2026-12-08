@@ -11,12 +11,12 @@
 // (marks3d.js, read straight from feed.course); cameras, input and the 3D HUD come later.
 import * as THREE from './vendor/three.module.min.js';
 import { PRESETS, setPreset, createGovernor, createParts, createProbe } from './quality.js';
-import { Waves, createOcean, createSky, sunDirection } from './ocean.js';
+import { Waves, createOcean, createSky, sunDirection, NIGHT_SUN_EL } from './ocean.js';
 import { createScenery } from './scenery.js';
 import { make as makeBoat, preload as preloadClasses } from './boats/registry.js';
 import { createLayerHost } from './layers/host.js';
 import { createMarks3d } from './marks3d.js';
-import { createWake, createSpray } from './effects.js';
+import { createWake, createSpray, glowSprite } from './effects.js';
 import { createCameras, fovFor, IDS } from './cameras.js';
 import { createMinimap } from './minimap.js';
 import { createHud } from './hud.js';
@@ -37,6 +37,34 @@ const HAZE = 0xb7c9d6, STORM_FOG = 0x56606c;
 const STORM_COL = new THREE.Color(STORM_FOG), WHITE_COL = new THREE.Color(0xffffff);
 const clamp01 = v => (v < 0 ? 0 : v > 1 ? 1 : v);
 const SUN_AZ = 245, SUN_EL = 33;
+// the night preset (spec 7.3, M8a): sun 8 degrees down (the sky is baked for it the first time it is needed), sun x0.05, hemisphere x0.25 and blue, dark denser fog, a moon
+// directional light x0.18 so hulls keep their shape, 800 stars (high only), a moon streak on the water, the lantern (feed.lantern { r, color }: one PointLight at high and med, a glow sprite + vignette at low)
+const NIGHT = { sunK: 0.05, hemiK: 0.25, moonK: 0.18, fog: 0x15233f, fogDense: 0.8, stars: 800, skyDim: 0.15, exposure: 0.7 };
+const NIGHT_FOG = new THREE.Color(NIGHT.fog), HEMI_NIGHT = new THREE.Color(0x3d5799), GROUND_NIGHT = new THREE.Color(0x10182a), MOON_COL = 0x9db4ff;
+const moonDir = sunDirection(160, 32);
+function nightOf(f) { const v = typeof f.night === 'function' ? +f.night() : 0; return v > 0 ? (v < 1 ? v : 1) : 0; }
+/** 800 stars on the upper sky (a seeded pattern, canvas-free: Points), radius 900 m around the camera. */
+function makeStars() {
+  const n = NIGHT.stars, pos = new Float32Array(n * 3), col = new Float32Array(n * 3);
+  let a = 20261206; const R = () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  for (let i = 0; i < n; i++) {
+    const y = 0.06 + R() * 0.94, r = Math.sqrt(1 - y * y), ph = R() * Math.PI * 2, k = 0.55 + 0.45 * R() * R();
+    pos.set([Math.cos(ph) * r * 900, y * 900, Math.sin(ph) * r * 900], i * 3);
+    const w = R(); col.set([k * (0.85 + 0.15 * w), k * 0.92, k * (1 - 0.2 * w)], i * 3);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const pts = new THREE.Points(g, new THREE.PointsMaterial({ size: 2.4, sizeAttenuation: false, vertexColors: true, transparent: true, opacity: 0, depthWrite: false, fog: false, toneMapped: false }));
+  pts.frustumCulled = false; pts.renderOrder = -1; pts.name = 'stars';
+  return pts;
+}
+function moonTexture() {
+  if (typeof document === 'undefined') return null;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.3, 'rgba(244,246,255,1)'); gr.addColorStop(0.36, 'rgba(210,222,255,0.55)'); gr.addColorStop(0.7, 'rgba(160,185,255,0.12)'); gr.addColorStop(1, 'rgba(160,185,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
 // lighting (Q1): high and med light the boats like the prototype, with the sky's PMREM as environment (white sails stay white) and gentle direct light;
 // low skips the PMREM and keeps the older strong sun + hemisphere. Chosen when the scene is built; a later step down keeps its lights.
 const LIGHT = { env: { env: 0.7, sun: 2.4, hemi: 0.5 }, plain: { env: 0, sun: 3.4, hemi: 2.6 } };
@@ -49,7 +77,7 @@ export function create(host, feed, opts) {
   let views = new Map(), marks = null, layerHost = null;
   let camId = IDS.includes(opts.camera) ? opts.camera : 'cockpit', cams = null, lookPtr = null, hud = null, minimap = null;
   let lost = false, lostCount = 0, destroyed = false, loseExt = null;
-  let skyBase = null, skyOn = false, skyDark = 0;
+  let skyBase = null, skyOn = false, skyDark = 0, nightK = 0, nightLive = false, nightObjs = null, lantern = null, hemiCols = null, sceneryNight = false;
   const fogCol = new THREE.Color(), flash = createFlash(() => { try { return !!globalThis.KOS.Storage.settings().reducedMotion; } catch (e) { return false; } });
   let feedMe = null, lastT = 0, windKey = '', lastWall = 0, pending = null;
   let scenery = null, sceneryGen = 0, credit = null, poseOverride = null, sceneryReady = Promise.resolve(false);
@@ -64,7 +92,7 @@ export function create(host, feed, opts) {
   const onVis = () => { if (gov) gov.reset(); if (probe) probe.reset(); lastWall = 0; };
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVis);
 
-  const sunDir = sunDirection(SUN_AZ, SUN_EL);
+  const sunDir = sunDirection(SUN_AZ, SUN_EL), nightSunDir = sunDirection(SUN_AZ, NIGHT_SUN_EL);
   const tmp = new THREE.Vector3(), look = new THREE.Vector3(), centre = new THREE.Vector3();
 
   renderer = new THREE.WebGLRenderer({ canvas, antialias: preset.antialias, powerPreference: 'high-performance', preserveDrawingBuffer: !!opts.preserveDrawingBuffer });
@@ -80,7 +108,8 @@ export function create(host, feed, opts) {
     scene.fog = new THREE.FogExp2(HAZE, 0.00034);
     camera = new THREE.PerspectiveCamera(76, 1, 0.05, preset.far);
     const L = preset.id === 'low' ? LIGHT.plain : LIGHT.env;
-    sky = createSky(renderer, scene, sunDir, preset.skyCube, L.env);
+    sky = createSky(renderer, scene, sunDir, preset.skyCube, L.env, nightSunDir);
+    nightObjs = null; lantern = null; nightLive = false; nightK = 0; sceneryNight = false;
     sun = new THREE.DirectionalLight(0xfff0dd, L.sun);
     sun.position.copy(sunDir).multiplyScalar(30);
     hemi = new THREE.HemisphereLight(0xcfe0f2, 0x7a838a, L.hemi);
@@ -93,6 +122,7 @@ export function create(host, feed, opts) {
       sh.camera.layers.enable(1);
     }
     scene.add(sun, sun.target, hemi);
+    hemiCols = { sky: hemi.color.clone(), ground: hemi.groundColor.clone() };
     skyBase = { bg: 1, env: L.env, sun: L.sun, hemi: L.hemi, fog: 0.00034, exposure: 0.5 }; skyOn = false;
     const f = feed();
     waves = new Waves(f.wind.base.dir, f.wind.base.speed);
@@ -115,6 +145,7 @@ export function create(host, feed, opts) {
       if (destroyed || gen !== sceneryGen || scene !== mine) return false;
       const W = globalThis.KOS && globalThis.KOS.World, f = feed();
       scenery = createScenery({ World: W, venue: f.venue || W.venues[W.ids[0]], roles: d.roles, baked: d.baked, preset });
+      if (nightK > 0.3) { sceneryNight = true; scenery.setNight(nightK); } else sceneryNight = false;
       scene.add(scenery.group);
       parts.add(scenery);
       showCredit(true);
@@ -150,6 +181,9 @@ export function create(host, feed, opts) {
     });
     if (ocean && ocean.dispose) ocean.dispose();
     if (sky) sky.dispose();
+    if (nightObjs && nightObjs.tex) nightObjs.tex.dispose();
+    if (lantern && lantern.vig) lantern.vig.remove();
+    nightObjs = null; lantern = null;
     scene = null; ocean = null; sky = null; views = new Map();
   }
 
@@ -176,7 +210,8 @@ export function create(host, feed, opts) {
     m.root.visible = true;
     m.setGhost(!!b.ghost);
     if (m.setCrewMood && b.water != null) m.setCrewMood(b.capsized ? 'capsized' : (b.swamped || b.water > 0.05) ? 'swamped' : 'normal', b.water); // only boats that carry a `water` field (the RIB missions' dinghies): swamped sinks and turns the hull blue, capsized has the sailor in the water
-    m.update(b, dt, { waves, t, isPlayer: b === feedMe, quality: preset, dist });
+    if (m.setNight) m.setNight(nightK); // the navigation lights show above night 0.3 (boats/navlights.js)
+    m.update(b, dt, { waves, t, isPlayer: b === feedMe, quality: preset, dist, night: nightK });
     const sp = b.capsized ? 0 : b.speed, fx = Math.sin(b.heading), fy = -Math.cos(b.heading);
     const rib = !!(b.cls && b.cls.motor); // a power boat: the big wake with a prop-wash patch, spray from both bow tubes (M4)
     if (preset.wake === 'none') { if (v.wake) { v.wake.dispose(); v.wake = null; } } else if (!v.wake) v.wake = createWake(scene, waves, rib ? { big: true } : undefined);
@@ -193,20 +228,65 @@ export function create(host, feed, opts) {
 
   // the sky of a mission that darkens (feed.sky = { dark 0..1, flash }): the squall dims sky, sun and fill light and greys the haze; lightning is a ramped burst (flash.js, the
   // photosensitivity rule) that brightens them for a moment. A feed without `sky` is the plain day; leaving a sky restores it exactly.
-  function applySky(sk, dt) {
+  // The night preset (n 0..1, feed.night()) is folded into the same lighting numbers: with n = 0 every factor below is exactly 1 (or a lerp by 0), so a day scene is untouched.
+  function applySky(sk, dt, n) {
     const lv = flash.step(dt, sk ? sk.flash : 0);
-    if (!sk && !skyOn) return;
+    if (!sk && !skyOn && n <= 0 && !nightLive) return;
     const d = sk ? clamp01(sk.dark) : 0, B = skyBase;
     skyOn = !!sk || lv > 0; skyDark = d;
-    scene.backgroundIntensity = (1 - 0.62 * d) + 0.6 * lv;
-    if (B.env > 0) scene.environmentIntensity = B.env * (1 - 0.55 * d) + B.env * 0.8 * lv;
-    sun.intensity = B.sun * (1 - 0.7 * d) + B.sun * 0.5 * lv;
-    hemi.intensity = B.hemi * (1 - 0.35 * d) + (0.8 + B.hemi * 0.5) * lv;
-    fogCol.set(HAZE).lerp(STORM_COL, d).lerp(WHITE_COL, 0.5 * lv);
-    scene.fog.color.copy(fogCol); scene.fog.density = B.fog * (1 + 0.9 * d);
+    scene.backgroundIntensity = ((1 - 0.62 * d) + 0.6 * lv) * (1 - NIGHT.skyDim * n);
+    if (B.env > 0) scene.environmentIntensity = (B.env * (1 - 0.55 * d) + B.env * 0.8 * lv) * (1 - 0.5 * n);
+    sun.intensity = (B.sun * (1 - 0.7 * d) + B.sun * 0.5 * lv) * (1 - (1 - NIGHT.sunK) * n);
+    hemi.intensity = (B.hemi * (1 - 0.35 * d) + (0.8 + B.hemi * 0.5) * lv) * (1 - (1 - NIGHT.hemiK) * n);
+    hemi.color.copy(hemiCols.sky).lerp(HEMI_NIGHT, n); hemi.groundColor.copy(hemiCols.ground).lerp(GROUND_NIGHT, n);
+    fogCol.set(HAZE).lerp(STORM_COL, d).lerp(WHITE_COL, 0.5 * lv).lerp(NIGHT_FOG, n);
+    scene.fog.color.copy(fogCol); scene.fog.density = B.fog * (1 + 0.9 * d) * (1 + NIGHT.fogDense * n);
     renderer.setClearColor(fogCol, 1);
-    renderer.toneMappingExposure = B.exposure * (1 - 0.15 * d);
-    if (ocean && ocean.setSky) ocean.setSky(scene.fog, d);
+    renderer.toneMappingExposure = B.exposure * (1 - 0.15 * d) * (1 + NIGHT.exposure * n); // the eye adapts: a darker world is drawn a little brighter
+    if (ocean && ocean.setSky) ocean.setSky(scene.fog, d, n);
+  }
+
+  // the night's own objects, built the first time night is above 0 (a day-only session never creates them): stars (high only), the moon's light and disc
+  function ensureNight() {
+    if (nightObjs) return nightObjs;
+    const moon = new THREE.DirectionalLight(MOON_COL, 0); moon.position.copy(moonDir).multiplyScalar(30); moon.name = 'moon';
+    const tex = moonTexture(), disc = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false, fog: false, toneMapped: false })); disc.scale.set(70, 70, 1); disc.renderOrder = -1; disc.name = 'moon-disc';
+    const stars = makeStars();
+    scene.add(moon, disc, stars);
+    nightObjs = { moon, disc, stars, tex };
+    return nightObjs;
+  }
+  function applyNight(n, f, me, mv) {
+    const on = n > 0;
+    nightK = n;
+    if (!on && !nightLive) return;
+    const N = ensureNight(), B = skyBase;
+    nightLive = on;
+    sky.setNight(n > 0.5);
+    if (ocean && ocean.setNight) ocean.setNight(n, moonDir);
+    N.moon.visible = on; N.moon.intensity = B.sun * NIGHT.moonK * n;
+    N.stars.visible = on && preset.id === 'high'; N.stars.material.opacity = 0.95 * n; N.stars.position.copy(camera.position);
+    N.disc.visible = on; N.disc.material.opacity = n; N.disc.position.copy(camera.position).addScaledVector(moonDir, 800);
+    const lit = n > 0.3;
+    if (scenery && (lit !== sceneryNight)) { sceneryNight = lit; scenery.setNight(n); }
+  }
+  // the lantern (halloween, Lucia: feed.lantern { r, color }): a warm light that follows the player's boat; one PointLight at high and med, at low a glow sprite and a vignette
+  function applyLantern(L, me, mv) {
+    if (!L) { if (lantern) { lantern.sprite.visible = false; if (lantern.light) lantern.light.visible = false; if (lantern.vig) lantern.vig.style.display = 'none'; } return; }
+    const col = L.color != null ? L.color : 0xffa74a, r = L.r > 0 ? L.r : 24;
+    if (!lantern) { lantern = { sprite: glowSprite(col, 3.2), light: null, vig: null, col: null }; lantern.sprite.name = 'lantern-glow'; scene.add(lantern.sprite); }
+    if (lantern.col !== col) { lantern.col = col; lantern.sprite.material.color.set(col); if (lantern.light) lantern.light.color.set(col); }
+    const low = preset.id === 'low';
+    if (!low && !lantern.light) { lantern.light = new THREE.PointLight(col, 40, r, 2); lantern.light.name = 'lantern'; scene.add(lantern.light); }
+    if (lantern.light) { lantern.light.visible = !low; lantern.light.distance = r; }
+    const px = mv ? mv.model.root.position.x : me.x, pz = mv ? mv.model.root.position.z : me.y, py = (mv ? mv.model.root.position.y : 0) + 1.7;
+    if (lantern.light) lantern.light.position.set(px, py, pz);
+    lantern.sprite.position.set(px, py, pz); lantern.sprite.visible = true;
+    lantern.sprite.material.opacity = 0.6 * clamp01((camera.position.distanceTo(lantern.sprite.position) - 1.2) / 3); // never a blob over a cockpit eye
+    if (low && layer && typeof document !== 'undefined') {
+      if (!lantern.vig) { lantern.vig = document.createElement('div'); lantern.vig.className = 'v3d-lantern'; lantern.vig.style.cssText = 'position:absolute;left:0;top:0;right:0;bottom:0;pointer-events:none;background:radial-gradient(circle at 50% 62%,rgba(0,0,0,0) 12%,rgba(2,4,14,.5) 58%,rgba(2,4,14,.82) 100%)'; layer.insertBefore(lantern.vig, layer.firstChild); }
+      lantern.vig.style.display = '';
+    } else if (lantern.vig) lantern.vig.style.display = 'none';
   }
 
   function frame(alpha) {
@@ -223,6 +303,7 @@ export function create(host, feed, opts) {
     } else if (gov && lastWall) gov.tick(wall - lastWall);
     lastWall = wall;
     const t = f.t || 0;
+    nightK = nightOf(f); // before the boats are posed: they read it
     const wk = f.wind.base.dir + ':' + f.wind.base.speed;
     if (wk !== windKey) { windKey = wk; waves.set(f.wind.base.dir, f.wind.base.speed); }
     const me = f.me;
@@ -254,9 +335,12 @@ export function create(host, feed, opts) {
     // the camera actually in use: a mode can force one, and the cockpit is only the player's own eye (spec 5.1)
     const effCam = fcam && IDS.includes(fcam.force) ? fcam.force : camId, ownEye = !fc || fc === me, camNow = effCam === 'cockpit' && !ownEye ? 'chase' : effCam;
     const camModel = (fv && fv.model.root.visible && fv.model) || (mv && mv.model) || anchorModel(me);
+    if (mv && mv.model.navLights && camNow === 'cockpit' && ownEye) mv.model.navLights.visible = false; // the helm's own lamps would be big blobs next to the eye
     camModel.root.updateMatrixWorld(true);
     camera.layers.enable(0); if (camNow === 'cockpit') camera.layers.disable(1); else camera.layers.enable(1); // the player's vest and arms show from outside only
-    applySky(f.sky || null, dt);
+    applySky(f.sky || null, dt, nightK);
+    applyNight(nightK, f, me, mv);
+    applyLantern(f.lantern || null, me, mv);
     if (layerHost) layerHost.update(f.layers, t, dt, waves, f);
     if (ocean.setVenue) ocean.setVenue(f.venue);
     if (marks && f.course) { marks.update(t, waves, f.wind.dir != null ? f.wind.dir : f.wind.base.dir, f.hud.nextMark()); if (preset.id === 'low') marks.beacon.visible = false; } // the beacon is high and med only (spec 11.2)
@@ -273,6 +357,7 @@ export function create(host, feed, opts) {
     centre.set(me.x, 0, me.y);
     if (sun.castShadow) { sun.target.position.set(me.x, 0, me.y); sun.position.copy(sunDir).multiplyScalar(30).add(sun.target.position); } // the shadow box follows the player
     if (scenery) scenery.update(camera.position, now);
+    if (nightObjs) { nightObjs.stars.position.copy(camera.position); nightObjs.disc.position.copy(camera.position).addScaledVector(moonDir, 800); } // after the camera moved this frame
     ocean.update(t, camera.position, centre);
     renderer.render(scene, camera);
     if (pending) { const run = pending; pending = null; run(); }
@@ -381,7 +466,9 @@ export function create(host, feed, opts) {
     get preset() { return preset.id; },
     get probing() { return !!probe; },
     debug: {
-      get renderer() { return renderer; }, get scenery() { return scenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get views() { return views; }, get layers() { return layerHost; }, get cam() { return cams; }, get hud() { return hud; }, get minimap() { return minimap; }, get waves() { return waves; }, get sky() { return { on: skyOn, dark: skyDark, flash: flash.level, bg: scene ? scene.backgroundIntensity : 1, sun: sun ? sun.intensity : 0, hemi: hemi ? hemi.intensity : 0, fog: scene ? scene.fog.color.getHex() : 0 }; },
+      get renderer() { return renderer; }, get scenery() { return scenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get views() { return views; }, get layers() { return layerHost; }, get cam() { return cams; }, get hud() { return hud; }, get minimap() { return minimap; }, get waves() { return waves; }, get sky() { return { on: skyOn, dark: skyDark, flash: flash.level, bg: scene ? scene.backgroundIntensity : 1, sun: sun ? sun.intensity : 0, hemi: hemi ? hemi.intensity : 0, fog: scene ? scene.fog.color.getHex() : 0, fogDensity: scene ? scene.fog.density : 0, night: nightK, exposure: renderer.toneMappingExposure }; },
+      /** The night preset's parts (tests): stars / moon / lantern as the scene holds them. */
+      get night() { const N = nightObjs; return { k: nightK, live: nightLive, stars: !!(N && N.stars.visible), starCount: N ? N.stars.geometry.attributes.position.count : 0, moonLight: !!(N && N.moon.visible), moonIntensity: N ? N.moon.intensity : 0, lantern: lantern ? { sprite: lantern.sprite.visible, light: !!(lantern.light && lantern.light.visible), vignette: !!(lantern.vig && lantern.vig.style.display !== 'none'), pos: lantern.sprite.position.clone() } : null, skyNight: !!(sky && sky.night) }; },
       // fixed camera pose for tests and reference shots: {x, y, eye, tx, ty, th, fov} in game metres (y south), or null to release it
       setPose(p) { poseOverride = p || null; if (!p) resize(); }, get scene() { return scene; }, loseContext() { loseExt = renderer.getContext().getExtension('WEBGL_lose_context'); if (loseExt) loseExt.loseContext(); return !!loseExt; }, restoreContext() { if (loseExt) loseExt.restoreContext(); } }, // getExtension returns null while the context is lost: keep it
   };

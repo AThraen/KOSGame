@@ -1,11 +1,12 @@
 // KØS SEJL 3D - boats/registry.js: the plug-in point for boat models (spec 9).
 //   register(classId, { build(THREE, opts) -> BoatView, dims })     get(classId) -> the definition, falling back to 'generic'
 //   has(classId) -> true when the class is LOADED       loaded() -> the loaded class ids       preload(ids) -> Promise (resolves when every id is loaded)
-// BoatView = { root, update(b, dt, ctx), head, tiller, setHull(color), setSailNo(text), setGhost(on), dispose() }; ctx = { waves, t, isPlayer, quality, dist }.
+// BoatView = { root, update(b, dt, ctx), head, tiller, setHull(color), setSailNo(text), setGhost(on), dispose(), setNight(n) (added here: navigation lights above 0.3) }; ctx = { waves, t, isPlayer, quality, dist, night }.
 // Only 'opti' and 'generic' are static; every other class is a lazy module (declare(classId, file) names its file, loaded with a dynamic import).
 import * as THREE from '../vendor/three.module.min.js';
 import * as opti from './opti.js';
 import * as generic from './generic.js';
+import { attachNavLights } from './navlights.js';
 
 const defs = new Map();
 const files = new Map();    // classId -> module file (relative to this directory) for lazy classes
@@ -34,7 +35,7 @@ export function preload(ids) {
 export function make(b, opts) {
   const id = b.cls && b.cls.id;
   if (id && !defs.has(id) && files.has(id)) preload([id]);
-  return get(id).build(THREE, Object.assign({ boat: b }, opts));
+  return attachNavLights(THREE, get(id).build(THREE, Object.assign({ boat: b }, opts)), b); // + setNight(n): the navigation lights (M8a)
 }
 
 register('generic', generic);

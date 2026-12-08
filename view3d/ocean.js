@@ -51,7 +51,8 @@ export class Waves {
 
 // ---------------------------------------------------------------- sky
 /** The sky is baked once into a cube map used as the scene background: rendering the Sky box directly breaks in the water mirror pass. */
-export function createSky(renderer, scene, sunDir, cubeSize, envIntensity) {
+export const NIGHT_SUN_EL = -8; // the night preset (spec 7.3): the sun sits 8 degrees below the horizon
+export function createSky(renderer, scene, sunDir, cubeSize, envIntensity, nightSunDir) {
   const sky = new Sky();
   sky.scale.setScalar(1000);
   const u = sky.material.uniforms;
@@ -69,20 +70,41 @@ export function createSky(renderer, scene, sunDir, cubeSize, envIntensity) {
   scene.background = rt.texture;
   // environment light from the sky without the scene in it (the prototype's PMREM, spike world.js): white sails and hulls read as white, not grey
   let envRt = null;
-  if (envIntensity > 0) {
+  const bakeEnv = sd => { // the sky's PMREM without the scene in it, for one sun direction
     const pmrem = new THREE.PMREMGenerator(renderer), envScene = new THREE.Scene(), sky2 = new Sky();
     sky2.scale.setScalar(1000);
     for (const k of ['turbidity', 'rayleigh', 'mieCoefficient', 'mieDirectionalG']) sky2.material.uniforms[k].value = u[k].value;
-    sky2.material.uniforms.sunPosition.value.copy(sunDir);
+    sky2.material.uniforms.sunPosition.value.copy(sd);
     envScene.add(sky2);
     const seaGeo = new THREE.SphereGeometry(500, 32, 16, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), seaMat = new THREE.MeshBasicMaterial({ color: 0x1d3a44, side: THREE.BackSide });
     envScene.add(new THREE.Mesh(seaGeo, seaMat)); // a dark-blue sea below the horizon: hull undersides are not lit by sky from below
-    envRt = pmrem.fromScene(envScene, 0.02);
+    const rtE = pmrem.fromScene(envScene, 0.02);
+    pmrem.dispose(); sky2.geometry.dispose(); sky2.material.dispose(); seaGeo.dispose(); seaMat.dispose();
+    return rtE;
+  };
+  if (envIntensity > 0) {
+    envRt = bakeEnv(sunDir);
     scene.environment = envRt.texture;
     scene.environmentIntensity = envIntensity;
-    pmrem.dispose(); sky2.geometry.dispose(); sky2.material.dispose(); seaGeo.dispose(); seaMat.dispose();
   }
-  return { dispose() { rt.dispose(); if (envRt) envRt.dispose(); sky.geometry.dispose(); sky.material.dispose(); } };
+  // night: the same sky with the sun below the horizon, baked the first time it is asked for (a day-only session never pays for it); switching is a swap of two textures
+  let nrt = null, nEnv = null, nightNow = false;
+  const dayBg = rt.texture, dayEnv = envRt ? envRt.texture : null;
+  function setNight(on) {
+    on = !!on && !!nightSunDir;
+    if (on === nightNow) return;
+    nightNow = on;
+    if (on && !nrt) {
+      u.sunPosition.value.copy(nightSunDir);
+      nrt = new THREE.WebGLCubeRenderTarget(cubeSize, { type: THREE.HalfFloatType, generateMipmaps: false });
+      new THREE.CubeCamera(1, 5000, nrt).update(renderer, bgScene);
+      u.sunPosition.value.copy(sunDir);
+      if (envIntensity > 0) nEnv = bakeEnv(nightSunDir);
+    }
+    scene.background = on ? nrt.texture : dayBg;
+    if (dayEnv) scene.environment = on ? nEnv.texture : dayEnv;
+  }
+  return { setNight, get night() { return nightNow; }, dispose() { rt.dispose(); if (envRt) envRt.dispose(); if (nrt) nrt.dispose(); if (nEnv) nEnv.dispose(); sky.geometry.dispose(); sky.material.dispose(); } };
 }
 
 // ---------------------------------------------------------------- water
@@ -243,7 +265,7 @@ function shaderWater(waves, sunDir, flat, fog) {
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       waveA: { value: waves.a }, waveB: { value: waves.b }, wTime: { value: 0 }, camPos: { value: new THREE.Vector3() },
-      sunDir: { value: sunDir.clone() }, flatMode: { value: flat ? 1 : 0 },
+      sunDir: { value: sunDir.clone() }, sunCol: { value: new THREE.Color(1.0, 0.95, 0.85) }, flatMode: { value: flat ? 1 : 0 },
       deep: { value: new THREE.Color(0x103f42) }, horizon: { value: new THREE.Color(0xb7c9d6) }, zenith: { value: new THREE.Color(0x4d86b8) },
       fogColor: { value: fog.color.clone() }, fogDensity: { value: fog.density },
     },
@@ -263,7 +285,7 @@ function shaderWater(waves, sunDir, flat, fog) {
     fragmentShader: /* glsl */`
       ${WAVE_GLSL}
       uniform float flatMode;
-      uniform vec3 sunDir, deep, horizon, zenith, fogColor;
+      uniform vec3 sunDir, sunCol, deep, horizon, zenith, fogColor;
       uniform float fogDensity;
       varying vec3 vW;
       void main() {
@@ -278,7 +300,7 @@ function shaderWater(waves, sunDir, flat, fog) {
         float fres = 0.03 + 0.97 * pow( 1.0 - max( dot( n, v ), 0.0 ), 5.0 );
         vec3 sky = mix( horizon, zenith, pow( clamp( r.y, 0.0, 1.0 ), 0.5 ) );
         vec3 col = mix( deep * ( 0.8 + 0.2 * sin( wTime * 0.5 + vW.x * 0.01 ) ), sky, fres );
-        if ( flatMode < 0.5 ) col += vec3( 1.0, 0.95, 0.85 ) * pow( max( dot( r, sunDir ), 0.0 ), 220.0 ) * 1.4;
+        if ( flatMode < 0.5 ) col += sunCol * pow( max( dot( r, sunDir ), 0.0 ), 220.0 ) * 1.4;
         float f = 1.0 - exp( -pow( d * fogDensity, 2.0 ) );
         col = mix( col, fogColor, clamp( f, 0.0, 1.0 ) );
         col *= 2.2; // the renderer's exposure (0.5, tuned for the lit scene) would leave this unlit shader dark
@@ -323,17 +345,29 @@ function bakeRamp(W, venue) {
 export function createOcean(o) {
   const w = createWater(o);
   const mat = w.material, col = mat.uniforms.waterColor ? mat.uniforms.waterColor.value : mat.uniforms.deep.value;
-  const base = col.clone(), shallow = new THREE.Color(SHALLOW), mix = new THREE.Color();
+  const base = col.clone(), shallow = new THREE.Color(SHALLOW), mix = new THREE.Color().copy(base);
+  const daySun = (mat.uniforms.sunDirection || mat.uniforms.sunDir).value.clone(); let nightDark = false;
   let venue = null, baked = null, k = 0, kt = 0, n = 0;
   const upd = w.update;
   w.setVenue = v => { if (v && v !== venue) { venue = v; baked = null; } }; // a different venue object: re-bake the lookup on the next update
   w.tintAmount = () => k;
   // a darkening sky (feed.sky, index.js applySky): the flat/shader water copies the fog at creation, so the storm hands it the live fog and the dark amount k 0..1; the mirror water reflects the scene itself
   const U = mat.uniforms, hz0 = U.horizon ? U.horizon.value.clone() : null, zn0 = U.zenith ? U.zenith.value.clone() : null, stormZen = new THREE.Color(0x39424e);
-  w.setSky = (fog, dark) => {
+  const nightZen = new THREE.Color(0x070d1c), moonCol = new THREE.Color(0xaebfe8), sunCol0 = U.sunColor ? U.sunColor.value.clone() : new THREE.Color(1.0, 0.95, 0.85);
+  let nightK = 0;
+  w.setSky = (fog, dark, night) => {
+    nightK = night || 0;
     if (U.fogColor) { U.fogColor.value.copy(fog.color); U.fogDensity.value = fog.density; }
-    if (hz0) U.horizon.value.copy(hz0).lerp(fog.color, dark > 0 ? 1 : 0);
-    if (zn0) U.zenith.value.copy(zn0).lerp(stormZen, dark);
+    if (hz0) U.horizon.value.copy(hz0).lerp(fog.color, dark > 0 ? 1 : nightK);
+    if (zn0) U.zenith.value.copy(zn0).lerp(stormZen, dark).lerp(nightZen, nightK);
+  };
+  /** The night preset (spec 7.3): the water's sun reflection becomes a soft moon streak (the light direction moves to the moon, its colour dims to pale blue), the colour darkens. */
+  w.setNight = (k, moonDir) => {
+    nightK = k || 0;
+    const sd = U.sunDirection || U.sunDir; // the mirror water and the shader water name it differently
+    if (sd && moonDir) sd.value.copy(k > 0 ? moonDir : daySun);
+    const sc = U.sunColor || U.sunCol;
+    if (sc) sc.value.copy(sunCol0).lerp(moonCol, k > 0 ? 1 : 0).multiplyScalar(k > 0 ? 0.35 : 1);
   };
   w.update = (t, cam, centre) => {
     upd(t, cam, centre);
@@ -342,7 +376,10 @@ export function createOcean(o) {
       if (!baked) { baked = bakeRamp(W, venue); n = 0; }
       if (n++ % TINT_EVERY === 0) { let d = W.depthAt(venue, centre.x, centre.z); if (!(d >= 0)) d = 0; const f = Math.min(1, Math.max(0, d / baked.scale)) * (RAMP_N - 1), i = Math.min(RAMP_N - 2, f | 0); kt = baked.ramp[i] + (baked.ramp[i + 1] - baked.ramp[i]) * (f - i); }
     } else kt = 0;
-    if (Math.abs(kt - k) > 1e-3) { k += (kt - k) * 0.15; mix.copy(base).lerp(shallow, k * 0.6); col.copy(mix); }
+    let dirty = false;
+    if (Math.abs(kt - k) > 1e-3) { k += (kt - k) * 0.15; mix.copy(base).lerp(shallow, k * 0.6); dirty = true; }
+    if (nightK > 0 || nightDark) { nightDark = nightK > 0; dirty = true; } // the night water is darker; 0 puts the day colour back exactly
+    if (dirty) { col.copy(mix); if (nightK > 0) col.multiplyScalar(1 - 0.5 * nightK); }
   };
   return w;
 }

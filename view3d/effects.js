@@ -125,3 +125,22 @@ export function createSpray(scene) {
   function dispose() { scene.remove(m); g.dispose(); m.material.map.dispose(); m.material.dispose(); }
   return { update, dispose };
 }
+
+// ---------------------------------------------------------------- glow sprites (M8a night preset: lights are an emissive lamp plus an additive glow sprite, never a real PointLight)
+let glowTex = null;
+/** One shared soft radial glow (a canvas, no file); null without a DOM (the node tests). */
+export function glowTexture() {
+  if (glowTex || typeof document === 'undefined') return glowTex;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.18, 'rgba(255,255,255,0.7)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.18)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+  glowTex = new THREE.CanvasTexture(c); glowTex.colorSpace = THREE.SRGBColorSpace;
+  return glowTex;
+}
+/** An additive glow sprite of `size` metres in `color` (hex), opacity 0 until the caller sets it; its own material (the shared texture is never disposed with it). */
+export function glowSprite(color, size) {
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTexture(), color, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, toneMapped: false }));
+  sp.scale.set(size, size, 1); sp.renderOrder = 6;
+  return sp;
+}
