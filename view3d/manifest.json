@@ -1,5 +1,5 @@
 {
- "v3": "341cdb1e60a5",
+ "v3": "ea6c56ad6df3",
  "files": [
   "CREDITS.md",
   "boats/classes.json",
@@ -27,6 +27,8 @@
   "index.js",
   "layers/common.js",
   "layers/fixed.js",
+  "layers/fog.js",
+  "layers/ghosts.js",
   "layers/host.js",
   "layers/lines.js",
   "layers/marks.js",

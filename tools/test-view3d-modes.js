@@ -138,13 +138,13 @@ async function partA() {
   };
   {
     const V = loadFacade();
-    // independent copy of the rollout state after M7: the eight sailing classes have a model, the four sail kinds, the race, the school, the dock and the RIB missions are open
+    // independent copy of the rollout state after M8b: the eight sailing classes have a model, the four sail kinds, the race, the school, the dock, the RIB missions and halloween (hunt and Lucia) are open
     const MODELED = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70', 'rib'];
     const CLASSES = ['opti', 'tera', 'feva', 'zest', 'ilca', '29er', 'hboat', 'j70', 'rib', 'generic', undefined];
     const MODES = ['sail', 'race', 'school', 'dock', 'rib', 'nav', 'soslag', 'halloween', 'rowschool', 'capsize', 'knots', 'quiz', 'rigging', 'shed', 'rings'];
     const KINDS = ['free', 'rings', 'cleanup', 'timetrial', undefined];
     const FAM = [undefined, 'sail', 'race', 'school', 'dock', 'rib', 'nav', 'soslag', 'halloween', 'rowschool', 'bogus'];
-    const open = (mode, kind, fam) => fam === mode && ((mode === 'sail' && ['free', 'rings', 'cleanup', 'timetrial'].includes(kind)) || mode === 'race' || mode === 'school' || mode === 'dock');
+    const open = (mode, kind, fam) => fam === mode && ((mode === 'sail' && ['free', 'rings', 'cleanup', 'timetrial'].includes(kind)) || mode === 'race' || mode === 'school' || mode === 'dock' || mode === 'halloween');
     let bad = [], n = 0;
     for (const mode of MODES) for (const kind of KINDS) for (const boat of CLASSES) for (const live of [0, 1, 2]) for (const fam of FAM) {
       const host = { boat }, a = { mode, params: kind ? { kind } : {} };
@@ -1154,6 +1154,93 @@ async function partA() {
       ok(!a0 && !a1 && a2 && a3 && !a4 && lights === 0 && meshes === 4 && sprites === 4 && root.children.length === 1, 'M8a nav lights: the group shows above night 0.3 only; four lamps and four glow sprites, no PointLight');
       const again = NL.attachNavLights(THREE, view, {}); ok(again === view && root.children.length === 1, 'M8a nav lights: attaching twice adds nothing');
     }
+  }
+
+  // ---- M8b: the layers of the night modes: pickups pumpkin / candle, fog, ghosts and the ramped purple burst (node, real three.js, no GL)
+  {
+    const T = await loadEsm('view3d/vendor/three.module.min.js'), Host = await loadEsm('view3d/layers/host.js');
+    const PK = await loadEsm('view3d/layers/pickups.js'), FG = await loadEsm('view3d/layers/fog.js'), GH = await loadEsm('view3d/layers/ghosts.js');
+    const flat = { height: () => 0 }, near = (a, b, tol) => Math.abs(a - b) <= tol;
+    const setRed = on => { globalThis.KOS = { Storage: { settings: () => ({ reducedMotion: on }) } }; };
+    const mkHost = (types, preset) => { const scene = new T.Scene(); return { scene, host: Host.createLayerHost({ THREE: T, scene, ctx: { quality: () => ({ id: preset || 'high' }) }, warn: () => {}, load: type => Promise.resolve(types[type]) }) }; };
+    const settle = async (host, layers) => { host.update(layers, 0, 0.016, flat, {}); await new Promise(q => setTimeout(q, 40)); host.update(layers, 0.1, 0.016, flat, {}); };
+    try {
+      setRed(false);
+      // pickups: the pumpkin and the candle are built from several parts, glow, follow taken / pop, the candle flame flickers (still under reduced motion)
+      {
+        const { scene, host } = mkHost({ pickups: PK });
+        const els = [{ kind: 'pumpkin', x: 5, y: 5, taken: false, ph: 1, pop: 0 }, { kind: 'pumpkin', x: 15, y: 5, taken: false, ph: 2, pop: 0 }, { kind: 'candle', x: 25, y: 5, taken: false, ph: 3, pop: 0 }];
+        const layers = [{ key: 'pk', type: 'pickups', list: els }];
+        await settle(host, layers);
+        const P = host.instances.get('pk').inst, ob = e => P.live.find(o => o.el === e);
+        ok(P.count === 3 && ob(els[0]).g.children.length >= 15 && ob(els[2]).g.children.length >= 5, 'M8b pickups: the pumpkin (' + ob(els[0]).g.children.length + ' parts) and the candle (' + ob(els[2]).g.children.length + ' parts) are modelled, not the stand-in float');
+        ok(ob(els[0]).g.userData.sprites.length === 1 && ob(els[2]).g.userData.sprites.length === 1 && !!ob(els[2]).g.userData.flame && !ob(els[0]).g.userData.flame, 'M8b pickups: each has a glow sprite; only the candle has a flame');
+        const fl = []; for (let k = 0; k < 40; k++) { host.update(layers, 1 + k * 0.05, 0.05, flat, {}); fl.push(ob(els[2]).g.userData.flame.scale.y); }
+        const spread = Math.max(...fl) - Math.min(...fl);
+        setRed(true); const fr = []; for (let k = 0; k < 40; k++) { host.update(layers, 1 + k * 0.05, 0.05, flat, {}); fr.push(ob(els[2]).g.userData.flame.scale.y); } setRed(false);
+        ok(spread > 0.02 && Math.max(...fr) - Math.min(...fr) < 1e-9, 'M8b pickups: the candle flame flickers (' + spread.toFixed(3) + ' m of height) and stands still under reduced motion');
+        els[1].taken = true; els[1].pop = 0.001; host.update(layers, 2, 0.05, flat, {}); const grown = ob(els[1]).g.visible;
+        els[1].pop = 0.3; host.update(layers, 2.1, 0.05, flat, {}); const bigger = ob(els[1]).g.scale.x > ob(els[0]).g.scale.x * 1.2;
+        els[1].pop = 0.6; host.update(layers, 2.2, 0.05, flat, {});
+        ok(grown && bigger && !ob(els[1]).g.visible && ob(els[0]).g.visible && P.count === 3, 'M8b pickups: a collected pumpkin pops (bigger at 0.3 s) and is gone after 0.5 s; the element stays in the list');
+        host.dispose(); ok(scene.children.length === 0, 'M8b pickups: dispose leaves nothing in the scene');
+      }
+      // fog: one bank per element, three low sprites each, the 2D drift and wrap, still under reduced motion
+      {
+        const { scene, host } = mkHost({ fog: FG });
+        const els = [{ x: 0, y: 0, r: 60, a: 0.15 }, { x: 100, y: -50, r: 45, a: 0.1 }, { x: 600, y: 700, r: 90, a: 0.18 }];
+        const me = { x: 10, y: 20 }, opts = { dx: 0.5, dy: -0.25, wrap: 360, color: 0xcdc3ff };
+        const layers = [{ key: 'fog', type: 'fog', list: els, opts }], feed = { me };
+        host.update(layers, 0, 0.016, flat, feed); await new Promise(q => setTimeout(q, 40)); host.update(layers, 0, 0.016, flat, feed);
+        const F = host.instances.get('fog').inst, pos = () => F.live.map(o => o.sprites[0].position.clone());
+        ok(F.count === 3 && F.live.every(o => o.sprites.length === 3 && o.sprites.every(s => s.position.y >= 0.7 && s.position.y <= 2.8 && s.material.blending === T.AdditiveBlending && s.material.fog === false && s.material.depthWrite === false)), 'M8b fog: one bank per element of S.fog, three additive sprites at 0.8 to 2.7 m, no scene fog on them');
+        ok(F.live.every((o, i) => near(o.sprites[0].material.opacity, Math.min(1, els[i].a * 1.1), 1e-9) && near(o.sprites[0].scale.x, 2.2 * els[i].r, 1e-9) && o.sprites[0].scale.y <= 12), 'M8b fog: strength and width follow a and r, a bank is at most 12 m thick');
+        const p0 = pos(); host.update(layers, 10, 0.016, flat, feed); const p1 = pos();
+        ok(near(p1[0].x - p0[0].x, 5, 1e-6) && near(p1[0].z - p0[0].z, -2.5, 1e-6), 'M8b fog: the banks drift with the 2D wind (10 s: ' + (p1[0].x - p0[0].x).toFixed(2) + ', ' + (p1[0].z - p0[0].z).toFixed(2) + ' m)');
+        ok(F.live.every(o => Math.abs(o.sprites[0].position.x - me.x) <= 180.0001 && Math.abs(o.sprites[0].position.z - me.y) <= 180.0001), 'M8b fog: every bank is wrapped to within 180 m of the player (the bank at 600, 700 is repeated to ' + pos()[2].x.toFixed(0) + ', ' + pos()[2].z.toFixed(0) + ')');
+        setRed(true); host.update(layers, 20, 0.016, flat, feed); const r0 = pos(); host.update(layers, 30, 0.016, flat, feed); const r1 = pos(); setRed(false);
+        ok(r0.every((q, i) => q.distanceTo(r1[i]) < 1e-9), 'M8b fog: the banks stand still under reduced motion');
+        els.pop(); host.update(layers, 31, 0.016, flat, feed); ok(F.count === 2, 'M8b fog: follows the live array');
+        host.dispose(); ok(scene.children.length === 0, 'M8b fog: dispose leaves nothing in the scene');
+      }
+      // ghosts: translucent sheets with glowing eyes, dimmed while resting, a burst that is ramped and capped, a PointLight at high only
+      {
+        const mk = preset => { const o = mkHost({ ghosts: GH }, preset); o.els = [{ x: 0, y: 0, h: 0.5, cool: 0 }, { x: 30, y: 4, h: 2, cool: 0 }]; o.opts = { boo: 0 }; o.layers = [{ key: 'g', type: 'ghosts', list: o.els, opts: o.opts }]; return o; };
+        const H = mk('high'); await settle(H.host, H.layers);
+        const G = H.host.instances.get('g').inst;
+        let lights = 0; H.scene.traverse(x => { if (x.isLight) lights++; });
+        const ghost = G.live[0], body = ghost.g.children[0];
+        ok(G.count === 2 && body.material.transparent && body.material.opacity < 0.7 && body.material.depthWrite === false && ghost.g.children.filter(c => c.isMesh).length >= 4 && body.geometry.attributes.position.count > 100, 'M8b ghosts: two sheet figures, translucent (opacity ' + body.material.opacity + '), a lathe body, two glowing eyes and a mouth');
+        ok(lights === 1 && !G.burst.level && G.burst.light === 0 && G.burst.hasLight, 'M8b ghosts: high has exactly one PointLight (the burst), dark between bursts, so the light count never changes');
+        H.els[1].cool = 6; H.host.update(H.layers, 0.2, 0.016, flat, {}); const rest = G.live[1].mat.opacity < G.live[0].mat.opacity; H.els[1].cool = 0;
+        ok(rest, 'M8b ghosts: a resting ghost (cool > 0) is dimmer');
+        H.els[0].x = 12; H.els[0].h = 1; H.host.update(H.layers, 0.3, 0.016, flat, {}); ok(near(ghost.g.position.x, 12, 1e-9) && near(ghost.g.rotation.y, -1, 1e-9), 'M8b ghosts: the figure follows its element (position, heading)');
+        const L = mk('low'); await settle(L.host, L.layers); let ll = 0; L.scene.traverse(x => { if (x.isLight) ll++; });
+        const Md = mk('med'); await settle(Md.host, Md.layers); let ml = 0; Md.scene.traverse(x => { if (x.isLight) ml++; });
+        ok(ll === 0 && ml === 0, 'M8b ghosts: med and low have no PointLight at all (the burst is a glow sprite and the ghost\'s own glow)');
+        // the burst, sampled at 60 fps while the mode "touches a ghost" every 0.1 s (the worst case): ramped, at most 3 a second; reduced motion = a soft swell
+        const sample = async (red, preset, every, secs, fps) => {
+          setRed(red);
+          const o = mk(preset); o.els[1].cool = 6; await settle(o.host, o.layers);
+          const inst = o.host.instances.get('g').inst, dt = 1 / (fps || 60), lv = [], lt = [];
+          for (let k = 0, tm = 0; tm < secs; k++, tm += dt) { o.opts.boo = (k % Math.round(every / dt) === 0) ? 0.9 : 0; o.host.update(o.layers, 1 + tm, dt, flat, {}); lv.push([tm, inst.burst.level]); lt.push(inst.burst.light); }
+          const sprite = (() => { let v = false; o.scene.traverse(x => { if (x.isSprite && x.name === 'boo-glow' && x.visible) v = true; }); return v; })();
+          o.host.dispose(); setRed(false);
+          let maxStep = 0, max = 0; const ups = [];
+          for (let i = 1; i < lv.length; i++) { maxStep = Math.max(maxStep, Math.abs(lv[i][1] - lv[i - 1][1])); max = Math.max(max, lv[i][1]); if (lv[i - 1][1] < 0.5 && lv[i][1] >= 0.5) ups.push(lv[i][0]); }
+          let per = 0; for (let i = 0; i < ups.length; i++) { let n = 0; for (let j = i; j < ups.length && ups[j] < ups[i] + 1; j++) n++; per = Math.max(per, n); }
+          return { maxStep, max, ups: ups.length, per, maxLight: Math.max(...lt), sprite };
+        };
+        const a = await sample(false, 'high', 0.1, 6), b = await sample(false, 'med', 0.5, 6), c = await sample(true, 'high', 0.1, 6), d = await sample(false, 'high', 0.1, 6, 15);
+        ok(a.ups >= 10 && a.per <= 3 && b.per <= 3 && d.per <= 3 && a.max > 0.9, 'M8b ghosts burst: touching a ghost every 0.1 s gives ' + a.ups + ' bursts in 6 s, never more than ' + a.per + ' in any second (limit 3; every 0.5 s: ' + b.per + ', 15 fps: ' + d.per + '), peak ' + a.max.toFixed(2));
+        ok(a.maxStep <= 0.26 && d.maxStep <= 0.26, 'M8b ghosts burst: a ramp, never a one-frame peak (biggest step per frame ' + a.maxStep.toFixed(3) + ' at 60 fps, ' + d.maxStep.toFixed(3) + ' at 15 fps, limit 0.25)');
+        ok(c.ups === 0 && c.max > 0.2 && c.max <= 0.4001 && c.maxStep <= 0.08, 'M8b ghosts burst under reduced motion: a soft swell, peak ' + c.max.toFixed(2) + ' (limit 0.40), biggest step ' + c.maxStep.toFixed(3) + ', ' + c.ups + ' crossings of 0.5');
+        ok(a.maxLight > 20 && b.maxLight === 0 && a.sprite, 'M8b ghosts burst: the light is up to ' + a.maxLight.toFixed(0) + ' at high, 0 at med; the purple glow sprite shows at both');
+        H.host.dispose(); L.host.dispose(); Md.host.dispose();
+        ok(H.scene.children.length === 0, 'M8b ghosts: dispose leaves nothing in the scene (light, sprites and figures gone)');
+      }
+    } finally { delete globalThis.KOS; }
+    ok(['fog', 'ghosts'].every(t => fs.existsSync(path.join(ROOT, 'view3d/layers/' + t + '.js')) && new RegExp('layers/' + t + '\\.js').test(read('view3d/manifest.json'))), 'M8b: layers/fog.js and layers/ghosts.js exist and are in the view3d manifest');
   }
 
   // ---- draw-cost budget skeleton (grows with every mode step): the base race scene sets the bar
@@ -2430,6 +2517,149 @@ async function partB() {
       ok(reqs8.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')) && !reqs8.some(u => /\.(png|jpe?g|webp|gif)(\?|$)/i.test(u) && /\/view3d\//.test(u) && !/waternormals/.test(u)), 'M8a B: no request leaves the origin and no texture file is fetched from view3d/ but the water normals (' + reqs8.length + ' requests' + reqs8.filter(u => !(u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:'))).slice(0, 3).join(' ') + ')');
       ok(errs8.length === 0, 'M8a B: no page errors' + (errs8.length ? ': ' + errs8.slice(0, 3).join(' | ') : ''));
       await c8.close();
+    }
+
+    // ==================================================================== M8b: halloween (the hunt) and the Lucia night sail in 3D
+    {
+      const reqs9 = [], cerrs9 = [];
+      const THEMES = [{ id: 'halloween.hunt', date: '2026-10-31', lucia: false, kind: 'pumpkin' }, { id: 'xmas.lucia', date: '2026-12-13', lucia: true, kind: 'candle' }];
+      const dateUrl = date => BASE + '&god=1&date=' + date; // the date-override link: God mode plus a test date opens the season window
+      const newPage = async (date, size) => {
+        const cx = await browser.newContext({ viewport: size || { width: 1100, height: 650 } });
+        await cx.addInitScript(() => { window.__KOS_V3D_TEST = true; let s = 777; Math.random = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; });
+        const p = await cx.newPage();
+        p.on('pageerror', e => cerrs9.push('pageerror: ' + e.message));
+        p.on('console', m => { if (m.type() === 'error') cerrs9.push('console.error: ' + m.text()); });
+        p.on('request', r => reqs9.push(r.url()));
+        await p.goto(dateUrl(date));
+        await p.waitForFunction(() => window.KOS && KOS.App && KOS.Perf && KOS.View3D, null, { timeout: 20000 });
+        return { cx, p };
+      };
+      // open the activity (App loop stopped: the test drives the sim), switch to 3D, wait for the three layer files
+      const open9 = (pg, id, extra) => pg.evaluate(async ([id, extra]) => {
+        KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings(Object.assign({ sound: false, unlockAll: true, assist: 'easy', view3dCam: null, view3dCamBy: {}, view3dBy: {}, reducedMotion: false }, extra || {}));
+        const live = !!KOS.Activities.get(id);
+        KOS.App.play(id, { force: true }); const i = KOS.App.run.inst; i.skipIntro(); cancelAnimationFrame(KOS.App.run.raf); KOS.App.run.host.finish = () => {};
+        for (let k = 0; k < 5; k++) i.update(KOS.DT);
+        KOS.View3D.set(true);
+        for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50));
+        for (let k = 0; k < 8; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+        for (let k = 0; k < 200 && window.__v3dView.debug.layers.size < 3; k++) { await new Promise(q => setTimeout(q, 50)); KOS.View3D.frame(0.5); }
+        const L = window.__v3dView.debug.layers;
+        for (let k = 0; k < 200 && ![...L.instances.values()].every(r => r.inst); k++) { await new Promise(q => setTimeout(q, 50)); KOS.View3D.frame(0.5); }
+        return { live, active: KOS.View3D.active, family: i.view3dFeed().family, cam: window.__v3dView.debug.cam.mode, layers: L.size, night: window.__v3dView.debug.night.k, preset: window.__v3dView.preset };
+      }, [id, extra || null]);
+      const run9 = (pg, n, every, probe) => pg.evaluate(async ([n, every, probe]) => {
+        const i = KOS.App.run.inst, v = window.__v3dView, out = [], fn = probe ? (new Function('i', 'v', 'KOS', 'return (' + probe + ')'))() : null;
+        for (let k = 1; k <= n; k++) { i.update(KOS.DT); if (k % every === 0) { KOS.View3D.frame(0.5); if (fn) { const r = fn(i, v, KOS); if (r !== undefined) out.push(r); } } }
+        return out;
+      }, [n, every, probe || null]);
+      const inst9 = (pg, name, what) => pg.evaluate(([name, what]) => { const x = window.__v3dView.debug.layers.instances.get(name); return x ? (new Function('I', 'return (' + what + ')'))(x.inst) : null; }, [name, what]);
+
+      for (const T of THEMES) {
+        const { cx, p: pg } = await newPage(T.date);
+        const o = await open9(pg, T.id);
+        ok(o.live && o.active === true && o.family === 'halloween' && o.cam === 'cockpit' && o.layers === 3 && o.night === 1, 'M8b B: ' + T.id + ' starts in 3D at night: family halloween, cockpit camera, three layers (' + JSON.stringify(o) + ')');
+        ok(await pg.evaluate(() => KOS.View3D.eligible(KOS.App.run.host, KOS.App.run.activity || { mode: 'halloween', boat: 'opti' }, 'halloween')), 'M8b B: ' + T.id + ' is eligible for 3D (family halloween)');
+        // layer counts equal the mode's own arrays; the right kind of prop
+        const c = await pg.evaluate(() => {
+          const i = KOS.App.run.inst, S = i.state, v = window.__v3dView, I = n => v.debug.layers.instances.get(n).inst;
+          const P = I('pumpkins'), G = I('ghosts'), F = I('fog');
+          return { pk: P.count, pkSrc: S.pumpkins.length, vis: P.live.filter(o => o.g.visible).length, untaken: S.pumpkins.filter(p => !(p.taken && p.pop >= 0.5)).length, kinds: [...new Set(P.live.map(o => o.el.kind))].join(), flames: P.live.filter(o => o.g.userData.flame).length,
+            gh: G.count, ghSrc: S.ghosts.length, fg: F.count, fgSrc: S.fog.length, same: P.live.every((o, k) => o.el === S.pumpkins[k]) && G.live.every((o, k) => o.el === S.ghosts[k]) && F.live.every((o, k) => o.el === S.fog[k]) };
+        });
+        ok(c.pk === 10 && c.pk === c.pkSrc && c.vis === c.untaken && c.kinds === T.kind && c.same, 'M8b B: ' + T.id + ': ' + c.pk + ' ' + T.kind + 's equal S.pumpkins (' + c.pkSrc + '), all visible, the very same element objects');
+        ok(c.gh === c.ghSrc && c.gh === (T.lucia ? 0 : 6) && c.fg === c.fgSrc && c.fg === 9 && (T.lucia ? c.flames === 10 : c.flames === 0), 'M8b B: ' + T.id + ': ' + c.gh + ' ghosts equal S.ghosts (' + c.ghSrc + (T.lucia ? ', none for Lucia' : '') + '), ' + c.fg + ' fog banks equal S.fog, ' + c.flames + ' flames');
+        // night: star field at high only, the lantern (orange / gold) follows the boat
+        const stars = await pg.evaluate(async () => { const v = window.__v3dView, out = {}; for (const pr of ['high', 'med', 'low']) { v.setQuality(pr); for (let k = 0; k < 6; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); } const n = v.debug.night; out[pr] = { stars: n.stars, count: n.starCount, live: n.live, lantern: !!(n.lantern && n.lantern.sprite), light: !!(n.lantern && n.lantern.light), vig: !!(n.lantern && n.lantern.vignette) }; } v.setQuality('high'); for (let k = 0; k < 6; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); } return out; });
+        ok(stars.high.stars && stars.high.count === 800 && !stars.med.stars && !stars.low.stars && stars.high.live && stars.med.live && stars.low.live, 'M8b B: ' + T.id + ': night() 1 gives the 800-star field at high only (high ' + stars.high.stars + ', med ' + stars.med.stars + ', low ' + stars.low.stars + ')');
+        ok(stars.high.lantern && stars.high.light && stars.med.light && !stars.low.light && stars.low.vig && !stars.high.vig, 'M8b B: ' + T.id + ': the lantern is a light + glow at high and med, a glow + vignette at low');
+        const lan = await run9(pg, 60 * 20, 15, '(i, v) => { const n = v.debug.night.lantern, b = i.boat; let col = null, r = 0; v.debug.scene.traverse(o => { if (o.isPointLight && o.name === "lantern") { col = o.color.getHex(); r = o.distance; } }); return { d: Math.hypot(n.pos.x - b.x, n.pos.z - b.y), col, r }; }');
+        const last = lan[lan.length - 1];
+        ok(lan.every(q => q.d < 3) && last.r === 24 && ((T.lucia && last.col === 0xffd27a) || (!T.lucia && last.col === 0xff9a3a)), 'M8b B: ' + T.id + ': the lantern follows the boat through 20 s (worst ' + Math.max(...lan.map(q => q.d)).toFixed(2) + ' m from it), radius ' + last.r + ' m, colour ' + last.col.toString(16) + (T.lucia ? ' (warm gold)' : ' (orange)'));
+        // a hunt under autopilot: pickups follow collection
+        await pg.evaluate(() => KOS.App.run.inst.setAutopilot(true));
+        const hunt = await run9(pg, 60 * 90, 30, '(i, v) => { const S = i.state, P = v.debug.layers.instances.get("pumpkins").inst; return { got: S.got, vis: P.live.filter(o => o.g.visible).length, want: S.pumpkins.filter(p => !(p.taken && p.pop >= 0.5)).length, n: P.count, nm: v.debug.layers.instances.get("ghosts").inst.count, gh: S.ghosts.length }; }');
+        const hl = hunt[hunt.length - 1];
+        ok(hunt.every(q => q.vis === q.want && q.n === 10 && q.nm === q.gh) && hl.got >= 3, 'M8b B: ' + T.id + ': through 90 s of hunting the drawn pumpkins equal the untaken ones at every sample (' + hl.got + ' collected, ' + hl.vis + ' left on the water)');
+        if (!T.lucia) {
+          // touching a ghost: S.booT 0.9, the burst is a ramp (not a one-frame flash), a PointLight at high, capped; then under reduced motion a soft swell
+          const touch = (ghostIdx) => pg.evaluate(async ghostIdx => {
+            const i = KOS.App.run.inst, S = i.state, b = i.boat, v = window.__v3dView, G = v.debug.layers.instances.get('ghosts').inst;
+            i.setAutopilot(false); S.time = Math.max(S.time, 4); S.phase = 'go'; for (const g of S.ghosts) { g.cool = 0; g.rest = 0; }
+            const g = S.ghosts[ghostIdx]; g.cx = b.x - Math.cos(g.a) * g.rx; g.cy = b.y - Math.sin(g.a) * g.ry; g.ox = g.oy = 0;
+            const hits0 = S.hits; i.update(KOS.DT);
+            const out = { hit: S.hits - hits0, booT: S.booT, lv: [], lt: [], sprite: false, tgt: false, boo: document.querySelector('.hw-boo').className };
+            for (let k = 0; k < 90; k++) { await new Promise(q => requestAnimationFrame(q)); i.update(KOS.DT); KOS.View3D.frame(0.5); const bs = G.burst; out.lv.push(bs.level); out.lt.push(bs.light); if (bs.target === g) out.tgt = true; v.debug.scene.traverse(o => { if (o.isSprite && o.name === 'boo-glow' && o.visible) out.sprite = true; }); }
+            return out;
+          }, ghostIdx);
+          const sum = lv => { let step = 0, max = 0; const ups = []; for (let k = 1; k < lv.length; k++) { step = Math.max(step, Math.abs(lv[k] - lv[k - 1])); max = Math.max(max, lv[k]); } return { step, max }; };
+          const t1 = await touch(0), s1 = sum(t1.lv);
+          ok(t1.hit >= 1 && Math.abs(t1.booT - 0.9) < 1e-9 && t1.boo.includes('on') && s1.max > 0.8 && s1.step <= 0.26 && Math.max(...t1.lt) > 20 && t1.sprite && t1.tgt && t1.lv[0] < 0.5, 'M8b B: touching a ghost: S.booT 0.9, the BUUH! DOM flash, the 3D burst peaks at ' + s1.max.toFixed(2) + ' in steps of at most ' + s1.step.toFixed(2) + ' per frame (limit 0.25), the purple light up to ' + Math.max(...t1.lt).toFixed(0) + ', glow sprite on the touched ghost');
+          const t0 = await touch(2);
+          await pg.evaluate(() => KOS.Storage.saveSettings(Object.assign({}, KOS.Storage.settings(), { reducedMotion: true })));
+          const t2 = await touch(1), s2 = sum(t2.lv);
+          ok(t2.hit >= 1 && s2.max > 0.2 && s2.max <= 0.4001 && s2.step <= 0.08 && !t2.lv.some((q, k) => k && t2.lv[k - 1] < 0.5 && q >= 0.5), 'M8b B: under reduced motion the burst is a soft swell: peak ' + s2.max.toFixed(2) + ' (limit 0.40), biggest step per frame ' + s2.step.toFixed(3) + ' (limit 0.08), hits ' + t2.hit);
+          await pg.evaluate(() => KOS.Storage.saveSettings(Object.assign({}, KOS.Storage.settings(), { reducedMotion: false })));
+          // the ghosts really are figures facing their heading: the eyes are on the heading side
+          const face = await pg.evaluate(() => { const S = KOS.App.run.inst.state, G = window.__v3dView.debug.layers.instances.get('ghosts').inst; return G.live.map((o, k) => { const eye = o.g.children[1], w = eye.getWorldPosition(new (o.g.position.constructor)()), c = o.g.position, h = S.ghosts[k].h; const fx = Math.sin(h), fz = -Math.cos(h); return (w.x - c.x) * fx + (w.z - c.z) * fz; }); });
+          ok(face.length === 6 && face.every(q => q > 0.3), 'M8b B: every ghost faces the way it floats (eyes ' + face.map(q => q.toFixed(2)).join(' ') + ' m ahead of the centre)');
+        }
+        await cx.close();
+      }
+
+      // ---- trace equality: 3D off vs on, on the SAME http URL (?world=true), seeded Math.random, autopilot, sim time (date-override link for each season)
+      {
+        const trace = async (T, on) => {
+          const { cx, p } = await newPage(T.date, { width: 1100, height: 650 });
+          const r = await p.evaluate(async ([id, on]) => {
+            KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, assist: 'easy', view3dBy: {}, reducedMotion: false });
+            KOS.App.play(id, { force: true }); const i = KOS.App.run.inst; i.skipIntro(); cancelAnimationFrame(KOS.App.run.raf);
+            i.setAutopilot(true); KOS.App.run.host.finish = () => {};
+            if (on) { KOS.View3D.set(true); for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50)); for (let k = 0; k < 6; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); } for (let k = 0; k < 200 && window.__v3dView.debug.layers.size < 3; k++) { await new Promise(q => setTimeout(q, 50)); KOS.View3D.frame(0.5); } }
+            const S = i.state, b = i.boat, out = [];
+            for (let k = 1; k <= 60 * 150; k++) {
+              i.update(KOS.DT);
+              if (k % 60 === 0) {
+                out.push([k, b.x, b.y, b.heading, b.speed, b.vx, b.vy, b.heel, S.time, S.phase, S.got, S.hits, S.penalty, S.booT, S.tips.boo || false,
+                  S.pumpkins.map(q => [q.x, q.y, q.taken, q.pop]), S.ghosts.map(g => [g.x, g.y, g.h, g.cool, g.hunt, g.rest]), S.fog.length, S.result ? [S.result.stars, S.result.score] : null]);
+                if (on) KOS.View3D.frame(0.5);
+              }
+            }
+            return { out, active: KOS.View3D.active, layers: window.__v3dView ? window.__v3dView.debug.layers.size : 0, phase: S.phase, got: S.got, hits: S.hits };
+          }, [T.id, on]);
+          await cx.close();
+          return r;
+        };
+        for (const T of THEMES) {
+          const off = await trace(T, false), on = await trace(T, true);
+          const same = JSON.stringify(off.out) === JSON.stringify(on.out), lastRow = off.out[off.out.length - 1];
+          ok(on.active === true && on.layers === 3 && off.active === false && off.out.length === 150 && same && off.got >= 3, 'M8b B: trace equality ' + T.id + ': 150 s of sim time, 3D off and on give the same boat, pumpkins, ghosts, score and state at every second (' + off.out.length + ' samples, ' + on.layers + ' layers; ended ' + off.phase + ', ' + off.got + ' collected, ' + off.hits + ' ghost hits)' + (same ? '' : ' first difference at sample ' + off.out.findIndex((q, k) => JSON.stringify(q) !== JSON.stringify(on.out[k]))));
+        }
+      }
+
+      // ---- 2D -> 3D -> 2D: the 2D camera is where it was (the App loop runs for real in 2D first)
+      for (const T of THEMES) {
+        const { cx, p: pg } = await newPage(T.date);
+        const r = await pg.evaluate(async id => {
+          KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, assist: 'easy', view3dBy: {} });
+          KOS.App.play(id, { force: true }); const i = KOS.App.run.inst; await new Promise(q => setTimeout(q, 3800));
+          for (let k = 0; k < 60; k++) i.scene.updateCamera(0.25);
+          const c0 = { x: i.scene.camera.x, y: i.scene.camera.y, z: i.scene.camera.zoom }, t0 = i.scene.target, ph = i.state.phase;
+          KOS.View3D.set(true); for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50));
+          await new Promise(q => setTimeout(q, 600));
+          const was3d = KOS.View3D.active;
+          KOS.View3D.set(false); await new Promise(q => setTimeout(q, 400));
+          for (let k = 0; k < 60; k++) i.scene.updateCamera(0.25);
+          const c1 = { x: i.scene.camera.x, y: i.scene.camera.y, z: i.scene.camera.zoom }, t1 = i.scene.target;
+          return { ph, was3d, d: Math.hypot(c1.x - c0.x, c1.y - c0.y), db: Math.hypot(c1.x - i.boat.x, c1.y - i.boat.y), dz: Math.abs(c1.z / c0.z - 1), sameTarget: t0 === t1 && t1 === i.boat, active: KOS.View3D.active, w: i.scene.w, canvas: !document.getElementById('view3d-canvas') };
+        }, T.id);
+        ok(r.ph === 'go' && r.was3d && r.active === false && r.sameTarget && r.db < 12 && r.dz < 0.05 && r.canvas && r.w > 100, 'M8b B: ' + T.id + ' 2D -> 3D -> 2D: the 2D camera follows the same boat and is ' + r.db.toFixed(2) + ' m from it (look-ahead, limit 12) and ' + (r.dz * 100).toFixed(1) + ' % zoom from where it was, 3D canvas gone (moved ' + r.d.toFixed(2) + ' m while the boat sailed on)');
+        await cx.close();
+      }
+      ok(cerrs9.length === 0, 'M8b B: no page errors' + (cerrs9.length ? ': ' + cerrs9.slice(0, 3).join(' | ') : ''));
+      const lazy9 = ['/view3d/layers/pickups.js', '/view3d/layers/ghosts.js', '/view3d/layers/fog.js'];
+      ok(lazy9.every(f => reqs9.some(u => u.includes(f))) && reqs9.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')) && !reqs9.some(u => /\.(png|jpe?g|webp|gif)(\?|$)/i.test(u) && /\/view3d\//.test(u) && !/waternormals/.test(u)), 'M8b B: the three layer files are lazy same-origin loads, nothing third-party, no texture file under view3d/ but the water normals');
     }
 
     ok(errs.length === 0, 'B: no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
