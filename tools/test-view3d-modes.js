@@ -138,7 +138,7 @@ async function partA() {
   };
   {
     const V = loadFacade();
-    // independent copy of the rollout state after M9: the eight sailing classes have a model, the four sail kinds, the race, the school, the dock, the RIB missions, halloween (hunt and Lucia) and nav (every kind) are open
+    // independent copy of the rollout state after M10: the eight sailing classes have a model, the four sail kinds, the race, the school, the dock, the RIB missions, halloween (hunt and Lucia), nav (every kind) and soslag (always the H-boat) are open
     const MODELED = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70', 'rib'];
     const CLASSES = ['opti', 'tera', 'feva', 'zest', 'ilca', '29er', 'hboat', 'j70', 'rib', 'generic', undefined];
     const MODES = ['sail', 'race', 'school', 'dock', 'rib', 'nav', 'soslag', 'halloween', 'rowschool', 'capsize', 'knots', 'quiz', 'rigging', 'shed', 'rings'];
@@ -150,7 +150,7 @@ async function partA() {
       const host = { boat }, a = { mode, params: kind ? { kind } : {} };
       if (live === 1) host.live = {}; if (live === 2) a.liveRace = true;
       const f = fam === undefined ? mode : fam;
-      const w = !live && ((mode === 'rib' && f === 'rib') || (mode === 'nav' && f === 'nav' && (MODELED.includes(boat))) || (MODELED.includes(boat) && open(mode, kind, f) && (boat !== 'rib' || (mode === 'sail' && f === 'sail') || (mode === 'dock' && f === 'dock')))); // M4: the RIB in sail free-sail; M6: and in dock; M7: the RIB missions are always the RIB, whatever the player's own boat
+      const w = !live && ((mode === 'rib' && f === 'rib') || (mode === 'soslag' && f === 'soslag') || (mode === 'nav' && f === 'nav' && (MODELED.includes(boat))) || (MODELED.includes(boat) && open(mode, kind, f) && (boat !== 'rib' || (mode === 'sail' && f === 'sail') || (mode === 'dock' && f === 'dock')))); // M4: the RIB in sail free-sail; M6: and in dock; M7: the RIB missions are always the RIB, whatever the player's own boat
       n++;
       if (V.eligible(host, a, fam) !== w) bad.push([mode, kind, boat, live, fam].join('/'));
     }
@@ -164,8 +164,8 @@ async function partA() {
     o.bind(ctrl); ok(typeof handlers.view3d === 'function', 'offer().bind(ctrl) registers the "view3d" handler');
     const glDoc = { createElement: () => ({ getContext: () => ({ getExtension: () => null }) }), body: null, querySelector: () => null };
     const V2 = loadFacade({ document: glDoc });
-    const yes = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no1 = V2.offer({ boat: 'rib' }, { mode: 'race' }, 'race'), yesRib = V2.offer({ boat: 'rib' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no2 = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'bogus' } }, 'sail'), no3 = V2.offer({ boat: 'opti' }, { mode: 'soslag' }, 'soslag'); // (nav opened in M9, soslag is next)
-    ok(yes.on === true && yesRib.on === true && no1.on === false && no2.on === false && no3.on === false, 'offer(): on for the Optimist and the RIB in free sail, off for the RIB in a race, an unknown kind, a mode that is not open yet (' + [yes.on, yesRib.on, no1.on, no2.on, no3.on] + ')');
+    const yes = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no1 = V2.offer({ boat: 'rib' }, { mode: 'race' }, 'race'), yesRib = V2.offer({ boat: 'rib' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no2 = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'bogus' } }, 'sail'), no3 = V2.offer({ boat: 'opti' }, { mode: 'rowschool' }, 'rowschool'), yes3 = V2.offer({ boat: 'opti' }, { mode: 'soslag' }, 'soslag'); // (nav opened in M9, soslag is next)
+    ok(yes.on === true && yesRib.on === true && no1.on === false && no2.on === false && no3.on === false && yes3.on === true, 'offer(): on for the Optimist and the RIB in free sail and for soslag, off for the RIB in a race, an unknown kind, a mode that is not open yet (' + [yes.on, yesRib.on, no1.on, no2.on, no3.on, yes3.on] + ')');
     ok(no1.extraButton.id === 'view3d' && no3.menuItem.show() === true, 'offer(): off still returns the full shape (the menu item shows when 3D is available)');
   }
 
@@ -1327,6 +1327,134 @@ async function partA() {
       }
     } finally { delete globalThis.KOS; if (prevDoc9 === undefined) delete globalThis.document; else globalThis.document = prevDoc9; }
     ok(fs.existsSync(path.join(ROOT, 'view3d/layers/depth.js')) && /layers\/depth\.js/.test(read('view3d/manifest.json')), 'M9: layers/depth.js exists and is in the warm list (view3d/manifest.json)');
+  }
+
+  // ---- M10: Soslag in 3D: KOS.Soslag.streamEnd against the golden, the jets layer, the progress arc of zones, the duel camera, the wet look of the H-boat (node, real three.js, no GL)
+  {
+    const T = await loadEsm('view3d/vendor/three.module.min.js'), Host = await loadEsm('view3d/layers/host.js');
+    const JT = await loadEsm('view3d/layers/jets.js'), ZN = await loadEsm('view3d/layers/zones.js'), HB = await loadEsm('view3d/boats/hboat.js'), CM = await loadEsm('view3d/cameras.js');
+    const near = (a, b, tol) => Math.abs(a - b) <= tol;
+    const SL = K.Soslag, U = K.U;
+    // ---- streamEnd: the golden captured from the unmodified endPoint (18 cases of a seeded duel): same t and same scratch jet to 1e-9, the input jet untouched, the scratch reused
+    {
+      const gold = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/fixtures/soslag-streamend-golden.json'), 'utf8'));
+      const cls = Boats.get('hboat');
+      let worst = 0, n = 0, water = 0, crew = 0, untouched = true, shared = true;
+      for (const c of gold.cases) {
+        let i = 0; const wind = { at: () => c.wind[i++] };
+        const j = Object.assign({}, c.j), tgt = { x: c.tgt.x, y: c.tgt.y, heading: c.tgt.heading, cls };
+        const t = SL.streamEnd(j, wind, tgt);
+        worst = Math.max(worst, Math.abs(t - c.t));
+        for (const k of Object.keys(c.end)) worst = Math.max(worst, Math.abs(SL.SJ[k] - c.end[k]));
+        untouched = untouched && JSON.stringify(j) === JSON.stringify(c.j) && i === c.wind.length;
+        shared = shared && SL.SJ === SL.SJ;
+        n++; if (c.end.z === 0) water++; else crew++;
+      }
+      ok(n === gold.cases.length && n >= 18 && worst < 1e-9, 'M10 golden: KOS.Soslag.streamEnd equals the unmodified endPoint on ' + n + ' recorded stream ends (t and the whole scratch jet), worst difference ' + worst.toExponential(1));
+      ok(untouched && water >= 1 && crew + water === n, 'M10 golden: the input jet is not changed, every recorded wind sample was consumed in order (' + water + ' end on the water, ' + crew + ' in the air or on the crew)');
+    }
+    // ---- zones: the progress arc
+    {
+      const a = ZN.shapeOf({ type: 'arc', r: 5, rim: 0.5, h1: 0, sweep: Math.PI }), z = ZN.shapeOf({ type: 'arc', r: 5, h1: 0, sweep: 0 }), f = ZN.shapeOf({ type: 'arc', r: 5, rim: 0.5, h1: 0, sweep: 2 * Math.PI });
+      const angs = []; for (let i = 0; i < a.rim.xz.length / 2; i++) { const x = a.rim.xz[i * 2], y = a.rim.xz[i * 2 + 1]; let an = Math.atan2(x, -y); if (an < -0.1) an += 2 * Math.PI; angs.push([an, Math.hypot(x, y)]); }
+      const eastward = angs.every(q => q[0] > -0.1 && q[0] < Math.PI + 0.1) && angs.every(q => q[1] > 4.4 && q[1] < 5.1);
+      ok(a.rim && eastward && z.rim === null && f.rim.xz.length > a.rim.xz.length, 'M10 zones: an arc runs clockwise from heading h1 over `sweep` (half a turn is the eastern half of the ring, ' + a.rim.xz.length / 8 + ' segments), a zero sweep draws nothing, a full one has more segments');
+    }
+    // ---- cameras: the duel frame (midpoint of the two boats, backed off by their distance)
+    {
+      const own = { x: 0, y: 0, heading: 0, speed: 0, cls: { id: 'hboat', length: 8.28 } };
+      const mk2 = () => { const camera = new T.PerspectiveCamera(76, 1.6, 0.05, 1000), root = new T.Object3D(); root.updateMatrixWorld(true); return { camera, model: { root, head: new T.Vector3(0, 1, 0), pose: { heave: 0 } }, cams: CM.createCameras({ camera, waves: { height: () => 0 }, isLand: () => false, reduced: () => false }) }; };
+      const run = (dist, duel) => { const k = mk2(); k.cams.setMode('tv'); const cx = { me: own, model: k.model, t: 1, windDir: 0, frame: () => ({ x: dist, y: 0, duel }) }; for (let i = 0; i < 400; i++) k.cams.update(0.05, cx); return k.camera; };
+      const close = run(20, true), far = run(60, true), plain = run(60, false);
+      const dm = (c, d) => Math.hypot(c.position.x - d / 2, c.position.z);
+      ok(dm(close, 20) >= 0.8 * 20 + 10 - 0.5 && dm(far, 60) >= 0.8 * 60 + 10 - 0.5 && dm(far, 60) > dm(close, 20) + 25 && far.position.y > close.position.y, 'M10 camera: the duel frame backs the TV vantage off with the distance of the boats (20 m: ' + dm(close, 20).toFixed(1) + ' m from their midpoint, 60 m: ' + dm(far, 60).toFixed(1) + ' m, higher)');
+      const v = new T.Vector3(); far.getWorldDirection(v);
+      ok(Math.abs((far.position.x + v.x * (far.position.y / -v.y)) - 30) < 3 && Math.abs(Math.hypot(plain.position.x - 24, plain.position.z) - 25) < 1, 'M10 camera: the duel camera looks at the midpoint of the boats (a plain frame() still blends 0.4 and keeps 25 m; the ground point of the duel axis is x ' + (far.position.x + v.x * (far.position.y / -v.y)).toFixed(1) + ' for a midpoint at 30)');
+      ok(CM.DUEL_BACK === 0.8 && CM.DUEL_MIN === 10 && CM.FRAME_BLEND === 0.4, 'M10 camera: the base frame blend is unchanged (0.4); the duel numbers are exported');
+    }
+    // ---- the wet look of the H-boat: setCrewMood('wet', w): monotone darker, the cockpit darkens, dry returns the originals
+    {
+      const cls = Boats.get('hboat'), b = { cls, colors: Object.assign({}, cls.colors), sailNo: 'DEN 7', x: 100, y: 200, heading: 0.5, speed: 3, heel: 0.2, boom: -0.6, awa: 0.9, aws: 7, twa: 1.2, tack: 'starboard', hike: 0, rudder: 0.1, capsized: false, board: 1, stalled: false };
+      for (const isPlayer of [false, true]) {
+        const v = HB.build(null, { boat: b, isPlayer });
+        const lum = c => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+        const mats = []; const take = o => { if (o.isMesh && o.material && o.material.color && !mats.includes(o.material)) mats.push(o.material); };
+        for (const g of v.info.crewGroups) g.traverse(take); if (v.info.cockpitBody) v.info.cockpitBody.traverse(take);
+        const sum = () => mats.reduce((s, m) => s + lum(m.color), 0), floor = () => lum(v.info.mats.interior.color) + lum(v.info.mats.sole.color);
+        const dry = sum(), dryFloor = floor(), L = [0, 10, 20, 40, 60, 80, 100].map(w => { v.setCrewMood('wet', w); return [sum(), floor()]; });
+        ok(mats.length >= 6 && L.every((q, i) => i === 0 || (q[0] < L[i - 1][0] && q[1] < L[i - 1][1])) && near(L[0][0], dry, 1e-9), 'M10 wet look (' + (isPlayer ? 'player' : 'AI') + '): the crew (' + mats.length + ' materials) and the cockpit get strictly darker at 0, 10, 20, 40, 60, 80, 100 (clothes ' + L.map(q => q[0].toFixed(2)).join(' > ') + ')');
+        v.setCrewMood('wet', 80); const w80 = sum(); v.setCrewMood('normal', 0);
+        ok(near(sum(), dry, 1e-9) && near(floor(), dryFloor, 1e-9) && w80 < dry - 0.3 && v.wet === 0, 'M10 wet look: back to dry restores the original colours exactly (80 percent was ' + (100 * w80 / dry).toFixed(0) + ' percent of the dry brightness)');
+        v.dispose();
+      }
+    }
+    // ---- the jets layer through the layer host
+    {
+      const prevKOS = globalThis.KOS;
+      try {
+        globalThis.KOS = { Storage: { settings: () => ({ reducedMotion: false }) }, Soslag: SL };
+        const wave = { height: (x, z, t) => 0.1 * Math.sin(x * 0.2 + t) };
+        const wind = { at: () => ({ dir: 0, speed: 9 }) };
+        const cls = Boats.get('hboat'), mkB = (x, y, h) => ({ x, y, heading: h, vx: 0, vy: 0, cls, speed: 0 });
+        const me = mkB(0, 0, Math.PI / 2), opp = mkB(10, 0, -Math.PI / 2);
+        const pool = SL.createPool();
+        const st = { held: false, aim: null, land: null, locked: false };
+        const data = { pool, boats: [me, opp], wind, get held() { return st.held; }, get aim() { return st.aim; }, get land() { return st.land; }, get locked() { return st.locked; } };
+        const layers = [{ key: 'jets', type: 'jets', data }];
+        const scene = new T.Scene(), host = Host.createLayerHost({ THREE: T, scene, ctx: { quality: () => ({ id: 'high' }) }, warn: () => {}, load: type => Promise.resolve({ jets: JT }[type]) });
+        host.update(layers, 0, 0.016, wave, {}); await new Promise(q => setTimeout(q, 40)); host.update(layers, 0.016, 0.016, wave, {});
+        const J = host.instances.get('jets').inst;
+        ok(J.count === 0 && J.ribbons.every(r => !r.mesh.visible) && J.stats[0].runs === 0, 'M10 jets: an empty pool draws nothing');
+        let tm = 0.016;
+        const frame = (n, dtf) => { for (let i = 0; i < (n || 1); i++) { tm += dtf || 1 / 60; SL.stepPool(pool, wind, dtf || 1 / 60); host.update(layers, tm, dtf || 1 / 60, wave, {}); } };
+        // five jets from me and three from the opponent, 0.12 s apart: one stream each, connected to the nozzle
+        const fire = (b, k) => { for (let i = 0; i < k; i++) { SL.launch(pool, b, b.heading + 0.05 * i - 0.1, 0.35, b); for (let s = 0; s < 7; s++) SL.stepPool(pool, wind, 1 / 60); } };
+        fire(opp, 3); fire(me, 5); // the opponent first: only the last gun to fire still has a connected stream
+        host.update(layers, tm += 0.016, 0.016, wave, {});
+        ok(pool.n === 8 && J.count === pool.n && J.info.droplets === pool.n * 3, 'M10 jets: the layer count follows pool.n (' + J.count + ' of ' + pool.n + ' jets, ' + J.info.droplets + ' droplets: 3 per parcel on high)');
+        const g = SL.gunPos(me), s0 = J.stats[0], pos = J.ribbons[0].pos.array;
+        ok(s0.live && s0.runs === 1 && near(s0.first.x, g.x, 1e-9) && near(s0.first.y, g.y, 1e-9) && near(s0.first.z, SL.CFG.Z0, 1e-9), 'M10 jets: the hose of the first boat starts exactly at gunPos (' + g.x.toFixed(3) + ', ' + g.y.toFixed(3) + ') at the nozzle height ' + SL.CFG.Z0 + ' m');
+        const mx = (pos[0] + pos[3]) / 2, mz = (pos[2] + pos[5]) / 2, my = (pos[1] + pos[4]) / 2;
+        ok(near(mx, g.x, 1e-3) && near(mz, g.y, 1e-3) && near(my, wave.height(g.x, g.y, tm) + SL.CFG.Z0, 1e-3), 'M10 jets: the first ribbon vertices straddle that point in the mesh (' + mx.toFixed(3) + ', ' + my.toFixed(3) + ', ' + mz.toFixed(3) + ')');
+        const buf = []; const nn = SL.streamJets(pool, me, buf), e1 = SL.streamRunEnd(buf, nn, 0), old = buf[e1 - 1];
+        const te = SL.streamEnd(old, wind, opp), E = SL.SJ;
+        ok(near(s0.end.x, E.x, 1e-9) && near(s0.end.y, E.y, 1e-9) && near(s0.end.z, Math.max(0, E.z), 1e-9) && near(s0.end.t, te, 1e-9), 'M10 jets: the stream end the ribbon was drawn to is KOS.Soslag.streamEnd of the oldest parcel to 1e-9 (' + E.x.toFixed(3) + ', ' + E.y.toFixed(3) + ', t ' + te.toFixed(3) + ')');
+        const width = i => Math.hypot(pos[(i * 4 + 1) * 3] - pos[(i * 4) * 3], pos[(i * 4 + 1) * 3 + 2] - pos[(i * 4) * 3 + 2]);
+        ok(width(0) > width(Math.floor(s0.points / 2)) && width(Math.floor(s0.points / 2)) > width(s0.points - 1) - 1e-6 && JT.widthAt(0) > JT.widthAt(0.6) && JT.widthAt(0.6) > JT.widthAt(1.25) && near(JT.widthAt(5), JT.widthAt(1.25), 1e-12), 'M10 jets: the ribbon is thick at the nozzle and thins with the age of the water (' + width(0).toFixed(3) + ' m to ' + width(s0.points - 1).toFixed(3) + ' m)');
+        ok(J.stats[1].runs === 1 && J.ribbons[1].mesh.visible && J.ribbons[0].mesh.geometry.drawRange.count > 0, 'M10 jets: the second boat has its own hose');
+        ok(JT.dropsFor('high', false) === 3 && JT.dropsFor('med', false) === 2 && JT.dropsFor('low', false) === 1 && JT.dropsFor('high', true) === 1, 'M10 jets: droplets per parcel by preset (high 3, med 2, low 1) and one under reduced motion');
+        // impacts: a jet's live flag flipping between two frames puts a splash ring on the water where it ended
+        const before = J.info.impacts; let flew = 0;
+        while (J.info.impacts === before && flew < 400) { frame(1); flew++; }
+        const ring = J.rings.find(r => r.on);
+        ok(J.info.impacts > before && ring && J.info.rings >= 1 && ring.mesh.visible && ring.mesh.position.y > 0 && ring.mesh.position.y < 0.5, 'M10 jets: a jet that dies between frames splashes (' + (J.info.impacts - before) + ' impact, a ring on the water after ' + flew + ' frames)');
+        ok(J.count === pool.n, 'M10 jets: the count still follows pool.n after impacts (' + J.count + ' of ' + pool.n + ')');
+        for (let i = 0; i < 120; i++) frame(1);
+        ok(pool.n === 0 && J.count === 0 && J.info.rings === 0 && J.ribbons.every(r => !r.mesh.visible), 'M10 jets: when every jet is gone no ribbon, no droplet and no ring is left (impacts counted: ' + J.info.impacts + ')');
+        ok(J.info.impacts >= 8, 'M10 jets: every one of the 8 jets was seen ending (' + J.info.impacts + ' impacts)');
+        // aim line
+        st.held = true; st.aim = { ok: true }; st.land = { x: 12, y: 3, hit: true }; st.locked = false; frame(1);
+        const gr = J.info.aimColor, vis = J.aimLine.visible && J.landRing.visible;
+        st.aim = { ok: false }; frame(1); const or = J.info.aimColor;
+        st.locked = true; frame(1); const gy = J.info.aimColor;
+        st.held = false; frame(1);
+        ok(vis && gr === 0x50eb96 && or === 0xff9a3d && gy === 0xbec8d7 && !J.aimLine.visible && !J.landRing.visible, 'M10 jets: the aim line is green on a hit, orange when short, grey while locked, and gone when SKYD is released');
+        // the nozzle sits at gunPos on both boats
+        const nz = J.nozzles.map(n => n.g.position), gp = [SL.gunPos(me), SL.gunPos(opp)];
+        ok(nz.every((p, i) => near(p.x, gp[i].x, 1e-6) && near(p.z, gp[i].y, 1e-6) && p.y > 1) && J.nozzles.every(n => n.g.visible), 'M10 jets: a brass nozzle stands at gunPos of each boat');
+        // restart: nothing left over
+        const nodes = scene.children.length; host.dispose();
+        ok(nodes === 1 && scene.children.length === 0, 'M10 jets: host.dispose() leaves nothing in the scene');
+        // a second host (restart) builds the same
+        const scene2 = new T.Scene(), h2 = Host.createLayerHost({ THREE: T, scene: scene2, ctx: { quality: () => ({ id: 'low' }) }, warn: () => {}, load: type => Promise.resolve({ jets: JT }[type]) });
+        h2.update(layers, 0, 0.016, wave, {}); await new Promise(q => setTimeout(q, 40)); h2.update(layers, 0.016, 0.016, wave, {});
+        fire(me, 4); h2.update(layers, 0.1, 0.016, wave, {});
+        const J2 = h2.instances.get('jets').inst;
+        ok(J2.info.droplets === pool.n * 1 && J2.count === pool.n, 'M10 jets: on the low preset every parcel has one droplet (' + J2.info.droplets + ' for ' + pool.n + ')');
+        h2.dispose(); ok(scene2.children.length === 0, 'M10 jets: and it disposes clean');
+      } finally { globalThis.KOS = prevKOS; if (prevKOS === undefined) delete globalThis.KOS; }
+    }
+    ok(fs.existsSync(path.join(ROOT, 'view3d/layers/jets.js')) && /layers\/jets\.js/.test(read('view3d/manifest.json')), 'M10: layers/jets.js exists and is in the warm list (view3d/manifest.json)');
   }
 
   // ---- draw-cost budget skeleton (grows with every mode step): the base race scene sets the bar
@@ -2966,6 +3094,229 @@ async function partB() {
       ok(cerrs10.length === 0, 'M9 B: no page errors' + (cerrs10.length ? ': ' + cerrs10.slice(0, 3).join(' | ') : ''));
       const lazy10 = ['/view3d/layers/depth.js', '/view3d/layers/zones.js', '/view3d/layers/lines.js', '/view3d/layers/marks.js', '/view3d/layers/people.js', '/view3d/layers/vessels.js'];
       ok(lazy10.every(f => reqs10.some(u => u.includes(f))) && reqs10.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')) && !reqs10.some(u => /\.(png|jpe?g|webp|gif)(\?|$)/i.test(u) && /\/view3d\//.test(u) && !/waternormals/.test(u)), 'M9 B: the six layer files are lazy same-origin loads, nothing third-party, no texture file under view3d/ but the water normals');
+    }
+
+    // ==================================================================== M10: soslag (the water-gun duel) in 3D
+    {
+      const reqs = [], cerrs = [];
+      const golden10 = JSON.parse(fs.readFileSync(path.join(ROOT, 'tools/fixtures/soslag-streamend-golden.json'), 'utf8'));
+      const newPage = async size => {
+        const cx = await browser.newContext({ viewport: size || { width: 1100, height: 650 } });
+        await cx.addInitScript(() => { window.__KOS_V3D_TEST = true; let s = 777; Math.random = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; });
+        const p = await cx.newPage();
+        p.on('pageerror', e => cerrs.push('pageerror: ' + e.message));
+        p.on('console', m => { if (m.type() === 'error') cerrs.push('console.error: ' + m.text()); });
+        p.on('request', r => reqs.push(r.url()));
+        await p.goto(BASE);
+        await p.waitForFunction(() => window.KOS && KOS.App && KOS.Perf && KOS.View3D, null, { timeout: 20000 });
+        return { cx, p };
+      };
+      // the duel in 3D: App loop stopped (the test drives the sim), seed 11, the count is played (3 s), the boats are put 12 m apart with the opponent windward
+      const open = (pg, extra, on) => pg.evaluate(async ([extra, on]) => {
+        KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings(Object.assign({ sound: false, unlockAll: true, assist: 'easy', view3dCam: null, view3dCamBy: {}, view3dBy: {}, reducedMotion: false }, extra || {}));
+        KOS.Activities.get('soslag.duel1').params.seed = 11; KOS.Activities.get('soslag.duel1').params.venue = 'pier'; // the true-map bay finds no water arena (fallback on land): the pier venue has one
+        KOS.App.play('soslag.duel1', { force: true }); const i = KOS.App.run.inst; i.skipIntro(); cancelAnimationFrame(KOS.App.run.raf); KOS.App.run.host.finish = () => {};
+        for (let k = 0; k < 60 * 3.2; k++) i.update(KOS.DT); // the count
+        const S = i.state, me = i.boat, opp = i.debug.opp, U = KOS.U, wd = U.rad(240), up = U.vec(wd);
+        me.x = i.debug.O.x; me.y = i.debug.O.y; me.vx = me.vy = 0; me.speed = 0; opp.x = me.x + up.x * 12; opp.y = me.y + up.y * 12; opp.vx = opp.vy = 0; opp.speed = 0;
+        if (on) {
+          KOS.View3D.set(true);
+          for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50));
+          for (let k = 0; k < 8; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+          for (let k = 0; k < 200 && window.__v3dView.debug.layers.size < 2; k++) { await new Promise(q => setTimeout(q, 50)); KOS.View3D.frame(0.5); }
+          const L = window.__v3dView.debug.layers;
+          for (let k = 0; k < 200 && ![...L.instances.values()].every(r => r.inst); k++) { await new Promise(q => setTimeout(q, 50)); KOS.View3D.frame(0.5); }
+        }
+        return { active: KOS.View3D.active, phase: S.phase, family: i.view3dFeed().family, layers: on ? window.__v3dView.debug.layers.size : 0 };
+      }, [extra || null, on !== false]);
+
+      // ---- the 2D truth did not change: the recapture with the extracted streamEnd equals the golden byte for byte
+      {
+        const cap = await require('./capture-soslag-golden').capture(browser, srv.url);
+        ok(cap.errs.length === 0 && JSON.stringify({ seed: 11, every: 30, cases: cap.cases }) === JSON.stringify({ seed: golden10.seed, every: golden10.every, cases: golden10.cases }) && golden10.cases.length >= 18, 'M10 B: the stream ends the refactored soslag.js computes in a seeded duel equal the golden of the unmodified endPoint (' + cap.cases.length + ' cases, byte for byte)');
+      }
+
+      // ---- opening: the button, the feed, the layers, the arena ring, the minimap window
+      {
+        const { cx, p: pg } = await newPage();
+        const r = await pg.evaluate(async () => {
+          KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, assist: 'easy', view3dBy: {} });
+          KOS.App.play('soslag.duel1', { force: true }); const i = KOS.App.run.inst; cancelAnimationFrame(KOS.App.run.raf);
+          const b = [...document.querySelectorAll('.kc [data-btn]')].map(x => x.getAttribute('data-btn')), f = i.view3dFeed(), f2 = i.view3dFeed();
+          return { b, family: f.family, classes: f.classes, cam: f.cam.default, force: f.cam.force, mapWin: f.mapWindow, O: i.debug.O, AR: i.debug.arenaR, same: f === f2 && f.layers === f2.layers && f.boats === f2.boats && f.hud === f2.hud, types: f.layers.map(l => l.type + ':' + l.key), nb: f.boats.length, meSame: f.me === i.boat && f.boats[0] === i.boat && f.boats[1] === i.debug.opp, eligible: KOS.View3D.eligible(KOS.App.run.host, KOS.App.run.activity || { mode: 'soslag', boat: 'opti' }, 'soslag') };
+        });
+        ok(r.b[r.b.length - 1] === 'view3d' && r.b.indexOf('fire') >= 0 && r.b.indexOf('turn') === r.b.indexOf('fire') + 1, 'M10 B: the 3D button is the last of the soslag buttons, after SKYD and the penalty turn (' + r.b.join(',') + ')');
+        ok(r.family === 'soslag' && r.classes.join() === 'hboat' && r.cam === 'cockpit' && r.force === null && r.same && r.nb === 2 && r.meSame && r.types.join() === 'zones:zones,jets:jets' && r.eligible, 'M10 B: the feed: family soslag, classes hboat, cockpit by default, the same objects on every call, [me, opp], layers zones and jets');
+        ok(r.mapWin && Math.abs(r.mapWin.cx - r.O.x) < 1e-9 && Math.abs(r.mapWin.cy - r.O.y) < 1e-9 && Math.abs(r.mapWin.half - (r.AR + 10)) < 1e-9, 'M10 B: the minimap window is the arena (O, AR + 10): ' + JSON.stringify(r.mapWin));
+        await cx.close();
+      }
+
+      // ---- a scripted duel in 3D (seed 11)
+      {
+        const { cx, p: pg } = await newPage();
+        const o = await open(pg, null, true);
+        ok(o.active === true && o.family === 'soslag' && o.phase === 'duel' && o.layers === 2, 'M10 B: soslag opens in 3D (the family soslag, the duel on, two layer instances: ' + JSON.stringify(o) + ')');
+        // the arena ring: the zones element, the drawn rim equals O and AR; orange when S.out
+        const ar = await pg.evaluate(() => {
+          const i = KOS.App.run.inst, S = i.state, L = window.__v3dView.debug.layers.instances.get('zones').inst, el = i.view3dFeed().layers[0].list[0], ob = L.live.find(q => q.el === el), O = i.debug.O, AR = i.debug.arenaR;
+          KOS.View3D.frame(0.5);
+          const pos = ob.meshes[0].geometry.attributes.position; let cx = 0, cz = 0, rmin = 1e9, rmax = 0; const n = pos.count;
+          for (let k = 0; k < n; k++) { cx += pos.getX(k); cz += pos.getZ(k); }
+          cx /= n; cz /= n;
+          for (let k = 0; k < n; k++) { const r = Math.hypot(pos.getX(k) - O.x, pos.getZ(k) - O.y); rmin = Math.min(rmin, r); rmax = Math.max(rmax, r); }
+          const col0 = ob.meshes[0].material.color.getHex(), out0 = S.out;
+          S.out = true; KOS.View3D.frame(0.5); const L2 = window.__v3dView.debug.layers.instances.get('zones').inst, ob2 = L2.live.find(q => q.el === el), col1 = ob2.meshes[0].material.color.getHex(); S.out = false; KOS.View3D.frame(0.5);
+          return { el: [el.x, el.y, el.r, el.type, !!el.dash], O, AR, cx, cz, rmin, rmax, n, col0, col1, out0 };
+        });
+        ok(ar.el[0] === ar.O.x && ar.el[1] === ar.O.y && ar.el[2] === ar.AR && ar.el[3] === 'ring' && ar.el[4] && Math.abs(ar.cx - ar.O.x) < 1 && Math.abs(ar.cz - ar.O.y) < 1 && ar.rmax <= ar.AR + 1e-3 && ar.rmin >= ar.AR - 0.8 && ar.n > 50, 'M10 B: the arena ring is drawn at O (' + ar.O.x.toFixed(1) + ', ' + ar.O.y.toFixed(1) + ') with radius AR ' + ar.AR + ' (rim ' + ar.rmin.toFixed(2) + ' to ' + ar.rmax.toFixed(2) + ' from O, centre off by ' + Math.hypot(ar.cx - ar.O.x, ar.cz - ar.O.y).toFixed(2) + ' m)');
+        ok(ar.col0 === 0xffffff && ar.col1 === 0xff9a3d, 'M10 B: the arena ring is white inside and orange while S.out (' + ar.col0.toString(16) + ' -> ' + ar.col1.toString(16) + ')');
+
+        // firing: SKYD held, the jets layer follows pool.n at every frame, the hose starts at gunPos, the end is streamEnd, the aim line
+        const f = await pg.evaluate(async () => {
+          const i = KOS.App.run.inst, S = i.state, me = i.boat, opp = i.debug.opp, SL = KOS.Soslag, J = window.__v3dView.debug.layers.instances.get('jets').inst, out = { counts: [], first: [], end: [], aim: [], maxPool: 0, impacts0: J.info.impacts, ribbons: 0, drops: [], flat: [] };
+          const buf = [];
+          i.ctrl.state.buttons.fire = true;
+          for (let k = 1; k <= 60 * 5; k++) {
+            i.update(KOS.DT);
+            if (k % 7 === 0) {
+              i.render(0.5);
+              const pn = S.pool.n; out.maxPool = Math.max(out.maxPool, pn); out.counts.push([J.count, pn, J.info.droplets]);
+              const st = J.stats[0], g = SL.gunPos(me);
+              if (st.live) out.first.push(Math.max(Math.abs(st.first.x - g.x), Math.abs(st.first.y - g.y), Math.abs(st.first.z - SL.CFG.Z0)));
+              const nn = SL.streamJets(S.pool, me, buf);
+              if (nn) { const e1 = SL.streamRunEnd(buf, nn, 0), old = buf[e1 - 1]; SL.streamEnd(old, i.view3dFeed().wind, opp); const E = SL.SJ; out.end.push(Math.max(Math.abs(st.end.x - E.x), Math.abs(st.end.y - E.y), Math.abs(st.end.z - Math.max(0, E.z)))); }
+              if (st.live) { const pos = J.ribbons[0].pos.array; out.flat.push(Math.hypot((pos[0] + pos[3]) / 2 - g.x, (pos[2] + pos[5]) / 2 - g.y)); }
+              out.aim.push([J.aimLine.visible, J.info.aimColor, S.held, !!S.aim, S.locked]);
+              out.ribbons += J.ribbons[0].mesh.visible ? 1 : 0;
+            }
+          }
+          i.ctrl.state.buttons.fire = false;
+          out.fired = S.fired; out.impacts = J.info.impacts - out.impacts0; out.hits = S.hits;
+          return out;
+        });
+        ok(f.fired >= 20 && f.maxPool >= 8 && f.counts.length > 30 && f.counts.every(q => q[0] === q[1]), 'M10 B: the jets layer count follows pool.n at all ' + f.counts.length + ' sampled frames (' + f.fired + ' jets fired, up to ' + f.maxPool + ' in the air)');
+        ok(f.counts.every(q => (q[1] === 0 ? q[2] === 0 : [1, 2, 3].includes(q[2] / q[1]))), 'M10 B: and the droplets are 1 to 3 per parcel by preset');
+        ok(f.first.length > 10 && Math.max(...f.first) < 1e-9 && Math.max(...f.flat) < 1e-3, 'M10 B: the hose starts exactly at gunPos at the nozzle height at ' + f.first.length + ' frames (worst ' + Math.max(...f.first).toExponential(1) + ' m; in the mesh ' + Math.max(...f.flat).toExponential(1) + ')');
+        ok(f.end.length > 10 && Math.max(...f.end) < 1e-9, 'M10 B: the end of the ribbon is KOS.Soslag.streamEnd of the oldest parcel to 1e-9 at ' + f.end.length + ' frames (worst ' + Math.max(...f.end).toExponential(1) + ')');
+        ok(f.aim.some(q => q[0] === true && q[2] === true) && f.aim.every(q => (q[0] === true) === (q[2] === true && q[3])), 'M10 B: the aim line shows exactly while SKYD is held and an aim is solved');
+        ok(f.impacts >= f.fired - 10 && f.impacts > 10, 'M10 B: impacts were seen as jets ending between frames (' + f.impacts + ' for ' + f.fired + ' jets)');
+
+        // the penalty ring and its progress arc, per boat
+        const pn = await pg.evaluate(() => {
+          const i = KOS.App.run.inst, S = i.state, me = i.boat, opp = i.debug.opp, zl = i.view3dFeed().layers[0].list, L = () => window.__v3dView.debug.layers.instances.get('zones').inst;
+          const vis = el => { const ob = L().live.find(q => q.el === el); return ob && ob.meshes.length ? ob.meshes.every(m => m.visible) && true : null; };
+          KOS.View3D.frame(0.5);
+          const none = [zl[1], zl[2], zl[3], zl[4]].map(vis);
+          i.debug.foul(opp, me, false);
+          KOS.View3D.frame(0.5);
+          const a = { opp: [zl[3].active, zl[4].active, vis(zl[3]), zl[3].x === opp.x, zl[3].r], me: [zl[1].active, zl[2].active], pen: !!opp.pen };
+          opp.pen.acc = opp.pen.need * 0.25; KOS.View3D.frame(0.5);
+          const s1 = zl[4].sweep, arc1 = L().live.find(q => q.el === zl[4]).meshes[0].geometry.attributes.position.count;
+          opp.pen.acc = opp.pen.need * 0.75; KOS.View3D.frame(0.5);
+          const s2 = zl[4].sweep, arc2 = L().live.find(q => q.el === zl[4]).meshes[0].geometry.attributes.position.count;
+          const mine = (() => { i.debug.foul(me, opp, false); KOS.View3D.frame(0.5); return [zl[1].active, zl[2].active, S.pen === me.pen]; })();
+          me.pen = null; S.pen = null; opp.pen = null; KOS.View3D.frame(0.5);
+          const gone = [zl[1], zl[2], zl[3], zl[4]].map(el => el.active);
+          return { none, a, s1, s2, arc1, arc2, mine, gone, TAU: Math.PI * 2, L: i.boat.cls.length };
+        });
+        ok(pn.none.every(v => v === null || v === false) && pn.a.pen && pn.a.opp[0] === true && pn.a.opp[1] === true && pn.a.opp[3] === true && Math.abs(pn.a.opp[4] - (pn.L * 0.9 + 3)) < 1e-9 && pn.a.me[0] === false && pn.a.me[1] === false, 'M10 B: a boat with pen gets the penalty ring (r = 0.9 L + 3 = ' + (pn.L * 0.9 + 3).toFixed(2) + ' m) and its arc, at its position; the other boat does not');
+        ok(Math.abs(pn.s1 - pn.TAU * 0.25) < 1e-9 && Math.abs(pn.s2 - pn.TAU * 0.75) < 1e-9 && pn.arc2 > pn.arc1, 'M10 B: the arc sweeps ' + (pn.s1 / pn.TAU).toFixed(2) + ' then ' + (pn.s2 / pn.TAU).toFixed(2) + ' of a turn with the progress and grows (' + pn.arc1 + ' -> ' + pn.arc2 + ' vertices)');
+        ok(pn.mine[0] === true && pn.mine[1] === true && pn.gone.every(v => v === false), 'M10 B: the player\'s own penalty shows the same, and every ring goes when the penalty is served');
+
+        // the wet look: me.wet / opp.wet reach the crews, monotone dark
+        const wt = await pg.evaluate(() => {
+          const i = KOS.App.run.inst, me = i.boat, opp = i.debug.opp, V = window.__v3dView.debug.views;
+          const lum = c => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+          const measure = b => { const v = V.get(b).model, mats = []; const take = o => { if (o.isMesh && o.material && o.material.color && !mats.includes(o.material)) mats.push(o.material); }; (v.info.crewGroups || []).forEach(g => g.traverse(take)); if (v.info.cockpitBody) v.info.cockpitBody.traverse(take); return mats.reduce((s, m) => s + lum(m.color), 0) + lum(v.info.mats.interior.color) + lum(v.info.mats.sole.color); };
+          const res = { me: [], opp: [], steps: [0, 10, 20, 40, 60, 80] };
+          for (const w of res.steps) { me.wet = w; opp.wet = w; KOS.View3D.frame(0.5); res.me.push(measure(me)); res.opp.push(measure(opp)); }
+          me.wet = 0; opp.wet = 0; KOS.View3D.frame(0.5); res.back = [measure(me), measure(opp)];
+          return res;
+        });
+        const mono = a => a.every((v, k) => k === 0 || v < a[k - 1]);
+        ok(mono(wt.me) && mono(wt.opp) && wt.back[0] === wt.me[0] && wt.back[1] === wt.opp[0], 'M10 B: me.wet and opp.wet 0 -> 80 darken the crew and the cockpit strictly (' + wt.me.map(v => v.toFixed(2)).join(' > ') + '), dry again restores them');
+
+        // the camera: cam.force fires on fit and goes on follow; camUpdate runs every frame (render()) in 3D
+        const cm = await pg.evaluate(async () => {
+          const i = KOS.App.run.inst, S = i.state, me = i.boat, opp = i.debug.opp, U = KOS.U, f = i.view3dFeed(), V = window.__v3dView, near = () => V.debug.camera.near;
+          const out = { log: [] };
+          for (let k = 0; k < 6; k++) { for (let n = 0; n < 30; n++) i.update(KOS.DT); i.render(0.5); await new Promise(q => requestAnimationFrame(q)); }
+          out.fit = [S.cam, f.cam.force, near(), V.debug.cam.mode, Math.hypot(me.x - opp.x, me.y - opp.y)];
+          // the frame: the opponent's position, duel flag; the TV vantage backs off with the distance
+          const fr = f.cam.frame(); out.frame = [fr.x === opp.x, fr.y === opp.y, fr.duel === true];
+          const d0 = Math.hypot(V.debug.camera.position.x - (me.x + opp.x) / 2, V.debug.camera.position.z - (me.y + opp.y) / 2);
+          out.d0 = d0;
+          // far away: after 1.5 s of sim time the camera goes back to follow
+          const up = U.vec(U.rad(240)); opp.x = me.x + up.x * 120; opp.y = me.y + up.y * 120; opp.vx = opp.vy = 0;
+          const t0 = S.cam;
+          for (let k = 0; k < 6; k++) { for (let n = 0; n < 30; n++) i.update(KOS.DT); i.render(0.5); await new Promise(q => requestAnimationFrame(q)); }
+          out.follow = [t0, S.cam, f.cam.force, near(), V.debug.cam.mode];
+          return out;
+        });
+        ok(cm.fit[0] === 'fit' && cm.fit[1] === 'tv' && Math.abs(cm.fit[2] - 1.2) < 1e-9 && cm.fit[3] === 'cockpit', 'M10 B: with the boats ' + cm.fit[4].toFixed(0) + ' m apart S.cam is fit, cam.force is tv and the view really uses the TV camera (near ' + cm.fit[2] + ') though cockpit is the chosen one');
+        ok(cm.frame.every(Boolean) && cm.d0 > 8, 'M10 B: cam.frame() hands over the opponent with the duel flag (the vantage is ' + cm.d0.toFixed(1) + ' m from the midpoint)');
+        ok(cm.follow[1] === 'follow' && cm.follow[2] === null && Math.abs(cm.follow[3] - 0.08) < 1e-9, 'M10 B: when the opponent is 120 m away S.cam goes back to follow, cam.force is null and the cockpit returns (near ' + cm.follow[3] + ') - camUpdate keeps running in render() in 3D');
+        await cx.close();
+      }
+
+      // ---- 3D off and on: the seeded 30 s duel gives the same trace (SKYD held in two bursts, autopilot sailing, render() every second)
+      {
+        const trace = async on => {
+          const { cx, p } = await newPage({ width: 1100, height: 650 });
+          const r = await p.evaluate(async on => {
+            KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, assist: 'easy', view3dBy: {} });
+            KOS.Activities.get('soslag.duel1').params.seed = 11; KOS.Activities.get('soslag.duel1').params.venue = 'pier'; // the true-map bay finds no water arena (fallback on land): the pier venue has one
+            KOS.App.play('soslag.duel1', { force: true }); const i = KOS.App.run.inst; i.skipIntro(); cancelAnimationFrame(KOS.App.run.raf); KOS.App.run.host.finish = () => {};
+            i.setAutopilot(true, { fire: false });
+            if (on) { KOS.View3D.set(true); for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50)); for (let k = 0; k < 6; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); } for (let k = 0; k < 200 && window.__v3dView.debug.layers.size < 2; k++) await new Promise(q => setTimeout(q, 50)); }
+            const S = i.state, me = i.boat, opp = i.debug.opp, U = KOS.U, up = U.vec(U.rad(240)), out = [];
+            for (let k = 1; k <= 60 * 33; k++) {
+              if (k === 60 * 3 + 5) { me.x = i.debug.O.x; me.y = i.debug.O.y; opp.x = me.x + up.x * 12; opp.y = me.y + up.y * 12; opp.vx = opp.vy = 0; opp.speed = 0; } // the duel starts close
+              i.ctrl.state.buttons.fire = (k > 60 * 4 && k < 60 * 12) || (k > 60 * 18 && k < 60 * 24);
+              i.update(KOS.DT);
+              if (k % 60 === 0) {
+                out.push([k, me.x, me.y, me.heading, me.speed, opp.x, opp.y, opp.heading, opp.speed, me.wet, opp.wet, me.tank, opp.tank, S.fired, S.hits, S.oppHits, S.pool.n, S.clock, S.phase, S.cam, S.pen ? S.pen.acc : null, opp.ai.mode, opp.ai.fired]);
+                i.render(0.5);
+              }
+            }
+            return { out, active: KOS.View3D.active, layers: window.__v3dView ? window.__v3dView.debug.layers.size : 0, fired: S.fired, hits: S.hits };
+          }, on);
+          await cx.close();
+          return r;
+        };
+        const off = await trace(false), on = await trace(true);
+        const same = JSON.stringify(off.out) === JSON.stringify(on.out), last = off.out[off.out.length - 1];
+        ok(on.active === true && on.layers === 2 && off.active === false && off.out.length === 33 && same && off.fired >= 20 && off.hits >= 1 && off.out.some(q => q[19] === 'fit'), 'M10 B: trace equality soslag.duel1 (seed 11): 33 s of sim time, 3D off and on give the same boats, wet meters, tanks, jets, clock and camera state at every second (fired ' + off.fired + ', hits ' + off.hits + ', last wet ' + last[9].toFixed(1) + '/' + last[10].toFixed(1) + ')');
+      }
+
+      // ---- 2D -> 3D -> 2D: the 2D camera is where it belongs (far: following me; near: both boats framed)
+      for (const near of [false, true]) {
+        const { cx, p: pg } = await newPage();
+        const r = await pg.evaluate(async near => {
+          KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, assist: 'easy', view3dBy: {} });
+          KOS.Activities.get('soslag.duel1').params.seed = 11; KOS.Activities.get('soslag.duel1').params.venue = 'pier'; // the true-map bay finds no water arena (fallback on land): the pier venue has one
+          KOS.App.play('soslag.duel1', { force: true }); const i = KOS.App.run.inst; await new Promise(q => setTimeout(q, 1200)); i.skipIntro();
+          for (let k = 0; k < 60 * 3.2; k++) i.update(KOS.DT);
+          const S = i.state, me = i.boat, opp = i.debug.opp, U = KOS.U, up = U.vec(U.rad(240));
+          me.x = i.debug.O.x; me.y = i.debug.O.y; me.vx = me.vy = 0; me.speed = 0;
+          const dd = near ? 14 : 150; opp.x = me.x + up.x * dd; opp.y = me.y + up.y * dd; opp.vx = opp.vy = 0; opp.speed = 0;
+          await new Promise(q => setTimeout(q, 1800));
+          const sc = i.scene; for (let k = 0; k < 60; k++) sc.updateCamera(0.25);
+          const cam0 = S.cam, c0 = { x: sc.camera.x, y: sc.camera.y, z: sc.camera.zoom };
+          KOS.View3D.set(true); for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50));
+          await new Promise(q => setTimeout(q, 900));
+          const was3d = KOS.View3D.active, camIn3d = S.cam, tgt3 = sc.target;
+          KOS.View3D.set(false); await new Promise(q => setTimeout(q, 1800)); for (let k = 0; k < 60; k++) sc.updateCamera(0.25);
+          const c1 = { x: sc.camera.x, y: sc.camera.y, z: sc.camera.zoom }, mid = { x: (me.x + opp.x) / 2, y: (me.y + opp.y) / 2 };
+          return { ph: S.phase, cam0, camIn3d, cam1: S.cam, was3d, active: KOS.View3D.active, sameTarget: sc.target === me, fixedZoom: sc.fixedZoom, d: Math.hypot(c1.x - c0.x, c1.y - c0.y), db: Math.hypot(c1.x - me.x, c1.y - me.y), dm: Math.hypot(c1.x - mid.x, c1.y - mid.y), dz: Math.abs(c1.z / c0.z - 1), canvas: getComputedStyle(document.querySelector('canvas')).display !== 'none', w: document.querySelector('canvas').width, gap: Math.hypot(me.x - opp.x, me.y - opp.y) };
+        }, near);
+        if (!near) ok(r.ph === 'duel' && r.was3d && r.active === false && r.cam0 === 'follow' && r.cam1 === 'follow' && r.sameTarget && r.fixedZoom == null && r.db < 12 && r.dz < 0.25 && r.canvas && r.w > 100, 'M10 B: 2D -> 3D -> 2D with the opponent far: the 2D camera follows me again (zoom re-derived from my speed, within 25 percent; ' + JSON.stringify({ d: +r.d.toFixed(2), db: +r.db.toFixed(2), dz: +r.dz.toFixed(3), cam: [r.cam0, r.camIn3d, r.cam1] }) + ')');
+        else ok(r.ph === 'duel' && r.was3d && r.active === false && r.cam0 === 'fit' && r.cam1 === 'fit' && r.fixedZoom != null && r.dm < 14 && r.canvas && r.w > 100, 'M10 B: 2D -> 3D -> 2D with the boats ' + r.gap.toFixed(0) + ' m apart: the 2D camera frames both again (centre ' + r.dm.toFixed(1) + ' m from their midpoint, ' + JSON.stringify([r.cam0, r.camIn3d, r.cam1]) + ')');
+        await cx.close();
+      }
+      ok(cerrs.length === 0, 'M10 B: no page errors' + (cerrs.length ? ': ' + cerrs.slice(0, 3).join(' | ') : ''));
+      const lazy = ['/view3d/layers/jets.js', '/view3d/layers/zones.js', '/view3d/boats/hboat.js'];
+      ok(lazy.every(f => reqs.some(u => u.includes(f))) && reqs.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')) && !reqs.some(u => /\.(png|jpe?g|webp|gif)(\?|$)/i.test(u) && /\/view3d\//.test(u) && !/waternormals/.test(u)), 'M10 B: jets.js, zones.js and hboat.js are lazy same-origin loads, nothing third-party, no texture file under view3d/ but the water normals (' + reqs.filter(u => !u.startsWith(srv.url)).length + ' foreign requests)');
     }
 
     ok(errs.length === 0, 'B: no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));

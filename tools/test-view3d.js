@@ -98,8 +98,9 @@ async function partA() {
       // family undefined falls back to the mode
       const want2 = fam === undefined ? (!live && MODELED.includes(boat) && (boat !== 'rib' || mode === 'sail' || mode === 'dock' || mode === 'nav') && ((mode === 'sail' && !!kind) || mode === 'race' || mode === 'school' || mode === 'dock' || mode === 'halloween' || mode === 'nav')) : want;
       const ribMission = mode === 'rib' && (fam === 'rib' || fam === undefined); // M7: the RIB missions are always the RIB, whatever the player's own boat
+      const duelMission = mode === 'soslag' && (fam === 'soslag' || fam === undefined); // M10: the duel is always two H-boats, whatever the player's own boat
       n++;
-      if (V.eligible(host, a, fam) !== (ribMission ? !live : want2)) bad.push([mode, kind, boat, live, fam].join('/'));
+      if (V.eligible(host, a, fam) !== ((ribMission || duelMission) ? !live : want2)) bad.push([mode, kind, boat, live, fam].join('/'));
     }
     ok(bad.length === 0, 'eligible() truth table, ' + n + ' rows (mode x kind x class x live x family)' + (bad.length ? ': ' + bad.slice(0, 5).join(', ') : ''));
     ok(!V.eligible({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, 'race') && !V.eligible({ boat: 'opti' }, { mode: 'race' }, 'sail') && !V.eligible({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, 'constructor') && !V.eligible({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, '__proto__'), 'eligible(): the family must match the mode, unknown family names are false');
@@ -637,8 +638,8 @@ async function partB() {
     ok(await page.evaluate(() => KOS.App.run.inst.view3dFeed().family === 'race' && KOS.App.run.inst.view3dFeed().classes.join() === 'opti'), 'M1b: the race feed carries family and classes');
     const f1 = await page.evaluate(() => { const i = KOS.App.run.inst, a = i.view3dFeed(), b = i.view3dFeed(); return a.boats === b.boats && a.layers === b.layers && a.hud === b.hud; });
     ok(f1, 'M1b: view3dFeed() does not allocate per call (same boats, layers and hud)');
-    await play('soslag.duel1'); await page.waitForTimeout(500);
-    ok(await page.evaluate(() => !KOS.View3D.active && !document.getElementById('view3d-canvas') && !document.querySelector('.kc [data-btn="view3d"]') && !document.body.hasAttribute('data-v3d')), 'M1b: 2D elsewhere: soslag has no 3D (until M10), no button, no canvas');
+    await play('rowschool.r10'); await page.waitForTimeout(500);
+    ok(await page.evaluate(() => !KOS.View3D.active && !document.getElementById('view3d-canvas') && !document.querySelector('.kc [data-btn="view3d"]') && !document.body.hasAttribute('data-v3d')), 'M1b: 2D elsewhere: rowschool has no 3D (until M11), no button, no canvas');
     // per family writes: tap 2D in a race: race false, sail untouched, the legacy boolean follows only sail and race
     await play('race.opti.2'); await waitActive(page, true, 30000);
     await tap(page); await waitActive(page, false, 5000);
