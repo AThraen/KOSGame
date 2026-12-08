@@ -394,11 +394,17 @@
     const onWheel = e => { if (e.target.closest && e.target.closest('.kc,.nav-card')) return; e.preventDefault(); userZoom = U.clamp(userZoom * (e.deltaY > 0 ? 0.9 : 1.1), 0.5, 2.5); applyZoom(); };
     host.layer.addEventListener('wheel', onWheel, { passive: false });
 
+    // ---- 3D view: the offer (button, portrait-menu item, binding) comes from KOS.View3D.offer(); on only where the family table says so (every nav kind, any sailing class)
+    const o3d = KOS.View3D ? KOS.View3D.offer(host, activity, 'nav') : null;
+    const v3d = !!(o3d && o3d.on);
+
     // ---- controls + HUD
     const ctrl = KOS.Input.attach(host.layer, Object.assign({
       layout: 'sail', spinnaker: cls.hasSpinnaker !== 'none', spinnakerKind: cls.hasSpinnaker === 'asym' ? 'gennaker' : 'spi',
       hike: !easy, hikeKeel: !!cls.keel, autoTrim: controls.autoTrim, pauseButton: false,
+      extraButtons: v3d ? [o3d.extraButton] : [],
     }, KOS.SailAids.inputOpts(cls, assist))); // + daggerboard button / jib slider on Normal/Pro
+    if (v3d) { o3d.bind(ctrl); host.menuItems = (host.menuItems || []).concat(o3d.menuItem); }
     const aids = KOS.SailAids.create({ ctrl, boat, assist, coach: txt => { S.tipT = S.time; KOS.UI.coach(txt, { ms: 5600 }); } });
     ctrl.on('action', () => { if (card && card.primary) card.primary.click(); });
     const hudItems = ['speed', 'timer'];
@@ -526,6 +532,8 @@
       for (let i = 0; i < 9; i++) { const y = sw.ringY0 - i * 42; S.rings.push({ x: sw.ringX + (i % 3) * 5, y, r: 1.6, ph: rand() * TAU, taken: false }); }
       for (let i = 0; i < 26; i++) S.swimmers.push({ x: sw.swimBox.x + rand() * sw.swimBox.w, y: sw.swimBox.y + rand() * sw.swimBox.h, ph: rand() * TAU, cap: ['#ff7a3d', '#ffd21f', '#e8323c', '#49c6f2', '#ffffff', '#b78cff'][i % 6], vx: (rand() - 0.5) * 0.25 });
       S.swimmers.push({ x: sw.sups[0].x, y: sw.sups[0].y, ph: 1, sup: true, rot: 0.3 }, { x: sw.sups[1].x, y: sw.sups[1].y, ph: 2, sup: true, rot: -0.5 }, { x: sw.flamingo.x, y: sw.flamingo.y, ph: 3, flamingo: true, rot: 0.6 });
+      // what the 3D `people` layer reads (additive: the 2D drawSwimmer keeps using sup / flamingo / rot): the figure kind and a heading (swimmers drift east or west with vx)
+      S.swimmers.forEach(w => { w.kind = w.sup ? 'sup' : w.flamingo ? 'flamingo' : 'swimmer'; w.heading = w.sup || w.flamingo ? w.rot : (w.vx < 0 ? -Math.PI / 2 : Math.PI / 2); });
       addRoute([spawn].concat(S.steps.map(aimOf)));
     }
     function buildCardinal() {
@@ -601,7 +609,8 @@
       addMark(w1.x, w1.y, 'yellow', { label: easy ? '1' : null }); addMark(w2.x, w2.y, 'yellow', { label: easy ? '2' : null });
       S.steps.push({ type: 'wp', x: w1.x, y: w1.y, r: 16, n: 1 }, { type: 'wp', x: w2.x, y: w2.y, r: 16, n: 2, finish: true });
       const names = ['NORDLYS', 'ØRESUND', 'HAVØRN', 'SKARVEN'];
-      NA('sound.ferrySlots').forEach((f, i) => S.ferries.push({ s: f[0], dir: f[1], lat: f[1] > 0 ? -34 : 34, v: 5, L: 110, B: 20, name: names[i], horned: false, warnT: 0, hitT: 0, x: 0, y: 0, h: 0 }));
+      NA('sound.ferrySlots').forEach((f, i) => S.ferries.push({ s: f[0], dir: f[1], lat: f[1] > 0 ? -34 : 34, v: 5, L: 110, B: 20, name: names[i], horned: false, warnT: 0, hitT: 0, x: 0, y: 0, h: 0,
+        kind: 'ferry', get heading() { return this.h; }, get speed() { return this.v; } })); // kind, heading, speed: what the 3D `vessels` layer reads
       S.ferries.forEach(placeFerry);
       addRoute([spawn, w1, w2]);
     }
@@ -763,7 +772,7 @@
 
     // ==================================================================== small helpers
     function sfx(name, o) { try { KOS.Audio && KOS.Audio.play(name, o); } catch (e) { /* audio optional */ } }
-    function floatText(str, color, x, y, size) { if (scene.effects) scene.effects.text(x != null ? x : boat.x, y != null ? y : boat.y - 2, str, { color: color || '#fff', size: size || 22 }); }
+    function floatText(str, color, x, y, size) { if (scene.effects) scene.effects.text(x != null ? x : boat.x, y != null ? y : boat.y - 2, str, { color: color || '#fff', size: size || 22 }); if (KOS.View3D && KOS.View3D.active) KOS.View3D.text(str, color || '#fff', x, y); }
     function tip(key, force, vars) {
       if (S.tips[key] && !force) return;
       if (S.time - S.tipT < 5 && !force) return;
@@ -863,7 +872,12 @@
       addMark(st.x, st.y, 'special', { label: missed ? '✗' : '✓', pop: 0 });
       if (scene.effects) { scene.effects.ripple(st.x, st.y, 8, 1.2); if (!missed) scene.effects.confetti(st.x, st.y, 30); }
     }
-    function legStart() { S.legFrom = P2(boat.x, boat.y); S.legDist = 0; }
+    function legStart() {
+      S.legFrom = P2(boat.x, boat.y); S.legDist = 0;
+      // 3D draws no mark labels: the label of the next gate's first mark comes as the compact chip (Easy only: the other levels have no labels)
+      const st = curStep(), m = st && st.marks && st.marks[0];
+      if (m && m.label && KOS.View3D && KOS.View3D.active) KOS.View3D.text(m.label, '#ffd25e');
+    }
 
     function pickRings() {
       const reach = cls.length * 0.55 + (easy ? 3 : 2.2);
@@ -1415,8 +1429,52 @@
     function ambient() {
       try { KOS.Audio.ambient({ wind: boat.tws || P.windKn, waves: U.clamp(0.25 + (boat.tws || P.windKn) / 22 + Math.abs(boat.speed) / 12, 0, 1), harbor: P.venue === 'harbor' ? 0.5 : P.venue === 'bay' ? 0.25 : 0.05 }); } catch (e) { /* optional */ }
     }
-    function render(alpha) { scene.render(alpha); updateCompass(); }
+    function render(alpha) { if (!KOS.View3D || !KOS.View3D.frame(alpha)) scene.render(alpha); updateCompass(); }
+
+    // ==================================================================== the 3D view's feed (view-3d modes spec 9.6)
+    // Read-only, live references, nothing allocated per call (the layers array and the elements are built once; the few getters read S).
+    //   marks    S.marks (kind, light; labels are 2D text, so none in 3D), hues from MARKCOL; the sector light is one more mark whose lamp shows the colour the boat is in (S.sectorCol)
+    //   lines    the scene's finish line(s) and the Easy path line
+    //   zones    the sector wedges (night), the swim zone edge (swim), the ferry lane box (ferry)
+    //   people   S.swimmers (kind swimmer | sup | flamingo)      vessels   S.ferries (110 x 20 m)
+    //   depth    S.shoals and the rocks (rockCache = rockPoints per shoal, the very points the 2D overlay draws); hidden on depth + Pro like in 2D
+    const SECTCOL = { W: 0xfffbe0, R: 0xff3b3b, G: 0x33ff7a };
+    const sector3d = S.sector ? [{ x: S.sector.x, y: S.sector.y, kind: 'safe', light: 'Iso W 4s', scale: 2.4, get lightColor() { return SECTCOL[S.sectorCol] || SECTCOL.W; } }] : [];
+    const zones3d = [];
+    if (S.sector) {
+      const L = S.sector, wedge = (a, b, col, w) => zones3d.push({ type: 'sector', x: L.x, y: L.y, r: 700, h1: a, h2: b, color: col, get fill() { return S.sectorCol === w ? 0.3 : 0.1; } });
+      wedge(L.axis - L.half, L.axis + L.half, SECTCOL.W, 'W'); wedge(L.axis + L.half, L.axis + L.half + 0.5, SECTCOL.R, 'R'); wedge(L.axis - L.half - 0.5, L.axis - L.half, SECTCOL.G, 'G');
+    }
+    if (kind === 'swim') for (const z of venue.zones || []) if (z.kind === 'swim' && z.poly) zones3d.push({ type: 'poly', pts: z.poly.map(q => ({ x: q[0], y: q[1] })), color: '#ff6b78', dash: true, fill: 0.1 });
+    if (kind === 'ferry' && S.lane) zones3d.push({ type: 'box', x: S.lane.C.x, y: S.lane.C.y, w: 2300, h: S.lane.half * 2, rot: Math.atan2(S.lane.d.y, S.lane.d.x), color: '#ffb547', fill: 0.07, rim: 0.5 });
+    const hide3d = () => kind === 'depth' && pro;
+    const layers3d = [
+      { key: 'depth', type: 'depth', list: S.shoals, opts: { rocks: rockCache, hidden: hide3d } },
+      { key: 'zones', type: 'zones', list: zones3d },
+      { key: 'lines', type: 'lines', list: lines },
+      { key: 'marks', type: 'marks', list: S.marks, opts: { labels: false, colors: { port: MARKCOL.port, stbd: MARKCOL.stbd, safe: MARKCOL.safe, special: MARKCOL.special, swim: MARKCOL.swim, isolated: MARKCOL.isolated, cardinal: MARKCOL.isolated, cardY: MARKCOL.cardN } } },
+      { key: 'sector', type: 'marks', list: sector3d, opts: { labels: false } },
+      { key: 'people', type: 'people', list: S.swimmers },
+      { key: 'vessels', type: 'vessels', list: S.ferries },
+    ];
+    const next3d = { x: 0, y: 0, kind: 'mark', label: null, color: null };
+    function nextMark3d() {
+      if (S.phase !== 'go') return null;
+      const tg = target(); if (!tg) return null;
+      next3d.x = tg.x; next3d.y = tg.y; next3d.color = kind === 'night' ? '#fffbe0' : '#ffb547';
+      return next3d;
+    }
+    const chart3d = { cx: (S.chart.x0 + S.chart.x1) / 2, cy: (S.chart.y0 + S.chart.y1) / 2, half: (S.chart.x1 - S.chart.x0) / 2 };
+    const feed3d = {
+      venue: sceneVenue, wind, boats: [boat], me: boat, course: null, marks: [], layers: layers3d, state: S, assist, clsId, family: 'nav', classes: [clsId],
+      cam: { default: 'cockpit' }, mapWindow: chart3d, night: () => (kind === 'night' ? 1 : 0),
+      get t() { return env.t; },
+      hud: { nextMark: nextMark3d, place() { return 0; }, raceT() { return S.time; }, noGo() { return false; }, laylines() { return null; } },
+    };
+    function view3dFeed() { return feed3d; }
+
     function destroy() {
+      if (KOS.View3D) KOS.View3D.detach();
       for (const k in handlers) KOS.Events.off(k, handlers[k]);
       window.removeEventListener('keydown', onKey);
       host.layer.removeEventListener('wheel', onWheel);
@@ -1430,7 +1488,7 @@
     }
     function pause() { try { KOS.Audio.ambient(null); } catch (e) { /* optional */ } }
     function resume() { ambient(); }
-    function onResize() { scene.resize(); applyZoom(); layoutPanels(); S.chartT = 0; }
+    function onResize() { scene.resize(); applyZoom(); layoutPanels(); S.chartT = 0; if (KOS.View3D) KOS.View3D.resize(); }
 
     // ---- test hooks
     let autopilot = null, autoKey = '';
@@ -1451,6 +1509,8 @@
       scene.fixedZoom = null;
     }
 
-    return { start, update, render, destroy, pause, resume, onResize, boat, scene, state: S, ctrl, setAutopilot, skipIntro, get controls() { return controls; } };
+    const inst = { start, update, render, destroy, pause, resume, onResize, boat, scene, state: S, ctrl, setAutopilot, skipIntro, view3dFeed, debug: { rockPoints, shoals: () => S.shoals.map(rockPoints) }, get controls() { return controls; } };
+    if (v3d) KOS.View3D.attach(inst, host);
+    return inst;
   }
 })(typeof window !== 'undefined' ? window : globalThis);
