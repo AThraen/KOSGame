@@ -419,7 +419,13 @@
   function frameOf(scn) {
     const venue = venueOf(scn.venue);
     let C0 = scn.at, rot = scn.rot || 0;
-    const laneById = id => (venue.lanes || []).find(l => l.id === id) || ((KOS.World.global && KOS.World.global.lanes) || []).find(l => l.id === id);
+    // the baked true map has no lanes yet (world-true.js lanes: []): the ferry and ship scenarios used to crash there. Same stand-ins as nav.js uses: the Kalkbrænderiløbet axis (KOS.World.chanX) and the sound ferry fallback line
+    const laneFallback = id => {
+      if (id === 'kalk' && KOS.World.chanX) return { id, width: 120, points: [[640, 900], [KOS.World.chanX(100), 100], [KOS.World.chanX(-1460), -1460]] };
+      const ff = id === 'ferry' ? KOS.World.anchor('global', 'nav.sound.ferryFallback') : null;
+      return ff ? { id, width: 140, points: [[ff.a.x, ff.a.y], [ff.b.x, ff.b.y]] } : undefined;
+    };
+    const laneById = id => (venue.lanes || []).find(l => l.id === id) || ((KOS.World.global && KOS.World.global.lanes) || []).find(l => l.id === id) || laneFallback(id);
     if (scn.lane) {
       const ln = laneById(scn.lane);
       const pts = ln.points;

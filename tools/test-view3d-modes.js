@@ -3349,8 +3349,6 @@ async function partM11(browser, srv, BASE) {
     // the question card slides in over 0.4 s of wall time and rowschool frames the situation around its box (getBoundingClientRect): no animation, so the camera is a function of sim time only
     { const st = document.createElement('style'); st.textContent = '*, *::before, *::after { animation: none !important; transition: none !important; }'; document.head.appendChild(st); }
     if (scen) KOS.Activities.get(actId).params.scenarios = scen;
-    // the baked true map has no lanes yet (world-true.js lanes: [], true-scale step 5), and the ferry / ship scenarios (sh1, sh2) are laid on the lanes kalk and ferry: give the test page the legacy lanes (the vessels and the corridor do not care where the water is)
-    { const g = KOS.World.global, cx = KOS.World.chanX; if (g && !(g.lanes || []).length) KOS.World.global = Object.assign({}, g, { lanes: [{ id: 'kalk', kind: 'channel', width: 120, points: [[640, 900], [cx(100), 100], [cx(-1460), -1460]] }, { id: 'ferry', kind: 'ferry', width: 140, points: [[790, -240], [cx(-650), -650], [cx(-1300), -1300], [1250, -1600], [2000, -2150], [3000, -2350], [3200, -3700]] }] }); }
     KOS.App.play(actId, { force: true }); const i = KOS.App.run.inst; cancelAnimationFrame(KOS.App.run.raf); KOS.App.run.host.finish = () => {};
     window.__rs = { i, S: i.state };
     window.__go = async (n, render) => { for (let k = 0; k < n; k++) { i.update(KOS.DT); if (render && k % 6 === 0) i.render(0.5); } };
