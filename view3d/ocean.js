@@ -155,7 +155,7 @@ const WAVE_GLSL = seaGLSL(10) + SEA_VAR_DECL;
 const FE_VERTEX = SEA_VARY ? 'vec2 fe = seaFE(wp.xz); vSeaFE = fe;' : 'vec2 fe = seaFE(wp.xz);';
 const feFragment = p => SEA_VARY ? 'vSeaFE' : 'seaFE(' + p + ')';
 
-function reflectWater(waves, sunDir, normals, textureSize, wantJpg) {
+function reflectWater(waves, sunDir, normals, textureSize, wantJpg, foamMode) {
   const geo = polarGrid(190, 256, 0.25, 16000);
   const water = new Water(geo, {
     textureWidth: textureSize, textureHeight: textureSize,
@@ -199,7 +199,17 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg) {
       'vec3 scatter = max( 0.0, dot( surfaceNormal, eyeDirection ) ) * waterColor;',
       `vec3 scatter = max( 0.0, dot( surfaceNormal, eyeDirection ) ) * waterColor;
         float crest = clamp(hs.x * 4.0 + 0.3, 0.0, 1.0);
-        scatter += waterColor * vec3(0.25, 0.55, 0.45) * crest * max(0.0, dot(normalize(vec3(-sunDirection.x, 0.4, -sunDirection.z)), eyeDirection) * -1.0 + 0.6);`
+        scatter += waterColor * vec3(0.25, 0.55, 0.45) * crest * max(0.0, dot(normalize(vec3(-sunDirection.x, 0.4, -sunDirection.z)), eyeDirection) * -1.0 + 0.6);
+        // whitecaps (R3c, spec 3.5): foam where the local wave is high for the local sea, scaled by the wind-gated white amount
+        vec2 wh = seaWhite(${feFragment('worldPosition.xz')});
+        float foam = wh.x * smoothstep(0.45, 0.9, hs.x / (0.45 * wh.y + 0.02)) * (1.0 - smoothstep(300.0, 2500.0, dist0));
+        ${foamMode === 'noise' ? 'foam *= clamp(0.35 + 1.1 * (noise.x + 0.5), 0.0, 1.0);' : ''}
+        foam = clamp(foam, 0.0, 1.0);`
+    )
+    .replace(
+      'vec3 outgoingLight = albedo;',
+      `albedo = mix(albedo, vec3(0.9), foam * 0.85);
+        vec3 outgoingLight = albedo;`
     );
   m.needsUpdate = true;
   const swapNormals = t => { m.uniforms.normalSampler.value = t; };
@@ -215,8 +225,12 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg) {
   return water;
 }
 
-function shaderWater(waves, sunDir, flat, fog) {
+function shaderWater(waves, sunDir, flat, fog, foamMode) {
   const geo = flat ? polarGrid(60, 64, 0.5, 16000) : polarGrid(120, 128, 0.35, 16000);
+  // foam: 'tint' (flat: no per-fragment height) lightens the colour by 0.06 + 0.1 * white with a slow shimmer; otherwise the plain height threshold (tests)
+  const foamBlock = foamMode === 'tint'
+    ? 'vec2 wh = seaWhite( vec2( seaO.x, 1.0 ) ); col += vec3( 0.06 + 0.1 * wh.x ) * ( 0.85 + 0.15 * sin( wTime * 0.7 + vW.x * 0.013 + vW.z * 0.011 ) ) * ( 1.0 - fres );'
+    : 'vec3 hs2 = waveHSFE( vW.xz, 1.0 - smoothstep( 200.0, 2500.0, d ), ' + feFragment('vW.xz') + ' ); vec2 wh = seaWhite( ' + feFragment('vW.xz') + ' ); float foam = wh.x * smoothstep( 0.45, 0.9, hs2.x / ( 0.45 * wh.y + 0.02 ) ) * ( 1.0 - smoothstep( 300.0, 2500.0, d ) ); col = mix( col, vec3( 0.9 ), clamp( foam, 0.0, 1.0 ) * 0.85 );';
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       ...waves.attach(THREE), wTime: { value: 0 }, camPos: { value: new THREE.Vector3() },
@@ -259,6 +273,7 @@ function shaderWater(waves, sunDir, flat, fog) {
         if ( flatMode < 0.5 ) col += sunCol * pow( max( dot( r, sunDir ), 0.0 ), 220.0 ) * 1.4;
         float f = 1.0 - exp( -pow( d * fogDensity, 2.0 ) );
         col = mix( col, fogColor, clamp( f, 0.0, 1.0 ) );
+        ${foamBlock}
         col *= 2.2; // the renderer's exposure (0.5, tuned for the lit scene) would leave this unlit shader dark
         gl_FragColor = vec4( col, 1.0 );
         #include <tonemapping_fragment>
@@ -280,8 +295,8 @@ function shaderWater(waves, sunDir, flat, fog) {
 
 function createWater({ waves, sunDir, preset, fog, normals }) {
   const w = preset.water === 'reflect'
-    ? reflectWater(waves, sunDir, normals || waterNormals(), Math.max(128, 1024 * (preset.reflectRes || 0.5) | 0), normals ? null : fn => { waiting.add(fn); })
-    : shaderWater(waves, sunDir, preset.water === 'flat', fog);
+    ? reflectWater(waves, sunDir, normals || waterNormals(), Math.max(128, 1024 * (preset.reflectRes || 0.5) | 0), normals ? null : fn => { waiting.add(fn); }, preset.foam || 'plain')
+    : shaderWater(waves, sunDir, preset.water === 'flat', fog, preset.foam || 'tint');
   w.renderOrder = 2;
   return w;
 }

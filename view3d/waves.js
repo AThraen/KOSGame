@@ -132,6 +132,18 @@ export function seaGLSL(n) {
     for (int i = 0; i < ${NW}; i++) A[i] = min(waveA[i].w * w[i] * hw / (4.0 * sig), 0.28 / waveA[i].z) * (waveB[i].w < ${SHORT_LAM}.0 ? seaS.x : 1.0);
     for (int i = ${NW}; i < ${n}; i++) A[i] = waveA[i].w * hsS;
   }
+  // whitecap amount and local significant height at a point (spec 2.2 / 3.5): white = smoothstep(11, 20, kn) * smoothstep(0.15, 0.6, HsW), scaled by seaS.y (reduced motion 0.5); the old uniform ocean has none
+  vec2 seaWhite(vec2 fe) {
+    if (seaO.w > 0.5) return vec2(0.0, 0.5);
+    float U = max(0.5, seaU.y);
+    float Fp = seaO.x + (fe.x - seaO.x) * seaU.w;
+    float Es = 1.0 + (fe.y - 1.0) * seaU.w;
+    float hw = min(0.0016 * U * sqrt(Fp / 9.81), 0.21 * U * U / 9.81) * seaU.z;
+    float hsS = seaO.z * Es;
+    float hs = sqrt(hw * hw + hsS * hsS);
+    if (hs > seaO.y) { float c = seaO.y / hs; hw *= c; hs = seaO.y; }
+    return vec2(smoothstep(11.0, 20.0, U * 1.9438) * smoothstep(0.15, 0.6, hw) * seaS.y, hs);
+  }
   // height and slope (dh/dx, dh/dz) of the wave sum, lattice values given
   vec3 waveHSFE(vec2 p, float fadeK, vec2 fe) {
     float A[${n}];

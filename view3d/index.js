@@ -211,6 +211,7 @@ export function create(host, feed, opts) {
   }
 
   // one boat: hull on the waves, sail from the physics, wake and spray at the presets that have them (all visual, nothing written back)
+  const seaOut = { hs: 0, white: 0, dir: 0 };
   function poseBoat(b, v, dt, t, dist) {
     const m = v.model;
     m.root.visible = true;
@@ -226,7 +227,7 @@ export function create(host, feed, opts) {
     const len = (b.cls && b.cls.length) || 2.31, thr = rib ? Math.abs(b.throttle || 0) : 0;
     const planeK = rib ? (m.info && m.info.planeK ? m.info.planeK() : (b.planing ? 1 : 0)) : 0; // 0..1, eased by the model
     if (v.wake) v.wake.update(dt, t, { x: b.x, z: b.y, heading: b.heading, speed: sp, sternX: b.x - fx * len / 2, sternZ: b.y - fy * len / 2, size: 1 + 0.6 * planeK, wash: thr > 0.02 ? Math.min(1, 0.3 + thr) : 0 });
-    if (v.spray) v.spray.update(dt, { bowX: b.x + fx * len / 2, bowY: m.pose.heave + (rib ? 0.3 : 0.15), bowZ: b.y + fy * len / 2, fwdX: fx, fwdZ: fy, rx: -fy, rz: fx, speed: sp, slam: Math.min(1, m.slam), spread: rib ? 0.62 : 0.4, back: rib ? 0.9 : 0 });
+    if (v.spray) v.spray.update(dt, { white: waves.sample(b.x + fx * len / 2, b.y + fy * len / 2, seaOut).white, bowX: b.x + fx * len / 2, bowY: m.pose.heave + (rib ? 0.3 : 0.15), bowZ: b.y + fy * len / 2, fwdX: fx, fwdZ: fy, rx: -fy, rz: fx, speed: sp, slam: Math.min(1, m.slam), spread: rib ? 0.62 : 0.4, back: rib ? 0.9 : 0 });
   }
   // a stand-in for the player's model when `me` is a hidden anchor and the feed names no visible camera focus: just a pose for the camera
   const anchor = { root: new THREE.Object3D(), head: new THREE.Vector3(0, 1.2, 0), pose: { heave: 0 } };

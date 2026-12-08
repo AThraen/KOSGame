@@ -107,7 +107,7 @@ export function createSpray(scene) {
   function update(dt, s) {
     // s: {bowX, bowY, bowZ, fwdX, fwdZ, rx, rz, speed, slam, spread (lateral offset of the two emitters, default 0.4: a RIB passes the offset of its two bow tubes), back (metres aft of the bow, default 0)}
     const spreadX = s.spread == null ? 0.4 : s.spread, back = s.back || 0;
-    const rate = Math.max(0, s.speed - 1.2) * 18 + s.slam * 120;
+    const rate = Math.max(0, s.speed - 1.2) * 18 + s.slam * 120 + (s.white > 0 ? s.white * 25 : 0); // R3c: whitecap sea (wind-gated white 0..1) adds a steady toss of spray at the bow
     let n = rate * dt + Math.random();
     while (n-- >= 1) {
       const side = Math.random() < 0.5 ? -1 : 1;
