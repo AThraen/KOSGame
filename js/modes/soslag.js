@@ -998,6 +998,9 @@
         onFoul(Object.assign({ offender: off, victim: vic, rule: 'R10', contact: true, reasonKey: 'rules.reason.R10', reasonVars: {} }, extra)); },
       jump(sec) { const n = Math.round(sec / KOS.DT); for (let i = 0; i < n && !S.done; i++) simStep(KOS.DT); },
       end() { finishRound(SL.endCheck(me.wet, opp.wet, true)); },
+      // TEMPORARY (fixture-only commit, tools/capture-soslag-golden.js): the closure-local endPoint with the wind samples it read and the scratch jet it left behind
+      endPoint(j, tgt) { const seq = [], at = wind.at; wind.at = (x, y) => { const w = at.call(wind, x, y); seq.push({ dir: w.dir, speed: w.speed }); return w; };
+        try { const t = endPoint(j, tgt); return { t, x: SJ.x, y: SJ.y, z: SJ.z, vx: SJ.vx, vy: SJ.vy, vz: SJ.vz, px: SJ.px, py: SJ.py, pz: SJ.pz, age: SJ.age, wind: seq }; } finally { wind.at = at; } },
     };
 
     return { start, update, render, destroy, pause, resume, onResize, boat: me, boats, scene, state: S, ctrl, setAutopilot, skipIntro, debug, get controls() { return controls; } };
