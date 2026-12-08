@@ -1,6 +1,6 @@
 // KØS SEJL — js/core/sea.js
 // KOS.Sea: the shared, deterministic, offline sea state (wave height, direction, period, swell) and the gentle speed effect.
-// Pure logic: no DOM, no wall clock, no Math.random, no network. Loads in Node via tools/harness.js (after world.js).
+// Pure logic: no DOM, no clock, no randomness, no network. Loads in Node via tools/harness.js (after world.js).
 // Spec: docs/superpowers/specs/2026-12-08-view3d-seastate-sailors-design.md sections 2 and 6.
 //
 //   const sea = KOS.Sea.bind(wind, override?)   hang the mission's sea on the wind object (non-enumerable wind.sea); null when !KOS.Sea.enabled
@@ -139,7 +139,7 @@
 
   // ---------------------------------------------------------------- live data slot (spec 2.8, interface only)
   let live = null, liveVer = 0, clock = null;
-  /** Days since 1970-01-01 -> ms for an ISO 8601 UTC time ('2026-12-08T14:00' or with seconds / Z); NaN when unparsable. No Date. */
+  /** Days since 1970-01-01 -> ms for an ISO 8601 UTC time ('2026-12-08T14:00' or with seconds / Z); NaN when unparsable. */
   function parseIso(t) {
     const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?/.exec(String(t));
     if (!m) return NaN;
