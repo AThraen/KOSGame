@@ -250,7 +250,23 @@
   }
   function pointInPoly(x, y, poly) { let ins = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const xi = poly[i][0], yi = poly[i][1], xj = poly[j][0], yj = poly[j][1]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) ins = !ins; } return ins; }
   function polyDist(x, y, pts) { let d = Infinity; for (let i = 1; i < pts.length; i++) d = Math.min(d, U.segDistance(x, y, pts[i - 1].x, pts[i - 1].y, pts[i].x, pts[i].y)); return d; }
-  const fmtDec = (v, n) => { const s = v.toFixed(n == null ? 1 : n); return KOS.I18n.lang === 'en' ? s : s.replace('.', ','); };
+  function polyDistToEdge(x, y, poly) { let d = Infinity; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) d = Math.min(d, U.segDistance(x, y, poly[j][0], poly[j][1], poly[i][0], poly[i][1])); return d; }
+  // The rocks of one shoal (pure, seeded U.rng(si*13+3) exactly like the 2D world overlay always did; the 3D `depth` layer shows the very same points): [{x, y, r, ph, rot}], none for a shoal
+  // without `rocks`. Guarded by tools/fixtures/nav-rocks-golden.json (captured from the code before this extraction). S.rocks is an unused empty array: never read it.
+  function rockPoints(s, si) {
+    const out = [];
+    if (!s || !s.rocks) return out;
+    const pb = KOS.U.polyBounds ? KOS.U.polyBounds(s.poly) : null; if (!pb) return out;
+    const rr = U.rng(si * 13 + 3);
+    for (let i = 0, k = 0; i < s.rocks && k < 400; k++) {
+      const x = U.lerp(pb.x0, pb.x1, rr()), y = U.lerp(pb.y0, pb.y1, rr());
+      if (!pointInPoly(x, y, s.poly)) continue;
+      if (!s.reef && polyDistToEdge(x, y, s.poly) > 30) continue;
+      out.push({ x, y, r: (s.reef ? 1.6 : 1.1) + rr() * 1.8, ph: rr() * TAU, rot: rr() * TAU }); i++;
+    }
+    return out;
+  }
+  const fmtDec =(v, n) => { const s = v.toFixed(n == null ? 1 : n); return KOS.I18n.lang === 'en' ? s : s.replace('.', ','); };
 
   // Kalkbrænderiløbet axis (anchor 'nav.channel' + KOS.World.chanX): s = metres along the channel outwards from y = y0, off = metres to the east side.
   // Built when a nav activity starts (createNav), never at load: the world variant can change after this file is loaded.
@@ -296,6 +312,7 @@
 
   // ======================================================================== 3. the mode
   KOS.Modes.register('nav', { kind: 'sea', create(host, activity) { return createNav(host, activity); } });
+  KOS.NavMode = { rockPoints }; // pure helper the 3D depth layer's feed and the golden test use
 
   function createNav(host, activity) {
     const P = Object.assign({ kind: 'buoys', venue: 'harbor', windDeg: 270, windKn: 9, gust: 0.25, shift: 0.15, seed: 1 }, activity.params || {});
@@ -1061,18 +1078,7 @@
 
     // ==================================================================== drawing: world overlay (meters)
     const rockCache = [];
-    S.shoals.forEach((s, si) => {
-      if (!s.rocks) return;
-      const pb = KOS.U.polyBounds ? KOS.U.polyBounds(s.poly) : null; if (!pb) return;
-      const rr = U.rng(si * 13 + 3);
-      for (let i = 0, k = 0; i < s.rocks && k < 400; k++) {
-        const x = U.lerp(pb.x0, pb.x1, rr()), y = U.lerp(pb.y0, pb.y1, rr());
-        if (!pointInPoly(x, y, s.poly)) continue;
-        if (!s.reef && polyDistToEdge(x, y, s.poly) > 30) continue;
-        rockCache.push({ x, y, r: (s.reef ? 1.6 : 1.1) + rr() * 1.8, ph: rr() * TAU, rot: rr() * TAU }); i++;
-      }
-    });
-    function polyDistToEdge(x, y, poly) { let d = Infinity; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) d = Math.min(d, U.segDistance(x, y, poly[j][0], poly[j][1], poly[i][0], poly[i][1])); return d; }
+    S.shoals.forEach((s, si) => { for (const r of rockPoints(s, si)) rockCache.push(r); });
 
     function drawWorld(ctx, sc) {
       const mpp = sc.mpp, tm = sc.t, v = sc.view;
