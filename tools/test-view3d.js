@@ -855,6 +855,69 @@ async function partB() {
     await ctx.close();
   }
 
+
+  // ---- R3c: whitecaps and the sea at every preset (spec 3.5): the sea looks bigger harbour < bay < Sound < storm (mean |Waves.height| and the luminance variance of the water, flat sky, no scenery),
+  // the bright-pixel fraction at white = 1 (22 kn storm) is more than 3 x the calm harbour's, and the water draws at high, med and low without a GL error or console error
+  async function seaFoam() {
+    const SC = [
+      { name: 'harbour', where: 'harbour', venue: 'harbor', kn: 8, ov: {} },
+      { name: 'bay', where: 'bay', venue: 'bay', kn: 12, ov: {} },
+      { name: 'sound', where: 'sound', venue: 'sound', kn: 14, ov: {} },
+      { name: 'storm', where: 'sound', venue: 'sound', kn: 22, ov: { k: 1.25 } },
+    ];
+    const res = {};
+    for (const q of ['high', 'med', 'low']) {
+      const errs = [], reqs = [];
+      const ctx = await browser.newContext(Object.assign({}, DESK));
+      await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const page = await openPage(ctx, BASE + '#perf=3&v3dq=' + q, errs, reqs);
+      await sail(page);
+      await tap(page); await waitActive(page, true);
+      await page.waitForFunction(() => window.__v3dView && window.__v3dView.debug.sceneryReady, null, { timeout: 30000 });
+      const rows = [];
+      for (const S of SC) {
+        rows.push(await page.evaluate(async S => {
+          const wind = KOS.App.run.inst.scene.wind, W = KOS.World, d = window.__v3dView.debug;
+          wind.setBase(0, S.kn); wind.sea.setOverride(Object.assign({ venue: S.venue, k: 1, swell: undefined }, S.ov));
+          const at = S.where === 'harbour' ? (W.anchor('pier', 'mooringBuoys', []).find(p => !KOS.Sea.solidAt(p.x, p.y)) || W.venues.pier.spawn)
+            : S.where === 'bay' ? (W.anchor('bay', 'schoolCentre', null) || W.anchor('bay', 'courseArea')) : (W.venues.sound.courseArea || W.anchor('sound', 'courseArea', null));
+          const THREE = await import('/view3d/vendor/three.module.min.js'), bg0 = d.scene.background;
+          d.scenery.group.visible = false; d.scene.background = new THREE.Color(0x6f95bf);
+          const c = document.getElementById('view3d-canvas'), p = document.createElement('canvas'); p.width = 320; p.height = 180;
+          const g = p.getContext('2d', { willReadFrequently: true }), gl = d.renderer.getContext();
+          let sv = 0, bright = 0, n = 0, hs = 0, white = 0, glErr = 0;
+          const looks = [20, 110, 200, 290];
+          for (let li = 0; li < looks.length; li++) {
+            const a = looks[li] * Math.PI / 180;
+            d.setPose({ x: at.x, y: at.y, eye: 2.6, tx: at.x + Math.sin(a) * 120, ty: at.y - Math.cos(a) * 120, th: 0.4, fov: 62 });
+            for (let i = 0; i < (li ? 6 : 90); i++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(li ? 0.05 : 0.5); }
+            if (!li) { const t = KOS.App.run.inst.state.time || 0, w = d.waves; let m = 0; for (let i = 0; i < 20; i++) for (let j = 0; j < 20; j++) { hs += Math.abs(w.height(at.x + (i - 10) * 7, at.y + (j - 10) * 7, t)); m++; } hs /= m; white = w.sample(at.x, at.y, null).white; }
+            window.__v3dView.frame(0.05);
+            for (let e = gl.getError(); e; e = gl.getError()) glErr++;
+            g.drawImage(c, 0, 0, 320, 180);
+            const px = g.getImageData(0, 120, 320, 60).data; let s = 0, s2 = 0, k = 0, b = 0;
+            for (let i = 0; i < px.length; i += 4) { const l = px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11; s += l; s2 += l * l; k++; if (l > 125) b++; }
+            sv += s2 / k - (s / k) * (s / k); bright += b / k; n++;
+          }
+          d.scenery.group.visible = true; d.scene.background = bg0; d.setPose(null);
+          return { name: S.name, hs, white, lumVar: sv / n, bright: bright / n, glErr };
+        }, S));
+      }
+      res[q] = rows;
+      const r = rows.find(x => x.name === 'storm'), cm = rows.find(x => x.name === 'harbour');
+      ok(rows.every(x => x.glErr === 0) && errs.length === 0, 'sea at ' + q + ': water draws harbour and storm, no GL error and no console error' + (errs.length ? ' (' + errs.slice(0, 3).join(' | ') + ')' : ''));
+      ok(r.white > 0.9 && cm.white === 0, 'sea at ' + q + ': storm white ' + r.white.toFixed(2) + ' (> 0.9), calm harbour ' + cm.white.toFixed(2));
+      if (q !== 'low') {
+        const h = rows.map(x => x.hs), v = rows.map(x => x.lumVar);
+        ok(h[0] < h[1] && h[1] < h[2] && h[2] < h[3], 'sea at ' + q + ': mean |Waves.height| ordered harbour < bay < Sound < storm (' + h.map(x => x.toFixed(3)).join(' < ') + ' m)');
+        ok(v[0] < v[1] && v[1] < v[2] && v[2] < v[3], 'sea at ' + q + ': rendered luminance variance ordered harbour < bay < Sound < storm (' + v.map(x => x.toFixed(0)).join(' < ') + ')');
+      }
+      if (q !== 'low') ok(r.bright > 3 * Math.max(cm.bright, 0.001), 'sea at ' + q + ': bright-pixel fraction at white = 1 (' + (r.bright * 100).toFixed(2) + ' %) is more than 3 x the calm frame (' + (cm.bright * 100).toFixed(2) + ' %)');
+      await ctx.close();
+    }
+  }
+
+  if (process.env.V3D_ONLY_FOAM) { await seaFoam(); await browser.close(); await srv.close(); if (fails) process.exit(1); console.log('foam only: done'); return; }
   if (process.env.V3D_ONLY_PARITY) { await waveParity(); await browser.close(); await srv.close(); if (fails) process.exit(1); console.log('parity only: done'); return; }
 
   // ---- M1b: per-family remembered choice, the legacy boolean, button order, and the suspend sequence (view3d modes spec 3.3, 4.3, 4.4)
@@ -1572,6 +1635,7 @@ async function partB() {
     }
 
     await waveParity();
+    await seaFoam();
     await m1b();
     await s10();
 

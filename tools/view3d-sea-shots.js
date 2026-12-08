@@ -1,0 +1,90 @@
+// R3c review shots (developer aid): the 3D sea at five states, high quality, headless Chrome.
+//   r3-seas-harbour / bay / sound / storm (22 kn, k 1.25) / swell-cross (wind sea from 225, swell from 330)
+// Output: docs/superpowers/specs/view3d-shots/r3-seas-<name>.jpg and one metrics line per shot: mean |Waves.height| (m, 400 points around the eye)
+// and the luminance variance of the water band of the frame. The harbour < bay < Sound < storm ordering is asserted (exit code 1 when it fails).
+// usage: node tools/view3d-sea-shots.js [outDir] [--preset=high]
+const path = require('path');
+const fs = require('fs');
+const ROOT = path.resolve(__dirname, '..');
+const args = process.argv.slice(2), flag = (k, d) => { const a = args.find(x => x.startsWith('--' + k + '=')); return a ? a.slice(k.length + 3) : d; };
+const OUT = args.find(a => !a.startsWith('--')) || path.join(ROOT, 'docs', 'superpowers', 'specs', 'view3d-shots');
+const PRESET = flag('preset', 'high');
+
+// where: an anchor lookup resolved in the page; wind: knots and the direction it blows FROM (degrees); venue = the KOS.Sea venue row; ov = extra sea override
+const SHOTS = [
+  { name: 'harbour', where: 'harbour', venue: 'harbor', kn: 8, deg: 0, ov: {} },
+  { name: 'bay', where: 'bay', venue: 'bay', kn: 12, deg: 0, ov: {} },
+  { name: 'sound', where: 'sound', venue: 'sound', kn: 14, deg: 0, ov: {} },
+  { name: 'storm', where: 'sound', venue: 'sound', kn: 22, deg: 0, ov: { k: 1.25 } },
+  { name: 'swell-cross', where: 'sound', venue: 'sound', kn: 13, deg: 225, ov: { swell: { fromDeg: 330, hs: 0.9, tp: 6.5 } } },
+];
+
+(async () => {
+  const { chromium } = require(path.join(ROOT, 'node_modules', 'playwright'));
+  const { serve } = require(path.join(ROOT, 'tools', 'serve'));
+  const srv = await serve({ port: 0 });
+  fs.mkdirSync(OUT, { recursive: true });
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+  const page = await ctx.newPage();
+  const errs = [];
+  page.on('pageerror', e => { errs.push(e.message); console.error('pageerror', e.message); });
+  page.on('console', m => { if (m.type() === 'error') { errs.push(m.text()); console.error('console.error', m.text()); } });
+  await page.goto(srv.url + '?world=true#perf=3&v3dq=' + PRESET);
+  await page.waitForFunction(() => window.KOS && KOS.App && KOS.View3D, null, { timeout: 20000 });
+  await page.evaluate(() => { KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true }); KOS.App.play('sail.free.opti', { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro(); });
+  await page.waitForTimeout(500);
+  await page.click('.kc [data-btn="view3d"]');
+  await page.waitForFunction(() => KOS.View3D.active, null, { timeout: 30000 });
+  await page.waitForFunction(() => window.__v3dView && window.__v3dView.debug.sceneryReady, null, { timeout: 30000 });
+  const rows = [];
+  for (const S of SHOTS) {
+    await page.evaluate(({ S }) => {
+      const wind = KOS.App.run.inst.scene.wind, W = KOS.World;
+      wind.setBase(S.deg * Math.PI / 180, S.kn);
+      wind.sea.setOverride(Object.assign({ venue: S.venue, k: 1, swell: undefined }, S.ov));
+    }, { S });
+    const m = await page.evaluate(async ({ S }) => {
+      const W = KOS.World, d = window.__v3dView.debug;
+      const at = S.where === 'harbour' ? (W.anchor('pier', 'mooringBuoys', []).find(p => !KOS.Sea.solidAt(p.x, p.y)) || W.venues.pier.spawn)
+        : S.where === 'bay' ? (W.anchor('bay', 'schoolCentre', null) || W.anchor('bay', 'courseArea'))
+          : (W.venues.sound.courseArea || W.anchor('sound', 'courseArea', null));
+      const waves = d.waves, c = document.getElementById('view3d-canvas'), p = document.createElement('canvas'); p.width = 320; p.height = 180;
+      const g = p.getContext('2d', { willReadFrequently: true });
+      // the shot is taken first (look 20, away from the afternoon sun); the numbers then come from four looks 90 degrees apart over a flat sky with the scenery hidden: reflected clouds, buildings and
+      // the jetty would otherwise decide the luminance variance (sharp mirror images dominate a calm harbour), and the water's own shading is what is being compared
+      const THREE = await import('/view3d/vendor/three.module.min.js'), bg0 = d.scene.background, flat = new THREE.Color(0x6f95bf);
+      const looks = [20, 110, 200, 290], vars = [], brights = []; let url = '', hs = 0;
+      for (let li = 0; li < looks.length; li++) {
+        const a = looks[li] * Math.PI / 180, fx = Math.sin(a), fy = -Math.cos(a);
+        d.setPose({ x: at.x, y: at.y, eye: 2.6, tx: at.x + fx * 120, ty: at.y + fy * 120, th: 0.4, fov: 62 });
+        for (let i = 0; i < (li ? 6 : 90); i++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(li ? 0.05 : 0.5); } // the visual sea eases over ~10 s of game time; the lattice arrives meanwhile
+        if (!li) { const t = KOS.App.run.inst.state.time || 0; let n = 0; for (let i = 0; i < 20; i++) for (let j = 0; j < 20; j++) { hs += Math.abs(waves.height(at.x + (i - 10) * 7, at.y + (j - 10) * 7, t)); n++; } hs /= n; }
+        window.__v3dView.frame(0.05); g.drawImage(c, 0, 0, 320, 180);
+        if (!li) { url = c.toDataURL('image/jpeg', 0.9); d.scenery.group.visible = false; d.scene.background = flat; for (let i = 0; i < 3; i++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(0.05); } window.__v3dView.frame(0.05); g.drawImage(c, 0, 0, 320, 180); }
+        const W0 = 320, H0 = 60, px = g.getImageData(0, 120, W0, H0).data; // the lowest third: water only (the horizon is at the middle of the frame)
+        const L = new Float32Array(W0 * H0); for (let q = 0; q < L.length; q++) L[q] = px[q * 4] * 0.3 + px[q * 4 + 1] * 0.59 + px[q * 4 + 2] * 0.11;
+        let k = 0, bright = 0, sm = 0, sq = 0;
+        for (let q = 0; q < L.length; q++) { const l = L[q]; k++; sm += l; sq += l * l; if (l > 200) bright++; }
+        vars.push(sq / k - (sm / k) * (sm / k)); brights.push(bright / k); // lumVar: the variance of the luminance over the water band
+      }
+      d.scenery.group.visible = true; d.scene.background = bg0;
+      const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+      return { meanH: hs, lumVar: mean(vars), bright: mean(brights), white: waves.sample(at.x, at.y, null).white, url };
+    }, { S });
+    fs.writeFileSync(path.join(OUT, 'r3-seas-' + S.name + '.jpg'), Buffer.from(m.url.split(',')[1], 'base64'));
+    rows.push({ name: S.name, meanH: m.meanH, lumVar: m.lumVar });
+    console.log(S.name.padEnd(12), 'mean|h| ' + m.meanH.toFixed(3) + ' m', 'lum var ' + m.lumVar.toFixed(1), 'bright ' + (m.bright * 100).toFixed(2) + '%', 'white ' + m.white.toFixed(2));
+  }
+  await browser.close(); await srv.close();
+  const v = n => rows.find(r => r.name === n);
+  let bad = [];
+  for (const key of ['meanH', 'lumVar']) {
+    const o = ['harbour', 'bay', 'sound', 'storm'].map(n => v(n)[key]);
+    if (!(o[0] < o[1] && o[1] < o[2] && o[2] < o[3])) bad.push(key + ' not ordered: ' + o.map(x => x.toFixed(3)).join(' < '));
+  }
+  if (errs.length) bad.push(errs.length + ' console errors');
+  if (bad.length) { console.error('FAIL: ' + bad.join('; ')); process.exit(1); }
+  console.log('ok: mean height and luminance variance ordered harbour < bay < Sound < storm');
+})().catch(e => { console.error(e); process.exit(1); });
