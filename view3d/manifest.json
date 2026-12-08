@@ -1,5 +1,5 @@
 {
- "v3": "71edb8fd232c",
+ "v3": "341cdb1e60a5",
  "files": [
   "CREDITS.md",
   "boats/classes.json",
@@ -9,6 +9,7 @@
   "boats/ilca.js",
   "boats/j70.js",
   "boats/kit.js",
+  "boats/navlights.js",
   "boats/opti.js",
   "boats/registry.js",
   "boats/rib.js",

@@ -1102,6 +1102,60 @@ async function partA() {
     }
   }
 
+  // ---- M8a: light characters (Q family, LFl), the photosensitivity rule for lights (rate cap, reduced motion), the boats' navigation light spots (node, real three.js, no GL)
+  {
+    const LI = await loadEsm('view3d/lights.js'), NL = await loadEsm('view3d/boats/navlights.js');
+    const near = (a, b, e) => Math.abs(a - b) <= (e || 1e-9);
+    const q = LI.parseLight('Q'), vq = LI.parseLight('VQ'), uq = LI.parseLight('UQ'), q3 = LI.parseLight('Q(3) 10s'), q6 = LI.parseLight('Q(6)+LFl 15s'), lf = LI.parseLight('LFl 10s');
+    ok(q.kind === 'Q' && near(q.period, 1) && near(q.on, 0.5) && vq.kind === 'Q' && near(vq.period, 0.5) && uq.period >= 0.34 && uq.period < 0.5, 'M8a lights.js: Q flashes once a second, VQ twice, UQ (4 a second) is slowed to the cap (period ' + uq.period + ' s)');
+    ok(q3.n === 3 && q3.period === 10 && q6.n === 6 && q6.lfl && q6.period === 15 && lf.kind === 'Fl' && lf.period === 10 && lf.on === 2, 'M8a lights.js: the cardinal marks parse (Q(3) 10s, Q(6)+LFl 15s, LFl 10s: a 2 s long flash)');
+    ok(LI.lightOn(q3, 0.2) && LI.lightOn(q3, 2.2) && !LI.lightOn(q3, 0.7) && !LI.lightOn(q3, 3.6) && !LI.lightOn(q3, 9) && LI.lightOn(q3, 10.2), 'M8a lights.js: Q(3) 10s flashes three times, then is dark until the next group');
+    ok(LI.lightOn(q6, 5.2) && !LI.lightOn(q6, 6.2) && LI.lightOn(q6, 7) && LI.lightOn(q6, 8.4) && !LI.lightOn(q6, 9.2), 'M8a lights.js: Q(6)+LFl 15s: six quick flashes then one long flash');
+    ok(near(LI.parseLight('Fl W 0.1s').period, LI.RULES.minPeriod) && LI.parseLight('Fl 0s').kind === 'steady' && LI.parseLight('F').kind === 'steady', 'M8a lights.js: a period shorter than the cap is lengthened to it, 0 s and F stay steady');
+    // sample the drawn level at 60 Hz for 40 s of every light of the game (and the extremes): flashes per second, and under reduced motion no flash at all
+    const TEXTS = ['Fl W 3s', 'Fl R 3s', 'Fl G 3s', 'Iso W 4s', 'Oc W 6s', 'LFl 10s', 'Q', 'VQ', 'UQ', 'Q(3) 10s', 'Q(6)+LFl 15s', 'Q(9) 15s', 'Fl W 0.1s', 'Fl W 2s', 'Iso R 0.2s', 'Oc G 0.3s'];
+    const sample = (ch, red) => { const a = []; for (let k = 0; k < 2400; k++) a.push(LI.lightLevel(ch, k / 60 + 0.003, red)); return a; };
+    const rate = a => { const ups = []; for (let k = 1; k < a.length; k++) if (a[k - 1] < 0.5 && a[k] >= 0.5) ups.push(k / 60); let m = 0; for (let k = 0; k < ups.length; k++) { let n = 0; for (let j = k; j < ups.length && ups[j] < ups[k] + 1; j++) n++; m = Math.max(m, n); } return { ups: ups.length, per: m }; };
+    const step = a => { let m = 0; for (let k = 1; k < a.length; k++) m = Math.max(m, Math.abs(a[k] - a[k - 1])); return m; };
+    const bad = [], badRed = [], seen = {};
+    for (const tx of TEXTS) {
+      const ch = LI.parseLight(tx), n = sample(ch, false), r = rate(n), nr = sample(ch, true), sr = step(nr);
+      seen[tx] = r.per;
+      if (r.per > 3) bad.push(tx + ' ' + r.per);
+      const hold = ch.kind === 'Q' ? nr.every(v => v === 0.5) : sr <= 0.09 && nr.every(v => v >= 0 && v <= 1);
+      if (!hold) badRed.push(tx + ' step ' + sr.toFixed(3));
+    }
+    ok(bad.length === 0 && seen['Fl W 3s'] === 1 && seen.Q === 1 && seen.VQ === 2 && seen.UQ === 3, 'M8a lights: sampled at 60 Hz over 40 s, no light of ' + TEXTS.length + ' flashes more than 3 times in any second (Fl 3s ' + seen['Fl W 3s'] + ', Q ' + seen.Q + ', VQ ' + seen.VQ + ', UQ ' + seen.UQ + ')' + (bad.length ? ' BAD: ' + bad.join(', ') : ''));
+    ok(badRed.length === 0, 'M8a lights under reduced motion: Q / VQ / UQ held at exactly 50 percent, every other light moves by at most 0.09 per frame (a 300 ms ramp)' + (badRed.length ? ' BAD: ' + badRed.join(', ') : ''));
+    const fl = sample(LI.parseLight('Fl W 3s'), true), flN = sample(LI.parseLight('Fl W 3s'), false);
+    ok(Math.max(...fl) > 0.99 && rate(fl).ups >= 13 && rate(fl).ups <= 14 && rate(flN).ups >= 13, 'M8a lights: Fl 3s keeps blinking under reduced motion (' + rate(fl).ups + ' slow pulses in 40 s, peak ' + Math.max(...fl).toFixed(2) + ')');
+    ok(!LI.reducedMotion(), 'M8a lights.js: reducedMotion() is false without storage');
+    // flash.js (the storm burst and the halloween burst share it) under the same sampling: the rate cap holds when strikes are forced every 0.1 s
+    {
+      const F = await loadEsm('view3d/flash.js');
+      for (const red of [false, true]) {
+        const f = F.createFlash(() => red), lv = []; let raw = 0;
+        for (let k = 0; k < 600; k++) { raw = k % 6 === 0 ? 1 : Math.max(0, raw - 0.15); lv.push(f.step(1 / 60, raw)); }
+        const r = rate(lv), st = step(lv);
+        ok(red ? lv.every(v => v <= 0.4001) && r.ups === 0 && st <= 0.08 : r.per <= 3 && st <= 0.26 && Math.max(...lv) > 0.9, 'M8a flash.js ' + (red ? 'under reduced motion: a soft swell (peak ' + Math.max(...lv).toFixed(2) + ', step ' + st.toFixed(3) + ')' : 'burst: at most ' + r.per + ' a second under forced strikes, step ' + st.toFixed(2)));
+      }
+    }
+    // navigation light spots: red port, green starboard, white stern; the RIB and the keelboats add a masthead light
+    const spot = (id, L, B, extra) => NL.navLightSpots({ cls: Object.assign({ id, length: L, beam: B }, extra || {}) });
+    const o = spot('opti', 2.31, 1.13), h = spot('hboat', 8.28, 2.18, { keel: true }), j = spot('j70', 6.9, 2.5, { keel: true }), r = spot('rib', 4.8, 2, { motor: { maxKn: 28 } });
+    const has = (s, c, f) => s.filter(x => x.c === c && f(x)).length;
+    ok(o.length === 3 && has(o, 'r', x => x.x < 0 && x.z < 0) === 1 && has(o, 'g', x => x.x > 0 && x.z < 0) === 1 && has(o, 'w', x => x.x === 0 && x.z > 0) === 1, 'M8a nav lights: a dinghy has red to port (-x) at the bow, green to starboard, white at the stern (3 lights)');
+    ok(h.length === 4 && j.length === 4 && r.length === 4 && has(h, 'w', x => x.y > 9) === 1 && has(j, 'w', x => x.y > 9) === 1 && has(r, 'w', x => x.y > 2 && x.y < 3) === 1, 'M8a nav lights: the H-boat, the J/70 and the RIB carry a fourth, masthead light (' + h[3].y + ', ' + j[3].y + ', ' + r[3].y + ' m)');
+    {
+      const root = new THREE.Group(), view = { root };
+      NL.attachNavLights(THREE, view, { cls: { id: 'hboat', length: 8.28, beam: 2.18, keel: true } });
+      const g = view.navLights; let lights = 0, meshes = 0, sprites = 0; g.traverse(x => { if (x.isLight) lights++; if (x.isMesh) meshes++; if (x.isSprite) sprites++; });
+      view.setNight(0); const a0 = g.visible; view.setNight(0.3); const a1 = g.visible; view.setNight(0.31); const a2 = g.visible; view.setNight(1); const a3 = g.visible; view.setNight(0); const a4 = g.visible;
+      ok(!a0 && !a1 && a2 && a3 && !a4 && lights === 0 && meshes === 4 && sprites === 4 && root.children.length === 1, 'M8a nav lights: the group shows above night 0.3 only; four lamps and four glow sprites, no PointLight');
+      const again = NL.attachNavLights(THREE, view, {}); ok(again === view && root.children.length === 1, 'M8a nav lights: attaching twice adds nothing');
+    }
+  }
+
   // ---- draw-cost budget skeleton (grows with every mode step): the base race scene sets the bar
   ok(C.IDS.join() === 'cockpit,chase,tv' && C.NEAR.chase === 0.35 && C.NEAR.cockpit === 0.08 && C.NEAR.tv === 1.2, 'NEAR planes unchanged (cockpit 0.08, chase 0.35, TV 1.2)');
 }
@@ -2271,6 +2325,111 @@ async function partB() {
         const same = JSON.stringify(off.out) === JSON.stringify(on.out), last = off.out[off.out.length - 1];
         ok(on.active === true && on.layers === 5 && off.active === false && off.out.length === 150 && same && off.perr.length === 0 && on.perr.length === 0, 'M7 B: trace equality ' + id + ': 150 s of sim time, 3D off and on give the same RIB, dinghies, line, score and state at every second (' + off.out.length + ' samples, ' + on.layers + ' layers; ended ' + off.phase + ', ' + last[15] + ' on the line)' + (same ? '' : ' first difference at sample ' + off.out.findIndex((q, k) => JSON.stringify(q) !== JSON.stringify(on.out[k]))));
       }
+    }
+
+    // ---- M8a: the night preset (modes spec 7.3), driven by a test feed night:()=>1 over a race (the real view, fixed pose, GPU)
+    {
+      const reqs8 = [], errs8 = [];
+      const c8 = await browser.newContext({ viewport: { width: 1000, height: 600 } });
+      await c8.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const pg = await c8.newPage();
+      pg.on('pageerror', e => errs8.push('pageerror: ' + e.message));
+      pg.on('console', m => { if (m.type() === 'error') errs8.push('console.error: ' + m.text()); });
+      pg.on('request', r => reqs8.push(r.url()));
+      await pg.goto(BASE);
+      await pg.waitForFunction(() => window.KOS && KOS.App && KOS.Perf && KOS.View3D, null, { timeout: 20000 });
+      await pg.evaluate(async () => {
+        KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, view3dBy: {}, view3dCamBy: {}, reducedMotion: false });
+        KOS.App.play('race.opti.3', { force: true }); const i = KOS.App.run.inst; i.skipIntro(); cancelAnimationFrame(KOS.App.run.raf); KOS.App.run.host.finish = () => {};
+        for (let k = 0; k < 5; k++) i.update(KOS.DT);
+        window.__night = 0; window.__lantern = null; window.__t = null; window.__marks = null;
+        const orig = i.view3dFeed.bind(i);
+        i.view3dFeed = () => { const f = Object.assign({}, orig(), { night: () => window.__night, lantern: window.__lantern || undefined }); if (window.__t != null) f.t = window.__t; if (window.__marks) f.layers = [{ key: 'nm', type: 'marks', list: window.__marks }]; return f; };
+        KOS.View3D.set(true);
+        for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50));
+        for (let k = 0; k < 20; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+        await window.__v3dView.debug.sceneryReady;
+      });
+      // one fixed-pose shot: draw calls, triangles, mean colour, the lighting numbers and the night parts
+      const shot = (preset, n, lantern) => pg.evaluate(async ([preset, n, lantern]) => {
+        const v = window.__v3dView, i = KOS.App.run.inst, b = i.boat; if (v.preset !== preset) v.setQuality(preset);
+        window.__night = n; window.__lantern = lantern;
+        v.debug.setPose({ x: b.x - 7 * Math.sin(b.heading), y: b.y + 7 * Math.cos(b.heading), eye: 3, tx: b.x, ty: b.y, th: 0.8, fov: 70 });
+        for (let k = 0; k < 15; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+        const r = v.debug.renderer.info.render, c = v.debug.renderer.domElement, s = document.createElement('canvas'); s.width = 64; s.height = 40; const g = s.getContext('2d'); g.drawImage(c, 0, 0, 64, 40);
+        const d = g.getImageData(0, 0, 64, 40).data; let m = [0, 0, 0]; for (let k = 0; k < d.length; k += 4) { m[0] += d[k]; m[1] += d[k + 1]; m[2] += d[k + 2]; } m = m.map(x => x / (d.length / 4));
+        const sc = v.debug.scene, pls = []; sc.traverseVisible(o => { if (o.isPointLight) pls.push(o.name || 'pl'); });
+        let water = null; sc.traverse(o => { if (!water && o.material && o.material.uniforms && o.material.uniforms.sunDirection) water = o; });
+        const sprites = { glow: 0, all: 0 }; if (v.debug.scenery) v.debug.scenery.group.traverse(o => { if (o.isSprite && o.visible && /-glow$/.test(o.name)) sprites.glow++; });
+        let win = 0; if (v.debug.scenery) v.debug.scenery.group.traverse(o => { if (o.isMesh && o.material && o.material.emissiveMap) win++; });
+        const boats = []; for (const [bb, vw] of v.debug.views) boats.push({ me: bb === i.boat, lit: !!(vw.model.navLights && vw.model.navLights.visible), has: !!vw.model.navLights });
+        return { preset: v.preset, calls: r.calls, tris: r.triangles, mean: m, sky: v.debug.sky, night: v.debug.night, pls, moonY: water ? water.material.uniforms.sunDirection.value.y : null, glow: sprites.glow, winLit: win, boats };
+      }, [preset, n, lantern]);
+      const lum = s => (s.mean[0] + s.mean[1] + s.mean[2]) / 3;
+      const D = await shot('high', 0, null);
+      ok(D.preset === 'high' && D.night.live === false && D.night.starCount === 0 && D.glow === 0 && D.winLit === 0 && D.boats.every(x => !x.lit && x.has) && D.sky.bg === 1 && D.sky.sun === 2.4 && D.sky.exposure === 0.5, 'M8a B: day (night absent in effect, 0): no night parts exist, no glow sprite shows, no lit window, no nav light, the day sky numbers (sun 2.4, exposure 0.5)');
+      const N = await shot('high', 1, null);
+      ok(N.night.live && N.night.stars && N.night.starCount === 800 && N.night.moonLight && Math.abs(N.night.moonIntensity - 2.4 * 0.18) < 1e-6 && N.night.skyNight, 'M8a B: high at night: 800 stars, the moon light x0.18 (' + N.night.moonIntensity.toFixed(3) + '), the dusk sky baked for sun -8 degrees');
+      ok(Math.abs(N.sky.sun - 2.4 * 0.05) < 1e-9 && Math.abs(N.sky.hemi - 0.5 * 0.25) < 1e-9 && N.sky.fogDensity > D.sky.fogDensity * 1.5 && N.sky.fog !== D.sky.fog && (N.sky.fog & 0xff) > (N.sky.fog >> 16) && N.sky.exposure > D.sky.exposure, 'M8a B: high at night: sun x0.05 (' + N.sky.sun.toFixed(3) + '), hemisphere x0.25 (' + N.sky.hemi.toFixed(3) + '), denser dark blue fog (' + D.sky.fogDensity + ' -> ' + N.sky.fogDensity + ', ' + N.sky.fog.toString(16) + ')');
+      ok(Math.abs(N.moonY - Math.sin(32 * Math.PI / 180)) < 1e-6 && Math.abs(D.moonY - Math.sin(33 * Math.PI / 180)) < 1e-6, 'M8a B: the water light direction moves from the sun to the moon at night (' + D.moonY.toFixed(3) + ' -> ' + N.moonY.toFixed(3) + '): the moon streak');
+      ok(lum(N) < lum(D) * 0.35 && lum(N) > 3, 'M8a B: the night frame is dark but not black (mean ' + lum(N).toFixed(1) + ' against ' + lum(D).toFixed(1) + ' by day)');
+      ok(N.glow >= 5 && N.winLit >= 2 && N.boats.length >= 4, 'M8a B: night: ' + N.glow + ' glow sprites on the scenery lights, the window tile in its lit variant on ' + N.winLit + ' materials');
+      const ai = N.boats.filter(x => !x.me);
+      ok(ai.length >= 3 && ai.every(x => x.lit) && N.boats.filter(x => x.me).every(x => !x.lit), 'M8a B: night: every other boat shows its navigation lights (' + ai.length + '); the helm\'s own are off in the cockpit view');
+      await pg.evaluate(() => { KOS.View3D.setCam('chase'); });
+      const NC = await shot('high', 1, null);
+      ok(NC.boats.every(x => x.lit), 'M8a B: night, chase camera: the player\'s boat shows its lights too');
+      await pg.evaluate(() => { KOS.View3D.setCam('cockpit'); });
+      const NL = await shot('high', 1, { r: 24, color: 0xffa74a });
+      ok(NL.night.lantern && NL.night.lantern.light && NL.night.lantern.sprite && !NL.night.lantern.vignette && NL.pls.filter(n => n === 'lantern').length === 1 && lum(NL) > lum(N), 'M8a B: high with a lantern: one lantern PointLight, a glow sprite, no vignette; the frame gets brighter (' + lum(N).toFixed(1) + ' -> ' + lum(NL).toFixed(1) + ')');
+      const bpos = await pg.evaluate(() => { const b = KOS.App.run.inst.boat, p = window.__v3dView.debug.night.lantern.pos; return Math.hypot(p.x - b.x, p.z - b.y); });
+      ok(bpos < 3, 'M8a B: the lantern follows the player\'s boat (' + bpos.toFixed(2) + ' m from it)');
+      const N0 = await shot('high', 0, null);
+      ok(N0.calls === D.calls && N0.tris === D.tris && N0.pls.length === D.pls.length && N0.glow === 0 && N0.winLit === 0 && !N0.night.live && N0.boats.every(x => !x.lit) && ['bg', 'sun', 'hemi', 'fog', 'fogDensity', 'exposure'].every(k => N0.sky[k] === D.sky[k]) && N0.moonY === D.moonY && Math.abs(N0.mean[0] - D.mean[0]) < 0.6 && Math.abs(N0.mean[1] - D.mean[1]) < 0.6 && Math.abs(N0.mean[2] - D.mean[2]) < 0.6 && !N0.night.lantern.sprite && !N0.night.lantern.light, 'M8a B: night() back to 0 restores the day scene exactly (draw calls ' + D.calls + ' = ' + N0.calls + ', triangles ' + D.tris + ' = ' + N0.tris + ', sky numbers identical, mean colour ' + D.mean.map(x => x.toFixed(2)).join('/') + ' vs ' + N0.mean.map(x => x.toFixed(2)).join('/') + ')');
+      // med: no stars, one PointLight (the lantern); low: no stars, no PointLight at all, glow sprite and vignette instead
+      const M = await shot('med', 1, { r: 24, color: 0xffa74a });
+      ok(M.preset === 'med' && M.night.live && !M.night.stars && M.night.moonLight && M.night.lantern.light && !M.night.lantern.vignette && M.pls.length === 1 && M.pls[0] === 'lantern', 'M8a B: med at night: no stars, the moon light, exactly one PointLight (' + M.pls.join() + ': the lantern)');
+      const Mn = await shot('med', 1, null);
+      ok(Mn.pls.length === 0, 'M8a B: med at night without a lantern: no PointLight at all (' + Mn.pls.length + ')');
+      const Lw = await shot('low', 1, { r: 24, color: 0xffa74a });
+      ok(Lw.preset === 'low' && Lw.night.live && !Lw.night.stars && Lw.night.moonLight && Lw.pls.length === 0 && Lw.night.lantern.sprite && !Lw.night.lantern.light && Lw.night.lantern.vignette && Lw.glow >= 5 && Lw.boats.filter(x => !x.me).every(x => x.lit), 'M8a B: low at night: no stars, no PointLight (' + Lw.pls.length + '), the lantern is a glow sprite plus a vignette, lights are sprites (' + Lw.glow + ' glow sprites)');
+      const Ln = await shot('low', 1, null);
+      ok(!Ln.night.lantern.vignette && !Ln.night.lantern.sprite, 'M8a B: low: no lantern in the feed, no vignette, no sprite');
+      const Ld = await shot('low', 0, null);
+      ok(Ld.night.live === false && Ld.glow === 0 && Ld.sky.sun === D.sky.sun && Ld.sky.hemi === D.sky.hemi && Ld.pls.length === 0, 'M8a B: low back to day: sun and lights restored (sun ' + Ld.sky.sun + ')');
+
+      // the lights of marks: sampled over 12 s of sim time, normal and under reduced motion (the photosensitivity rule, in the real view)
+      const sampleMarks = reduced => pg.evaluate(async ([reduced]) => {
+        const v = window.__v3dView, i = KOS.App.run.inst, b = i.boat;
+        KOS.Storage.saveSettings(Object.assign({}, KOS.Storage.settings(), { reducedMotion: reduced }));
+        window.__night = 1; window.__lantern = null;
+        window.__marks = [{ x: b.x + 6, y: b.y, kind: 'port', light: 'Fl R 3s' }, { x: b.x + 9, y: b.y, kind: 'stbd', light: 'VQ G' }, { x: b.x + 12, y: b.y, kind: 'safe', light: 'LFl 10s' }, { x: b.x + 15, y: b.y, kind: 'port', light: 'Q(3) 10s' }];
+        window.__t = 0; for (let k = 0; k < 6; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+        const L = v.debug.layers.instances.get('nm'); for (let k = 0; k < 100 && !(L && L.inst); k++) { await new Promise(q => setTimeout(q, 50)); KOS.View3D.frame(0.5); }
+        const inst = v.debug.layers.instances.get('nm').inst, rows = [[], [], [], []];
+        for (let k = 0; k < 12 * 30; k++) { window.__t = k / 30; KOS.View3D.frame(0.5); inst.live.forEach((o, j) => rows[j].push(o.glow.material.opacity)); }
+        const count = inst.live.length, marksDay = (() => { window.__night = 0; KOS.View3D.frame(0.5); return inst.live.map(o => o.glow.material.opacity); })();
+        window.__marks = null; window.__t = null; window.__night = 0; KOS.View3D.frame(0.5);
+        return { rows, marksDay, count };
+      }, [reduced]);
+      const ups = a => { const u = []; for (let k = 1; k < a.length; k++) if (a[k - 1] < 0.45 && a[k] >= 0.45) u.push(k / 30); return u; };
+      const per1 = a => { const u = ups(a); let m = 0; for (let k = 0; k < u.length; k++) { let n = 0; for (let j = k; j < u.length && u[j] < u[k] + 1; j++) n++; m = Math.max(m, n); } return m; };
+      const stp = a => { let m = 0; for (let k = 1; k < a.length; k++) m = Math.max(m, Math.abs(a[k] - a[k - 1])); return m; };
+      {
+        const r = await sampleMarks(false);
+        ok(r.count === 4 && r.marksDay.every(x => x === 0), 'M8a B: marks with light text: four lamps, glow off by day (' + r.count + ' lamps, ' + r.marksDay.join() + ')');
+        ok(ups(r.rows[0]).length >= 3 && ups(r.rows[0]).length <= 4 && per1(r.rows[0]) === 1 && Math.max(...r.rows[0]) > 0.85, 'M8a B: night: Fl R 3s blinks ' + ups(r.rows[0]).length + ' times in 12 s (once per 3 s), peak ' + Math.max(...r.rows[0]).toFixed(2));
+        ok(ups(r.rows[1]).length >= 20 && per1(r.rows[1]) <= 3 && per1(r.rows[1]) >= 2, 'M8a B: night: VQ G flashes ' + ups(r.rows[1]).length + ' times in 12 s, at most ' + per1(r.rows[1]) + ' in any second (limit 3)');
+        ok(ups(r.rows[2]).length >= 1 && ups(r.rows[2]).length <= 2 && r.rows[3].some(x => x > 0.85) && per1(r.rows[3]) <= 3, 'M8a B: night: LFl 10s and Q(3) 10s blink per parseLight (' + ups(r.rows[2]).length + ' long flash, Q(3) group rate ' + per1(r.rows[3]) + ' a second)');
+        const rr = await sampleMarks(true);
+        const vq = rr.rows[1], flr = rr.rows[0], mn = Math.min(...vq), mx = Math.max(...vq);
+        ok(mx - mn < 1e-9 && Math.abs(mx - 0.45) < 1e-9 && ups(vq).length === 0 && ups(rr.rows[3]).length === 0 && Math.max(...rr.rows[3]) - Math.min(...rr.rows[3]) < 1e-9, 'M8a B: reduced motion: VQ and Q(3) are held at 50 percent of the lamp (' + mx.toFixed(3) + ', no flash at all)');
+        ok(ups(flr).length >= 3 && stp(flr) <= 0.2 && stp(r.rows[0]) > 0.8 && stp(rr.rows[2]) <= 0.2, 'M8a B: reduced motion: Fl 3s keeps blinking (' + ups(flr).length + ' pulses) but as a fade, biggest step per frame ' + stp(flr).toFixed(2) + ' (normal ' + stp(r.rows[0]).toFixed(2) + ', limit 0.20)');
+        await pg.evaluate(() => KOS.Storage.saveSettings(Object.assign({}, KOS.Storage.settings(), { reducedMotion: false })));
+      }
+      ok(reqs8.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')) && !reqs8.some(u => /\.(png|jpe?g|webp|gif)(\?|$)/i.test(u) && /\/view3d\//.test(u) && !/waternormals/.test(u)), 'M8a B: no request leaves the origin and no texture file is fetched from view3d/ but the water normals (' + reqs8.length + ' requests' + reqs8.filter(u => !(u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:'))).slice(0, 3).join(' ') + ')');
+      ok(errs8.length === 0, 'M8a B: no page errors' + (errs8.length ? ': ' + errs8.slice(0, 3).join(' | ') : ''));
+      await c8.close();
     }
 
     ok(errs.length === 0, 'B: no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
