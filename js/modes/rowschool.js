@@ -560,7 +560,7 @@
         ob = KOS.Physics.createBoat(n.cls, { x: w.x, y: w.y, heading: h, speed: v0, name: sp.name, sailNo: n.cls === 'rib' ? 'KØS 2' : '',
           colors: sp.color ? { hull: sp.color } : undefined });
       } else {
-        ob = { id: 'rs-' + plan.id + '-' + n.i, x: w.x, y: w.y, heading: h, speed: v0, vx: 0, vy: 0, length: n.L, beam: n.B, isPower: true, name: sp.name, kind: n.kind, color: sp.color };
+        ob = { id: 'rs-' + plan.id + '-' + n.i, x: w.x, y: w.y, heading: h, speed: v0, vx: 0, vy: 0, length: n.L, beam: n.B, isPower: true, name: sp.name, kind: n.kind, color: sp.color, L: n.L, B: n.B }; // L and B: the 3D vessels layer scales its model to them
       }
       ob.tag = sp.name; ob.noTag = !!sp.traffic && false;
       const fv = U.vec(h); ob.vx = fv.x * v0; ob.vy = fv.y * v0;
@@ -854,8 +854,23 @@
     scene.addOverlay(drawWorld);
     scene.addOverlay(drawScreen, { screen: true });
 
+    // 3D view (view-3d modes spec 9.7 / 4.2): layout 'none' has no .kc, so the offer's round chip lives in this layer's corner (class v3d-chip-btn) and key V is handled in onKey;
+    // the portrait-menu item comes from offer(). Explain and sail draw in 3D; the ask (and boot) phase suspends to 2D (feed.suspend): the tap-a-boat quiz is a 2D teaching view.
+    const o3d = KOS.View3D ? KOS.View3D.offer(host, activity, 'rowschool') : null;
+    const v3d = !!(o3d && o3d.on);
     const ctrl = KOS.Input.attach(host.layer, { layout: 'none', hike: false, autoTrim: assist !== 'pro', pauseButton: false });
     let controls = KOS.Physics.controls();
+    let chip3d = null;
+    if (v3d) {
+      host.menuItems = (host.menuItems || []).concat(o3d.menuItem);
+      chip3d = document.createElement('button');
+      chip3d.type = 'button'; chip3d.className = 'v3d-chip-btn'; chip3d.setAttribute('data-btn', 'view3d');
+      chip3d.setAttribute('aria-label', t('view3d.btn.aria')); chip3d.title = t('view3d.btn.aria');
+      chip3d.innerHTML = '<b>' + t('view3d.btn.on') + '</b>'; // view3d.js syncButton() keeps the label ("3D" / "2D")
+      chip3d.addEventListener('pointerdown', e => e.stopPropagation());
+      chip3d.addEventListener('click', () => { chip3d.blur(); o3d.menuItem.run(); });
+      host.layer.appendChild(chip3d);
+    }
     const hud = KOS.UI.hud(host.layer, ['wind', 'speed', { id: 'sit', icon: 'rules', labelKey: 'rowschool.hud.sit' }]);
 
     // ---- DOM overlays (all .rowschool-*; removed in destroy)
@@ -1010,6 +1025,7 @@
       S.rep.player.tagColor = tagColor(pl.ans === 'me' || pl.ans === 'both' ? 'give' : 'stand');
       for (const n of S.rep.npcs) if (n.focus) n.o.tagColor = tagColor(pl.ans === 'other' || pl.ans === 'both' ? 'give' : 'stand');
       S.rep.trails = [];
+      S.rep.trailPts = [[]].concat(S.rep.npcs.map(() => [])); // the same trail as one polyline per boat ({x,y} points) for the 3D lines layer
       S.repT = 0; S.repHold = 0;
       showSim(S.rep);
     }
@@ -1021,6 +1037,7 @@
         S.repT = 0;
         r.trails.push([{ x: r.player.x, y: r.player.y }].concat(r.npcs.map(n => ({ x: n.o.x, y: n.o.y }))));
         if (r.trails.length > 160) r.trails.shift();
+        if (r.trailPts) { const q = r.trails[r.trails.length - 1]; for (let k = 0; k < q.length; k++) { const a = r.trailPts[k]; a.push(q[k]); if (a.length > 160) a.shift(); } }
       }
       if (r.t >= S.plan.scn.dur) S.repHold = 1.4;
     }
@@ -1073,6 +1090,7 @@
       haptic([40, 60, 40]);
       flash();
       if (scene.effects) scene.effects.text(pl.x, pl.y - 3, t('rowschool.fail.' + f.kind + '.t'), { color: '#ff4d5e', size: 26 });
+      say3d(t('rowschool.fail.' + f.kind + '.t'), '#ff4d5e');
       try { KOS.Audio.engine(null); } catch (e) { /* optional */ }
       after(autopilot ? 0 : 0.9, () => {
         cardEl.className = 'rowschool-card glass rs-fail';
@@ -1172,7 +1190,7 @@
       if (f) { failSail(f); return; }
       // warnings + twists
       for (const n of sim.npcs) {
-        if (n.near && !n.warned) { n.warned = true; sfx('hornShort', { vol: 0.5, pitch: 1.2 }); if (scene.effects) scene.effects.text(n.o.x, n.o.y - 3, t('rowschool.watchOut'), { color: '#ffb547', size: 22 }); }
+        if (n.near && !n.warned) { n.warned = true; sfx('hornShort', { vol: 0.5, pitch: 1.2 }); if (scene.effects) scene.effects.text(n.o.x, n.o.y - 3, t('rowschool.watchOut'), { color: '#ffb547', size: 22 }); say3d(t('rowschool.watchOut'), '#ffb547'); }
       }
       if (scn.avoid && !sim.twisted) {
         const fn = sim.focus();
@@ -1192,7 +1210,10 @@
       roleEl.className = 'rowschool-role rs-r-' + r;
       roleEl.innerHTML = KOS.UI.iconSvg(r === 'give' || r === 'giveRoom' || r === 'keepout' || r === 'keepShip' ? 'shield' : r === 'free' ? 'flag' : r === 'both' ? 'forward' : 'check') + '<span>' + esc(t('rowschool.role.' + r)) + '</span>';
       roleEl.classList.remove('pop'); void roleEl.offsetWidth; roleEl.classList.add('pop');
+      if (KOS.View3D && KOS.View3D.active) KOS.View3D.text(t('rowschool.role.' + r), r === 'give' || r === 'giveRoom' || r === 'keepout' || r === 'keepShip' ? '#ff6b78' : r === 'free' ? '#ffd25e' : '#3ee08f'); // 3D: the 2D tags above the boats are not drawn, the role is a float text near the player
     }
+    // 3D: the float texts the 2D effects show (scene.effects.text) go to the 3D HUD instead
+    function say3d(str, color) { if (KOS.View3D && KOS.View3D.active) KOS.View3D.text(str, color || '#fff'); }
 
     // ---- camera: frame the situation in the free part of the screen (HUD on top, card / controls at the bottom)
     function framing(dt) {
@@ -1489,6 +1510,7 @@
     function onKey(e) {
       if (host.isPaused && host.isPaused()) return;
       const k = e.key;
+      if ((k === 'v' || k === 'V') && v3d) { if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) o3d.menuItem.run(); return; } // V is the 3D toggle here (app.js leaves the tilt alone while the chip exists)
       if (S.phase === 'ask') {
         const m = { 1: 'me', 2: 'other', 3: 'both' }[k];
         if (m) { e.preventDefault(); answer(m); }
@@ -1500,6 +1522,74 @@
     host.layer.addEventListener('pointerdown', onPointer);
     window.addEventListener('keydown', onKey);
 
+    // ==================================================================== the 3D view's feed (view-3d modes spec 9.7)
+    // Read-only, live references; nothing is allocated per call (everything is cached per sim, a sim is a scenario run or its replay).
+    //   boats     S.view.boats(): the live sim in intro / ask / count / sail / fail / win, the replay sim in explain (S.view is switched by showSim, so the identity changes at the phase change and pruning covers it)
+    //   layers    vessels (the non-physics power craft, scaled to n.L x n.B), marks (plan.marksW), zones (3-boat-length rings round the marks and the focus boat, the goal ring, danger rings, the ferry corridor),
+    //             lines (the replay trails in explain, the ghost path while sailing)
+    //   cam       TV by default, forced to TV in every phase but sail; the frame is the focus boat: the camera takes the midpoint of player and focus boat and backs off by their distance
+    //   suspend   the ask (and boot) phase: a tap-a-boat quiz whose course arrows are 2D teaching content
+    function classesOf3d() { // every class that can appear in any scenario of this run (from the specs: no plan is built here)
+      const out = [], add = c => { if (c && out.indexOf(c) < 0) out.push(c); };
+      const own = DINGHIES.indexOf(sailCls) >= 0 ? sailCls : 'zest';
+      for (const id of ids) {
+        const scn = scenarios()[id], pc = scn.me.kind === 'rib' ? 'rib' : own;
+        add(pc);
+        for (const sp of scn.npcs) { const k = sp.kind || 'sail'; if (k === 'sail') add(sp.cls || (pc === 'rib' ? 'zest' : pc)); else if (k === 'rib') add('rib'); }
+      }
+      return out;
+    }
+    const classes3d = v3d ? classesOf3d() : [];
+    const camFrame = { x: 0, y: 0, duel: true }, mapW = { cx: 0, cy: 0, half: 160 };
+    function sim3d(sim) {
+      if (sim.v3d) return sim.v3d;
+      const pl = sim.plan, R3 = pl.Lp * 3, fn = sim.focus();
+      const vessels = [], zones = [], lines = [];
+      for (const n of sim.npcs) if (!n.phys) vessels.push(n.o);
+      for (const m of pl.marksW) zones.push({ type: 'ring', x: m.x, y: m.y, r: R3, dash: true, rim: 0.5, fill: 0.08, color: '#ffffff' });
+      const phaseIs = (...ps) => ps.indexOf(S.phase) >= 0;
+      zones.push({ type: 'ring', get x() { return fn.o.x; }, get y() { return fn.o.y; }, r: R3, dash: true, rim: 0.4, color: '#ffd25e', get active() { return S.view === sim && phaseIs('explain', 'sail'); } });
+      if (pl.ring) zones.push({ type: 'ring', x: pl.ring.x, y: pl.ring.y, r: pl.ring.r, dash: true, rim: 0.6, fill: 0.1, color: '#ffd65e', pulse: true, get active() { return phaseIs('count', 'sail', 'fail'); } });
+      for (const n of sim.npcs) zones.push({ type: 'ring', get x() { return n.o.x; }, get y() { return n.o.y; }, r: n.big ? n.L * 0.6 : n.L * 0.9, rim: 0.5, color: '#ff4d5e', pulse: true, get active() { return S.phase === 'sail' && n.near; } });
+      if (pl.scn.keepout) { // the ferry corridor: where you must not be (the 2D gradient box, from the ferry's stern to 86 m ahead of its bow)
+        const ob = fn.o, len = fn.L + 86;
+        zones.push({ type: 'box', get x() { return ob.x + Math.sin(ob.heading) * 43; }, get y() { return ob.y - Math.cos(ob.heading) * 43; }, w: len, h: fn.B + 2 * sim.K.lane, get rot() { return ob.heading - Math.PI / 2; }, color: '#ff4d5e', fill: 0.12, rim: 0.4 });
+      }
+      const layers = [];
+      if (vessels.length) layers.push({ key: 'vessels', type: 'vessels', list: vessels });
+      if (pl.marksW.length) layers.push({ key: 'marks', type: 'marks', list: pl.marksW, opts: { labels: false } });
+      layers.push({ key: 'zones', type: 'zones', list: zones }, { key: 'lines', type: 'lines', list: lines });
+      return (sim.v3d = { boats: sim.boats(), layers, lines, trailEls: null, pathEl: { pts: pl.path, kind: 'path' }, key: '' });
+    }
+    function lines3d(d, sim) { // the lines list follows the phase: replay trails in explain, the ghost path while sailing; rebuilt only when the phase or the path flag changes
+      const key = S.phase + (S.showPath ? '1' : '0') + (sim.trailPts ? '1' : '0');
+      if (d.key === key) return;
+      d.key = key; d.lines.length = 0;
+      if (S.phase === 'explain' && sim.trailPts) {
+        if (!d.trailEls) d.trailEls = sim.trailPts.map((pts, k) => ({ pts, kind: k ? 'path' : 'start' }));
+        for (const e of d.trailEls) d.lines.push(e);
+      } else if (S.showPath && (S.phase === 'count' || S.phase === 'sail' || S.phase === 'fail') && d.pathEl.pts.length > 1) d.lines.push(d.pathEl);
+    }
+    const feed3d = {
+      venue: first.venue, wind: scene.wind, boats: [], me: null, course: null, marks: [], layers: [], state: S, assist, clsId: first.pCls, family: 'rowschool', classes: classes3d,
+      cam: { default: 'tv', frame() { const f = S.view.focus(); camFrame.x = f.o.x; camFrame.y = f.o.y; return camFrame; }, get force() { return S.phase !== 'sail' ? 'tv' : null; } },
+      get suspend() { return S.phase === 'ask' || S.phase === 'boot'; },
+      get mapWindow() { const c = S.plan.F.C0; mapW.cx = c.x; mapW.cy = c.y; return mapW; },
+      get t() { return S.timeAll; },
+      hud: { nextMark() { return null; }, place() { return 0; }, raceT() { return S.timeAll; }, noGo() { return false; }, laylines() { return null; } },
+    };
+    function view3dFeed() {
+      const v = S.view;
+      if (!v) return feed3d;
+      const d = sim3d(v);
+      lines3d(d, v);
+      feed3d.venue = S.plan.venue; feed3d.wind = scene.wind; feed3d.boats = d.boats; feed3d.me = v.player; feed3d.layers = d.layers; feed3d.clsId = S.plan.pCls;
+      return feed3d;
+    }
+    function view3dReturn2D() { framing(0); scene.follow(camT); onResize(); scene.render(0); } // the 2D camera goes back to the scenario framing (rowschool follows its own camT proxy, not a boat)
+    function onResize() { scene.resize(); if (KOS.View3D) KOS.View3D.resize(); }
+    function render(a) { if (!KOS.View3D || !KOS.View3D.frame(a)) scene.render(a); }
+
     // ==================================================================== instance
     let autopilot = false;
     function start() {
@@ -1508,6 +1598,8 @@
       if (activity.id === 'rowschool.r10') { S.introLen = 4.2; after(0.3, () => { if (!autopilot && S.phase === 'intro') S.welcome = coach(t('rowschool.coach.welcome'), 7000); }); }
     }
     function destroy() {
+      if (KOS.View3D) KOS.View3D.detach();
+      if (chip3d) chip3d.remove();
       host.layer.removeEventListener('pointerdown', onPointer);
       window.removeEventListener('keydown', onKey);
       S.waits.length = 0;
@@ -1530,15 +1622,17 @@
       }
       return out;
     }
-    return {
-      start, update, render(a) { scene.render(a); }, destroy,
+    const inst = {
+      start, update, render, destroy,
       pause() { try { KOS.Audio.ambient(null); KOS.Audio.engine(null); } catch (e) { /* optional */ } },
       resume() { S.ambT = 0; },
-      onResize() { scene.resize(); },
+      onResize,
       setAutopilot(on) { autopilot = !!on; },
       skipIntro() { if (S.phase === 'intro') S.pt = 99; },
       validate, state: S, scene, get sim() { return S.sim; },
-      answer, startSail,
+      answer, startSail, view3dFeed, view3dReturn2D,
     };
+    if (v3d) KOS.View3D.attach(inst, host);
+    return inst;
   }
 })(typeof window !== 'undefined' ? window : globalThis);
