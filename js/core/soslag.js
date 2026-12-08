@@ -109,6 +109,22 @@
   /** How many nozzle-connected streams does this owner have: 0 or 1 by construction (a tail falling after the release is not a stream). */
   function activeStreams(pool, owner, buf) { const out = buf || []; const n = streamJets(pool, owner, out); return streamLive(out, n) ? 1 : 0; }
 
+  /** Scratch jet of streamEnd: the end of the stream is left here (x, y, z; z = 0 on the water; age = the parcel's age plus the steps flown). Shared and reused: read it before the next call. */
+  const SJ = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, px: 0, py: 0, pz: 0, age: 0 };
+  /** Where a stream ends: the oldest parcel `j` flown on for one launch interval (or less, to the water / the crew of `target` that stops it). Returns the flown time t; the end point is
+   *  in the scratch jet SL.SJ (the 2D hose and the 3D ribbon both read it). `j` is not changed. */
+  function streamEnd(j, wind, target) {
+    SJ.x = j.x; SJ.y = j.y; SJ.z = j.z; SJ.vx = j.vx; SJ.vy = j.vy; SJ.vz = j.vz; SJ.px = j.x; SJ.py = j.y; SJ.pz = j.z; SJ.age = j.age;
+    let t = 0;
+    for (let k = 0; k < 9 && t < CFG.RATE_DT; k++) {
+      const r = stepJet(SJ, wind, 1 / 60);
+      if (r === 1) { const u = SJ.pz / Math.max(SJ.pz - SJ.z, 1e-9); SJ.x = SJ.px + (SJ.x - SJ.px) * u; SJ.y = SJ.py + (SJ.y - SJ.py) * u; SJ.z = 0; t += u / 60; break; }
+      t += 1 / 60;
+      if (r || (target && hitTest(SJ, target) === 'crew')) break;
+    }
+    return t;
+  }
+
   // ---------------------------------------------------------------- hit test
   function crewCenter(boat) { const f = U.vec(boat.heading + PI, CFG.CREW_BACK * boat.cls.length); return { x: boat.x + f.x, y: boat.y + f.y }; }
   /** Swept test of the jet's last step against the target's current state: 'crew' (inside the cylinder), 'hull' (the hull but not a person) or null. */
@@ -265,6 +281,6 @@
   }
   function score(oppWet, myWet, fouls) { return Math.max(0, Math.round(oppWet * 10 + Math.max(0, 100 - myWet) * 3 - (fouls || 0) * 50)); }
 
-  KOS.Soslag = { CFG, windMs, createPool, launch, stepJet, stepPool, gunPos, crewCenter, hitTest, streamJets, streamRunEnd, streamLive, activeStreams, solveAim, accTake, resetFire, gunReady, canFire, spend, tankStep,
+  KOS.Soslag = { CFG, windMs, createPool, launch, stepJet, stepPool, gunPos, crewCenter, hitTest, streamJets, streamRunEnd, streamLive, activeStreams, streamEnd, SJ, solveAim, accTake, resetFire, gunReady, canFire, spend, tankStep,
     wetGain, endCheck, stars, score, downwindRange, upwindRange, bestElevation, reach, station };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

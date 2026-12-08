@@ -796,20 +796,10 @@
     const hash = (a, b) => { const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453; return x - Math.floor(x); };
     function dropCount(red) { const L = KOS.Perf ? KOS.Perf.level : 3; return red ? Math.min(1, L) : L >= 3 ? 3 : L === 2 ? 2 : L === 1 ? 1 : 0; }
     const SBUF = [[], []];                                      // per boat: the sorted jets (newest first), reused every frame
-    const SJ = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, px: 0, py: 0, pz: 0, age: 0 }; // scratch jet for the extension
+    const SJ = SL.SJ;                                           // the scratch jet SL.streamEnd leaves the stream end in
     const CN = 80, CX = new Float32Array(CN), CY = new Float32Array(CN), CA = new Float32Array(CN), SX = new Float32Array(CN), SY = new Float32Array(CN);
     const DM = CN * 4, DX = new Float32Array(DM), DY = new Float32Array(DM), DA = new Float32Array(DM);
-    function endPoint(j, tgt) { // the oldest parcel flown on for one launch interval (or less, to the water / the crew that stops it): where the stream ends
-      SJ.x = j.x; SJ.y = j.y; SJ.z = j.z; SJ.vx = j.vx; SJ.vy = j.vy; SJ.vz = j.vz; SJ.px = j.x; SJ.py = j.y; SJ.pz = j.z; SJ.age = j.age;
-      let t = 0;
-      for (let k = 0; k < 9 && t < C.RATE_DT; k++) {
-        const r = SL.stepJet(SJ, wind, 1 / 60);
-        if (r === 1) { const u = SJ.pz / Math.max(SJ.pz - SJ.z, 1e-9); SJ.x = SJ.px + (SJ.x - SJ.px) * u; SJ.y = SJ.py + (SJ.y - SJ.py) * u; SJ.z = 0; t += u / 60; break; }
-        t += 1 / 60;
-        if (r || (tgt && SL.hitTest(SJ, tgt) === 'crew')) break;
-      }
-      return t;
-    }
+    const endPoint = (j, tgt) => SL.streamEnd(j, wind, tgt); // the oldest parcel flown on a little (core): the time; the end point is in SJ
     function drawStreams(ctx, sc, zm, red) {
       const pool = S.pool;
       if (!pool.n) return;
@@ -998,7 +988,7 @@
         onFoul(Object.assign({ offender: off, victim: vic, rule: 'R10', contact: true, reasonKey: 'rules.reason.R10', reasonVars: {} }, extra)); },
       jump(sec) { const n = Math.round(sec / KOS.DT); for (let i = 0; i < n && !S.done; i++) simStep(KOS.DT); },
       end() { finishRound(SL.endCheck(me.wet, opp.wet, true)); },
-      // TEMPORARY (fixture-only commit, tools/capture-soslag-golden.js): the closure-local endPoint with the wind samples it read and the scratch jet it left behind
+      // test hook (tools/capture-soslag-golden.js, the golden test): endPoint, now SL.streamEnd, with the wind samples it read and the scratch jet it left behind
       endPoint(j, tgt) { const seq = [], at = wind.at; wind.at = (x, y) => { const w = at.call(wind, x, y); seq.push({ dir: w.dir, speed: w.speed }); return w; };
         try { const t = endPoint(j, tgt); return { t, x: SJ.x, y: SJ.y, z: SJ.z, vx: SJ.vx, vy: SJ.vy, vz: SJ.vz, px: SJ.px, py: SJ.py, pz: SJ.pz, age: SJ.age, wind: seq }; } finally { wind.at = at; } },
     };
