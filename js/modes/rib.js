@@ -247,7 +247,7 @@
     { id: 'rib.storm', order: 70, icon: 'wind', minutes: 6, difficulty: 4, unlock: { after: 'rib.gear' },
       title: { da: 'Stormvarsel!', en: 'Storm warning!' },
       desc: { da: 'En byge er på vej. Slæb alle optierne hjem i flere ture, før uvejret rammer.', en: 'A squall is coming. Tow all the Optis home in several trips before the weather hits.' },
-      params: { kind: 'storm', windDeg: 255, windKn: 9, gust: 0.5, shift: 0.3, seed: 707 } },
+      params: { kind: 'storm', windDeg: 255, windKn: 9, gust: 0.5, shift: 0.3, seed: 707, sea: { k: 1.25, shelter: 0.6, swell: { hs: 0.5, fromDeg: 300, tp: 6 } } } },
   ];
   KOS.Activities.add(ACTS.map(a => Object.assign({ mode: 'rib', area: 'rib', boat: 'rib' }, a)));
 
@@ -292,6 +292,7 @@
       : P.kind === 'coach' ? null : { x: PARK.x, y: PARK.y, heading: PARK.h };
     const wind = KOS.Wind.create({ dir: U.rad(P.windDeg), speed: P.windKn, gust: P.gust, shift: P.shift, seed: P.seed,
       bounds: Object.assign({}, RA('box')) });
+    KOS.Sea.bind(wind, Object.assign({ venue: P.venue || venue.id, seed: P.seed }, P.sea));
     const env = { wind, venue, assist, t: 0 };
     const envFleet = { wind, venue, assist: 'easy', t: 0 };
 

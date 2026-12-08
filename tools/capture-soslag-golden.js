@@ -6,13 +6,14 @@
 // Output (deterministic, committed): tools/fixtures/soslag-streamend-golden.json
 // Headless Chrome over tools/serve.js. This capture needs the temporary debug.endPoint hook of the fixture-only commit; after the extraction the hook calls KOS.Soslag.streamEnd.
 // (The default map, not ?world=true: on the true map the autopilot duel drifts 340 m apart and nobody shoots in 20 s.)
-// Usage: node tools/capture-soslag-golden.js [--out=file]
+// Usage: node tools/capture-soslag-golden.js [--out=file] [--sea=0]
 const fs = require('fs');
 const path = require('path');
 const { chromium } = require('playwright');
 const { serve } = require('./serve');
 
 const ROOT = path.resolve(__dirname, '..');
+const SEA0 = process.argv.slice(2).includes('--sea=0') ? '#sea=0' : ''; // --sea=0: the page URL gets #sea=0 (KOS.Sea off, the pre-sea baseline)
 const outArg = process.argv.slice(2).find(a => a.startsWith('--out='));
 const OUT = outArg ? path.resolve(outArg.slice(6)) : path.join(ROOT, 'tools', 'fixtures', 'soslag-streamend-golden.json');
 
@@ -24,7 +25,7 @@ async function capture(browser, baseUrl) {
     const page = await ctx.newPage();
     const errs = [];
     page.on('pageerror', e => errs.push(e.message));
-    await page.goto(baseUrl);
+    await page.goto(baseUrl + SEA0);
     await page.waitForFunction(() => window.KOS && KOS.App && KOS.Perf, null, { timeout: 20000 });
     const out = await page.evaluate(() => {
       KOS.Storage.saveProfile({ name: 'P', sailNo: '1' });

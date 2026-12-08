@@ -206,11 +206,11 @@
     { id: 'nav.cardinal', order: 40, icon: 'compass', minutes: 4, difficulty: 3, unlock: { after: 'nav.swim' },
       title: { da: 'Kardinalmærker ved Stubben', en: 'Cardinal marks off Stubben' },
       desc: { da: 'Nord, øst, syd og vest: læs topmærkerne og sejl forbi grundene på den rigtige side.', en: 'North, east, south and west: read the top marks and pass the shoals on the right side.' },
-      params: { kind: 'cardinal', venue: 'sound', windDeg: 280, windKn: 9, gust: 0.35, shift: 0.2, seed: 404 } },
+      params: { kind: 'cardinal', venue: 'sound', windDeg: 280, windKn: 9, gust: 0.35, shift: 0.2, seed: 404, sea: { swell: { hs: 0.45, fromDeg: 35, tp: 6 } } } },
     { id: 'nav.compass', order: 50, icon: 'compass', minutes: 4, difficulty: 3, unlock: { after: 'nav.cardinal' },
       title: { da: 'Kompaskurs', en: 'Compass course' },
       desc: { da: 'Ingen bøjer – kun kompasset. Styr de rigtige kurser og find de skjulte waypoints ude på Øresund.', en: 'No buoys – only the compass. Steer the right courses and find the hidden waypoints out on the Øresund.' },
-      params: { kind: 'compass', venue: 'sound', windDeg: 240, windKn: 9, gust: 0.3, shift: 0.15, seed: 505, lives: { easy: 0, normal: 0, pro: 0 } } },
+      params: { kind: 'compass', venue: 'sound', windDeg: 240, windKn: 9, gust: 0.3, shift: 0.15, seed: 505, lives: { easy: 0, normal: 0, pro: 0 }, sea: { swell: { hs: 0.45, fromDeg: 35, tp: 6 } } } },
     { id: 'nav.night', order: 60, icon: 'eye', minutes: 5, difficulty: 4, unlock: { after: 'nav.compass' },
       title: { da: 'Natsejlads hjem', en: 'Night sail home' },
       desc: { da: 'Lær lysene at kende – Fl G, Fl R, Fl W og sektorfyret Iso WRG – og find hjem i mørket.', en: 'Learn the lights – Fl G, Fl R, Fl W and the Iso WRG sector light – and find your way home in the dark.' },
@@ -218,11 +218,11 @@
     { id: 'nav.depth', order: 70, icon: 'gauge', minutes: 5, difficulty: 4, unlock: { after: 'nav.night' }, boat: 'hboat',
       title: { da: 'Ekkolod og søkort · H-båd', en: 'Depth sounder and chart · H-boat' },
       desc: { da: 'Prøv klubbens kølbåd! Find vej mellem grundene med ekkoloddet og søkortet – uden at gå på grund.', en: 'Try the club keelboat! Find your way between the shoals with the depth sounder and the chart – without running aground.' },
-      params: { kind: 'depth', venue: 'sound', windDeg: 230, windKn: 10, gust: 0.3, shift: 0.15, seed: 707 } },
+      params: { kind: 'depth', venue: 'sound', windDeg: 230, windKn: 10, gust: 0.3, shift: 0.15, seed: 707, sea: { swell: { hs: 0.45, fromDeg: 35, tp: 6 } } } },
     { id: 'nav.ferry', order: 80, icon: 'whistle', minutes: 4, difficulty: 5, unlock: { after: 'nav.depth' },
       title: { da: 'Kryds færgeruten', en: 'Cross the ferry route' },
       desc: { da: 'Store skibe kan ikke vige. Kryds færgeruten vinkelret – over og tilbage – og hold dig klar af færgerne.', en: 'Big ships cannot turn away. Cross the ferry route at right angles – over and back – and keep clear of the ferries.' },
-      params: { kind: 'ferry', venue: 'sound', windDeg: 258, windKn: 9, gust: 0.3, shift: 0.15, seed: 808, lives: { easy: 0, normal: 3, pro: 2 } } },
+      params: { kind: 'ferry', venue: 'sound', windDeg: 258, windKn: 9, gust: 0.3, shift: 0.15, seed: 808, lives: { easy: 0, normal: 3, pro: 2 }, sea: { swell: { hs: 0.45, fromDeg: 35, tp: 6 } } } },
   ];
   KOS.Activities.add(ACTS.map(a => Object.assign({ mode: 'nav', area: 'nav', boat: null }, a)));
 
@@ -360,6 +360,7 @@
     // ---- wind, boat
     const wind = KOS.Wind.create({ dir: windDir, speed: P.windKn, gust: P.gust, shift: P.shift, seed: P.seed,
       bounds: { x0: spawn.x - 300, y0: spawn.y - 300, x1: spawn.x + 300, y1: spawn.y + 300 } });
+    KOS.Sea.bind(wind, Object.assign({ venue: P.venue || venue.id, seed: P.seed }, P.sea));
     for (let i = 0; i < 200; i++) wind.update(0.5);
     const env = { wind, venue, assist, t: 0 };
     const boat = KOS.Physics.createBoat(clsId, {

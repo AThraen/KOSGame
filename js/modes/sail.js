@@ -166,11 +166,11 @@
     { id: 'xmas.presents', area: 'event', season: 'xmas', order: 10, boat: 'opti', icon: 'star', minutes: 4, difficulty: 1, unlock: null,
       title: { da: 'Gavejagt i bugten', en: 'Present hunt in the bay' },
       desc: { da: 'Julemanden har tabt gaverne i vandet! Saml dem alle i en let brise.', en: 'Santa dropped the presents in the water! Collect them all in a gentle breeze.' },
-      params: { kind: 'rings', theme: 'xmas', windDeg: 235, windKn: 7, gust: 0.3, shift: 0.2, seed: 1201, count: 8 } },
+      params: { kind: 'rings', theme: 'xmas', windDeg: 235, windKn: 7, gust: 0.3, shift: 0.2, seed: 1201, count: 8, sea: { k: 0.7 } } },
     { id: 'xmas.finale', area: 'event', season: 'xmas', order: 20, boat: 'opti', icon: 'star', minutes: 5, difficulty: 2, unlock: null,
       title: { da: 'Juleaftens store gavejagt', en: 'The big Christmas Eve hunt' },
       desc: { da: 'Tolv gaver og til sidst den store guldstjerne. Brisen er lidt friskere i aften!', en: 'Twelve presents and then the big golden star. The breeze is a bit fresher tonight!' },
-      params: { kind: 'rings', theme: 'xmas', windDeg: 240, windKn: 9, gust: 0.45, shift: 0.3, seed: 2412, count: 13, star: true } },
+      params: { kind: 'rings', theme: 'xmas', windDeg: 240, windKn: 9, gust: 0.45, shift: 0.3, seed: 2412, count: 13, star: true, sea: { k: 0.7 } } },
   );
   // one "Fri sejlads" per boat in the ladder, locked by Sejlerpas stars
   LADDER.slice(1).forEach((id, i) => {
@@ -194,7 +194,7 @@
       unlock: { stars: Math.max(HEAVY_STARS, BOAT_STARS[id] || 0) }, pick: { group: 'free', key: 'sail.heavy', prefix: 'sail.heavy.', boats: 'sail' },
       title: { da: 'Hård vind · ' + n, en: 'Strong wind · ' + n },
       desc: { da: 'Sejl i hård vind, {wind} med kraftige vindstød. Fier, hæng ud og hold båden oprejst.', en: 'Sail in strong wind, {wind} with big gusts. Ease, hike and keep the boat upright.' },
-      params: { kind: 'free', heavy: true, windDeg: 240, windKn: HEAVY_KN, gust: 0.45, shift: 0.35, seed: 90 + i },
+      params: { kind: 'free', heavy: true, windDeg: 240, windKn: HEAVY_KN, gust: 0.45, shift: 0.35, seed: 90 + i, sea: { k: 1.1 } },
     }, first ? { pickTitle: { da: 'Hård vind', en: 'Strong wind' },
       pickDesc: { da: 'Frisk sejlads i {wind} vind med kraftige vindstød. Fier skødet, hæng ud og hold båden oprejst.', en: 'Wild sailing in {wind} wind with big gusts. Ease the sheet, hike out and keep the boat upright.' } } : { pickHidden: true }));
   });
@@ -263,6 +263,7 @@
       dir: U.rad(P.windDeg), speed: P.windKn, gust: P.gust, shift: P.shift, seed: P.seed,
       bounds: { x0: spawn.x - 300, y0: spawn.y - 300, x1: spawn.x + 300, y1: spawn.y + 300 },
     });
+    KOS.Sea.bind(wind, Object.assign({ venue: P.venue || venue.id, seed: P.seed }, P.sea));
     for (let i = 0; i < 240; i++) wind.update(0.5); // let gust patches spread out before the start
     const env = { wind, venue, assist, t: 0 };
 

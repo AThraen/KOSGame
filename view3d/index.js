@@ -125,6 +125,8 @@ export function create(host, feed, opts) {
     hemiCols = { sky: hemi.color.clone(), ground: hemi.groundColor.clone() };
     skyBase = { bg: 1, env: L.env, sun: L.sun, hemi: L.hemi, fog: 0.00034, exposure: 0.5 }; skyOn = false;
     const f = feed();
+    // a mode that bound no sea (rowschool, future modes): a visual-only sea so the 3D never shows the old uniform ocean; node tests (plain { base } winds, no KOS.Sea) keep the old ocean
+    if (f.wind && !f.wind.sea && globalThis.KOS && globalThis.KOS.Sea && globalThis.KOS.Sea.enabled) globalThis.KOS.Sea.bind(f.wind, { venue: f.venue && f.venue.id, seed: f.seed });
     waves = new Waves(f.wind.base.dir, f.wind.base.speed);
     windKey = f.wind.base.dir + ':' + f.wind.base.speed;
     ocean = createOcean({ waves, sunDir, preset, fog: scene.fog });

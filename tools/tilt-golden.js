@@ -48,7 +48,7 @@ const SCEN = [
     window.requestAnimationFrame = () => 0;
     window.cancelAnimationFrame = () => {};
   });
-  await page.goto(url.pathToFileURL(path.join(root, 'index.html')).href);
+  await page.goto(url.pathToFileURL(path.join(root, 'index.html')).href + (process.argv.includes('--sea=0') ? '#sea=0' : '')); // --sea=0: KOS.Sea off (pre-sea baseline)
   await page.waitForFunction(() => window.KOS && KOS.App, null, { timeout: 15000 });
   await page.evaluate(() => {
     KOS.Storage.saveProfile({ name: 'Ida', age: '10-12', sailNo: '123', boatColor: '#ff7a3d' });

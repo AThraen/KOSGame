@@ -110,7 +110,7 @@
     icon: 'pumpkin', minutes: 4, difficulty: 1, unlock: null,
     title: { da: 'Græskarjagt i mørket', en: 'Pumpkin hunt in the dark' },
     desc: { da: 'Halloween-nat i bugten: saml de lysende græskar og undgå spøgelsesbådene.', en: 'Halloween night in the bay: collect the glowing pumpkins and dodge the ghost boats.' },
-    params: { venue: 'bay', windDeg: 225, windKn: 9, gust: 0.08, shift: 0.05, seed: 3110, limit: 360, penalty: 10 },
+    params: { venue: 'bay', windDeg: 225, windKn: 9, gust: 0.08, shift: 0.05, seed: 3110, limit: 360, penalty: 10, sea: { k: 0.7 } },
   });
 
   KOS.Activities.add({
@@ -118,7 +118,7 @@
     icon: 'star', minutes: 4, difficulty: 1, unlock: null,
     title: { da: 'Luciasejlads', en: 'Lucia sail' },
     desc: { da: 'Sankta Lucia i bugten: sejl gennem de flydende lys og tænd dem alle.', en: 'Sankta Lucia in the bay: sail through the floating lights and light them all.' },
-    params: { theme: 'lucia', venue: 'bay', windDeg: 225, windKn: 8, gust: 0.06, shift: 0.04, seed: 1213, limit: 360, penalty: 10 },
+    params: { theme: 'lucia', venue: 'bay', windDeg: 225, windKn: 8, gust: 0.06, shift: 0.04, seed: 1213, limit: 360, penalty: 10, sea: { k: 0.7 } },
   });
 
   // pumpkins, relative to the venue spawn (m, x east, y south): a ring stretched across the SW wind, so most legs are
@@ -172,6 +172,7 @@
     // ---- wind, boat
     const wind = KOS.Wind.create({ dir: U.rad(P.windDeg), speed: P.windKn, gust: P.gust, shift: P.shift, seed: P.seed,
       bounds: { x0: sp.x - 300, y0: sp.y - 300, x1: sp.x + 300, y1: sp.y + 300 } });
+    KOS.Sea.bind(wind, Object.assign({ venue: P.venue || venue.id, seed: P.seed }, P.sea));
     for (let i = 0; i < 100; i++) wind.update(0.5);
     const env = { wind, venue, assist, t: 0 };
     const boat = KOS.Physics.createBoat(clsId, {

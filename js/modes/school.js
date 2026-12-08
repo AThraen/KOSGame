@@ -358,7 +358,7 @@
     const unlock = !prev ? null : boat ? { after: prev, stars: BOAT_STARS[boat] || 0 } : { after: prev };
     return {
       id, mode: 'school', area: 'school', order: (i + 1) * 10, boat, icon: L[1], minutes: L[2], difficulty: L[3], unlock,
-      title: L[4], desc: L[5], params: Object.assign({ lesson: L[0], n: i + 1, seed: 100 + i * 7 }, L[6]),
+      title: L[4], desc: L[5], params: Object.assign({ lesson: L[0], n: i + 1, seed: 100 + i * 7, sea: { k: 0.6, swellK: 0.5 } }, L[6]),
     };
   });
   KOS.Activities.add(acts);
@@ -397,6 +397,7 @@
     // ---- wind: light gusts in the early lessons, a small gust area that follows the boat
     const wind = KOS.Wind.create({ dir: WD, speed: P.windKn, gust: P.gust, shift: P.shift || 0, seed: P.seed,
       bounds: { x0: C.x - 300, y0: C.y - 300, x1: C.x + 300, y1: C.y + 300 } });
+    KOS.Sea.bind(wind, Object.assign({ venue: P.venue || venue.id, seed: P.seed }, P.sea));
     for (let i = 0; i < 160; i++) wind.update(0.5);
     const env = { wind, venue, assist, t: 0 };
 

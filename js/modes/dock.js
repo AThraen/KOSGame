@@ -260,6 +260,7 @@
     const windDir = P.windDeg != null ? U.rad(P.windDeg) : U.wrapPi(st0.target.heading + U.rad(P.windRel || 0));
     const wind = KOS.Wind.create({ dir: windDir, speed: P.windKn, gust: P.gust, shift: 0.08, seed: P.seed,
       bounds: KOS.World.anchor('pier', 'windBox') });
+    KOS.Sea.bind(wind, Object.assign({ venue: P.venue || venue.id, seed: P.seed }, P.sea));
     for (let i = 0; i < 120; i++) wind.update(0.5);
     const env = { wind, venue, assist, t: 0 };
     stages.forEach(placeStart);

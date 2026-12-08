@@ -3,7 +3,7 @@
 // leg tracker's behaviour on scripted boat paths. Output (deterministic, committed, byte-identical on every run):
 //   tools/fixtures/racecourse-golden.json   one case per parameter set (marks, pin/com/fpin/fcom, seq, kinds, B, O, ...)
 //   tools/fixtures/racetrack-golden.json    tracker walks: per scenario the (leg, started, ocs, finT, place) after each step
-// Headless Chrome only, over tools/serve.js, nothing in js/ is touched. Usage: node tools/capture-racecourse-golden.js [--out=dir] [--quick]
+// Headless Chrome only, over tools/serve.js, nothing in js/ is touched. Usage: node tools/capture-racecourse-golden.js [--out=dir] [--quick] [--sea=0]
 //
 // How it observes what race.js keeps private (race.js is NOT modified):
 //   * everything in inst.debug.* is used as it is: marks, pin, com, seq, originFallback, fl, cb, courseInfo, walk, crossFinish, setLeg
@@ -24,6 +24,7 @@ const { serve } = require('./serve');
 
 const ROOT = path.resolve(__dirname, '..');
 const argv = process.argv.slice(2);
+const SEA0 = argv.includes('--sea=0') ? '#sea=0' : ''; // --sea=0: the page URL gets #sea=0 (KOS.Sea off, the pre-sea baseline)
 const QUICK = argv.includes('--quick');
 const outArg = argv.find(a => a.startsWith('--out='));
 const OUT = outArg ? path.resolve(outArg.slice(6)) : path.join(ROOT, 'tools', 'fixtures');
@@ -333,7 +334,7 @@ async function main() {
     const page = await ctx.newPage();
     page.on('pageerror', e => { errs++; console.error('PAGEERR', e.message); });
     page.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) { errs++; console.error('CONSOLE', m.text()); } });
-    await page.goto(web.url + '?world=' + variant);
+    await page.goto(web.url + '?world=' + variant + SEA0);
     await page.waitForFunction(() => window.KOS && KOS.modesReady && KOS.App && KOS.MPStatus, null, { timeout: 30000 });
     await page.evaluate(() => { KOS.Storage.saveProfile({ name: 'Gold', sailNo: '7', avatar: null }); KOS.Storage.saveSettings({ sound: false, music: false, reducedMotion: true, unlockAll: true, assist: 'easy' }); });
     await page.evaluate(() => KOS.MPStatus.load());

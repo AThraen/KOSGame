@@ -5,7 +5,7 @@
 // and rot, in drawing order (= rockCache order, shoal by shoal). The shoals themselves (poly, d, rocks, reef) are read from the instance state, so a test can run the extracted
 // rockPoints(shoal, si) over them and compare.
 // Output (deterministic, committed): tools/fixtures/nav-rocks-golden.json
-// Headless Chrome over tools/serve.js; js/ is not touched. Usage: node tools/capture-nav-rocks-golden.js [--out=file]
+// Headless Chrome over tools/serve.js; js/ is not touched. Usage: node tools/capture-nav-rocks-golden.js [--out=file] [--sea=0]
 // The same capture runs in tools/test-view3d-modes.js against the refactored nav.js (require('./capture-nav-rocks-golden').capture): the result must equal the fixture.
 const fs = require('fs');
 const path = require('path');
@@ -13,6 +13,7 @@ const { chromium } = require('playwright');
 const { serve } = require('./serve');
 
 const ROOT = path.resolve(__dirname, '..');
+const SEA0 = process.argv.slice(2).includes('--sea=0') ? '#sea=0' : ''; // --sea=0: the page URL gets #sea=0 (KOS.Sea off, the pre-sea baseline)
 const outArg = process.argv.slice(2).find(a => a.startsWith('--out='));
 const OUT = outArg ? path.resolve(outArg.slice(6)) : path.join(ROOT, 'tools', 'fixtures', 'nav-rocks-golden.json');
 const KINDS = ['buoys', 'channel', 'swim', 'cardinal', 'compass', 'night', 'depth', 'ferry'];
@@ -26,7 +27,7 @@ async function capture(browser, baseUrl) {
     const page = await ctx.newPage();
     const errs = [];
     page.on('pageerror', e => errs.push(e.message));
-    await page.goto(baseUrl);
+    await page.goto(baseUrl + SEA0);
     await page.waitForFunction(() => window.KOS && KOS.App && KOS.Perf, null, { timeout: 20000 });
     const cases = await page.evaluate(async ({ KINDS, ASSISTS }) => {
       const recorder = () => {

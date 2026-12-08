@@ -167,6 +167,7 @@
     // ---------------------------------------------------------------- wind
     const wind = KOS.Wind.create({ dir: wd, speed: P.windKn, gust: P.gust, shift: P.shift, seed: P.seed,
       bounds: { x0: O.x - 300, y0: O.y - 300, x1: O.x + 300, y1: O.y + 300 } });
+    KOS.Sea.bind(wind, Object.assign({ venue: P.venue || venue.id, seed: P.seed }, P.sea));
     for (let i = 0; i < 240; i++) wind.update(0.5);
     const env = { wind, venue, assist, t: 0 };
 

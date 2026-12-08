@@ -4,7 +4,7 @@
 // the quadratic control point (mid, with the 70 Hz jitter of a strained line), the colour class, whether the slack dot was drawn, and a hash of the WHOLE 2D world overlay
 // (slow zone, ropes, extras, mission draw) so the 2D look is pinned byte for byte. A foul (knot) case is part of the script.
 // Output (deterministic, committed): tools/fixtures/rib-rope-golden.json
-// Headless Chrome over tools/serve.js; js/ is not touched. Usage: node tools/capture-rib-golden.js [--out=file]
+// Headless Chrome over tools/serve.js; js/ is not touched. Usage: node tools/capture-rib-golden.js [--out=file] [--sea=0]
 // The same capture runs in tools/test-view3d-modes.js against the refactored rib.js (require('./capture-rib-golden').capture): the result must equal the fixture byte for byte.
 //
 // How it observes what rib.js keeps private (rib.js is NOT modified by this capture):
@@ -17,6 +17,7 @@ const { chromium } = require('playwright');
 const { serve } = require('./serve');
 
 const ROOT = path.resolve(__dirname, '..');
+const SEA0 = process.argv.slice(2).includes('--sea=0') ? '#sea=0' : ''; // --sea=0: the page URL gets #sea=0 (KOS.Sea off, the pre-sea baseline)
 const outArg = process.argv.slice(2).find(a => a.startsWith('--out='));
 const OUT = outArg ? path.resolve(outArg.slice(6)) : path.join(ROOT, 'tools', 'fixtures', 'rib-rope-golden.json');
 
@@ -32,7 +33,7 @@ async function capture(browser, baseUrl) {
     const page = await ctx.newPage();
     const errs = [];
     page.on('pageerror', e => errs.push(e.message));
-    await page.goto(baseUrl);
+    await page.goto(baseUrl + SEA0);
     await page.waitForFunction(() => window.KOS && KOS.App && KOS.Perf, null, { timeout: 20000 });
     const out = await page.evaluate(async ({ ASSISTS, SNAP, TENSION }) => {
       const sha = async s => { const b = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); };

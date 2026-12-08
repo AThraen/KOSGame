@@ -2,7 +2,7 @@
 // Captures the "before" truth of js/modes/school.js (modes spec section 8, step M5): for every lesson and every step, the first zone() and turn() of the step
 // with the boat at fixed headings, and what the 2D drawZone / drawTurn made of them (sector headings, centre heading, inside test, point-of-sail label, turn arc).
 // Output (deterministic, committed): tools/fixtures/school-zone-golden.json
-// Headless Chrome over tools/serve.js; js/ is not touched. Usage: node tools/capture-school-golden.js [--out=file]
+// Headless Chrome over tools/serve.js; js/ is not touched. Usage: node tools/capture-school-golden.js [--out=file] [--sea=0]
 // The same capture runs in tools/test-view3d-modes.js against the refactored school.js (require('./capture-school-golden').capture): the result must equal the fixture
 // byte for byte, which pins the whole 2D overlay (hash) and drawZone / drawTurn (drawn); `info` (zoneInfo / turnInfo of the instance, present only once they exist)
 // must equal `drawn` within 1e-9. `info` is never written to the fixture.
@@ -20,6 +20,7 @@ const { chromium } = require('playwright');
 const { serve } = require('./serve');
 
 const ROOT = path.resolve(__dirname, '..');
+const SEA0 = process.argv.slice(2).includes('--sea=0') ? '#sea=0' : ''; // --sea=0: the page URL gets #sea=0 (KOS.Sea off, the pre-sea baseline)
 const outArg = process.argv.slice(2).find(a => a.startsWith('--out='));
 const OUT = outArg ? path.resolve(outArg.slice(6)) : path.join(ROOT, 'tools', 'fixtures', 'school-zone-golden.json');
 
@@ -34,7 +35,7 @@ async function capture(browser, baseUrl) {
     const page = await ctx.newPage();
     const errs = [];
     page.on('pageerror', e => errs.push(e.message));
-    await page.goto(baseUrl);
+    await page.goto(baseUrl + SEA0);
     await page.waitForFunction(() => window.KOS && KOS.App && KOS.Perf, null, { timeout: 20000 });
     const out = await page.evaluate(async ({ LESSONS, POSES }) => {
       const sha = async s => { const b = await crypto.subtle.digest('SHA-1', new TextEncoder().encode(s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join(''); };
