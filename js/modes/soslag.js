@@ -214,10 +214,14 @@
     const followMe = () => { scene.fixedZoom = null; scene.target = me; applyZoom(); }; // no snap: the camera eases back to following (a hard cut would jump)
 
     // the gun button (hold: Space, K or 1) and the penalty-turn button (T / 2: wired up with the rules in step 4, greyed out until then)
-    const extra = [{ id: 'fire', icon: 'drop', labelKey: 'input.fire', key: 'K', keyLabel: 'Space', codes: ['Space'] }, { id: 'turn', icon: 'turn', labelKey: 'input.turn', key: 'T' }];
+    // 3D view: the offer (button, portrait-menu item, binding) comes from KOS.View3D.offer(); on where the family table says so (soslag, always the H-boat); the button is appended last
+    const o3d = KOS.View3D ? KOS.View3D.offer(host, activity, 'soslag') : null;
+    const v3d = !!(o3d && o3d.on);
+    const extra = [{ id: 'fire', icon: 'drop', labelKey: 'input.fire', key: 'K', keyLabel: 'Space', codes: ['Space'] }, { id: 'turn', icon: 'turn', labelKey: 'input.turn', key: 'T' }].concat(v3d ? [o3d.extraButton] : []);
     const ctrl = KOS.Input.attach(host.layer, Object.assign({
       layout: 'sail', spinnaker: false, hike: !cls.keel && assist !== 'easy', autoTrim: controls.autoTrim, pauseButton: false, extraButtons: extra,
     }, KOS.SailAids.inputOpts(cls, assist)));
+    if (v3d) { o3d.bind(ctrl); host.menuItems = (host.menuItems || []).concat(o3d.menuItem); }
     ctrl.setEnabled('fire', false); ctrl.setEnabled('turn', false);
     ctrl.on('turn', () => { if (S.pen) { S.pen.auto = true; sfx('tap'); } }); // the boat takes the turn for you (on easy it already does: a harmless no-op)
     const aids = KOS.SailAids.create({ ctrl, boat: me, assist, coach: txt => say(txt) });
@@ -962,9 +966,35 @@
       ambient();
       paintPanel();
     }
-    function render(alpha) { camUpdate(); scene.render(alpha); }
+    // camUpdate() runs every frame, in 3D too: it is the one place S.cam toggles follow / fit (distance + 1.5 s hysteresis) and S.cam drives the 3D feed's cam.force; it only moves the hidden 2D scene
+    function render(alpha) { camUpdate(); if (!KOS.View3D || !KOS.View3D.frame(alpha)) scene.render(alpha); }
+
+    // ==================================================================== the 3D view's feed (view-3d modes spec 9.8)
+    // Read-only, live references, nothing allocated per call.
+    //   zones  the arena ring (dashed, orange while S.out) and, per boat, the penalty-turn ring with its progress arc (only while the boat owes a turn)
+    //   jets   S.pool with both boats: the hose, droplets, splashes, the nozzles and the aim line (S.held, S.aim, S.land, S.locked); the wet look comes from boat.wet (view3d/index.js)
+    //   cam    cockpit by default; while S.cam is 'fit' the duel camera (TV vantage on the midpoint of the two boats) is forced
+    const RING_R = L * 0.9 + 3;
+    const zones3d = [{ type: 'ring', x: O.x, y: O.y, r: AR, dash: true, rim: 0.7, get color() { return S.out ? '#ff9a3d' : '#ffffff'; } }];
+    for (const b of boats) {
+      zones3d.push({ type: 'ring', get x() { return b.x; }, get y() { return b.y; }, r: RING_R, rim: 0.3, color: '#ff4d5e', get active() { return !!b.pen; } },
+        { type: 'arc', get x() { return b.x; }, get y() { return b.y; }, r: RING_R, rim: 0.5, h1: 0, color: '#ff9a3d', get active() { return !!b.pen; }, get sweep() { return b.pen ? TAU * U.clamp(Math.abs(b.pen.acc) / b.pen.need, 0, 1) : 0; } });
+    }
+    const jets3d = { pool: S.pool, boats, wind, get held() { return S.held && S.phase === 'duel'; }, get aim() { return S.aim; }, get land() { return S.land; }, get locked() { return S.locked; } };
+    const layers3d = [{ key: 'zones', type: 'zones', list: zones3d }, { key: 'jets', type: 'jets', data: jets3d }];
+    const camFrame = { x: 0, y: 0, duel: true };
+    const feed3d = {
+      venue, wind, boats, me, course: null, marks: [], layers: layers3d, state: S, assist, clsId, family: 'soslag', classes: [clsId],
+      cam: { default: 'cockpit', frame() { camFrame.x = opp.x; camFrame.y = opp.y; return camFrame; }, get force() { return S.cam === 'fit' ? 'tv' : null; } },
+      mapWindow: { cx: O.x, cy: O.y, half: AR + 10 },
+      get t() { return env.t; },
+      hud: { nextMark() { return null; }, place() { return 0; }, raceT() { return S.clock; }, noGo() { return false; }, laylines() { return null; } },
+    };
+    function view3dFeed() { return feed3d; }
+    function view3dReturn2D() { followMe(); onResize(); scene.render(0); } // 2D resumes following me (camUpdate re-frames both boats at once if the duel is close)
     function destroy() { // safe in any phase: intro card open, countdown, duel, end
       destroyed = true;
+      if (KOS.View3D) KOS.View3D.detach();
       for (const k in handlers) KOS.Events.off(k, handlers[k]);
       clearTimeout(cardTimer); clearTimeout(countTimer);
       host.layer.classList.remove('soslag-layer', 'soslag-go', 'soslag-pen', 'has-intro-card');
@@ -977,7 +1007,7 @@
     // the app owns the pause button and stops the sim (a hidden tab pauses the same way); jets live in S.pool so they freeze with update() and go on from the same place.
     function pause() { hideCoach(); releaseFire(); try { KOS.Audio.ambient(null); } catch (e) { /* optional */ } }
     function resume() { releaseFire(); ambient(); }
-    function onResize() { scene.resize(); if (S.phase === 'intro') fitArena(); else if (S.cam !== 'fit') applyZoom(); }
+    function onResize() { scene.resize(); if (S.phase === 'intro') fitArena(); else if (S.cam !== 'fit') applyZoom(); if (KOS.View3D) KOS.View3D.resize(); }
 
     // ---- test hooks: autopilot (a competent player: KOS.AI sails the boat and the gun fires when the aim hits), skipIntro, debug
     function setAutopilot(on, o) { autopilot = on ? KOS.AI.createHelm(me, { skill: AP_SKILL, aggression: 0.6, seed: 5 }) : null; S.apFire = !(o && o.fire === false); } // o.fire === false: a PASSIVE autopilot (sails near him, never shoots: how does the AI treat a peaceful player?)
@@ -993,6 +1023,8 @@
         try { const t = endPoint(j, tgt); return { t, x: SJ.x, y: SJ.y, z: SJ.z, vx: SJ.vx, vy: SJ.vy, vz: SJ.vz, px: SJ.px, py: SJ.py, pz: SJ.pz, age: SJ.age, wind: seq }; } finally { wind.at = at; } },
     };
 
-    return { start, update, render, destroy, pause, resume, onResize, boat: me, boats, scene, state: S, ctrl, setAutopilot, skipIntro, debug, get controls() { return controls; } };
+    const inst = { start, update, render, destroy, pause, resume, onResize, boat: me, boats, scene, state: S, ctrl, setAutopilot, skipIntro, debug, view3dFeed, view3dReturn2D, get controls() { return controls; } };
+    if (v3d) KOS.View3D.attach(inst, host);
+    return inst;
   }
 })(typeof window !== 'undefined' ? window : globalThis);

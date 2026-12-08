@@ -151,7 +151,7 @@
   // The whole eligibility table (view3d modes spec 10), pure: per family AND kind. A family is false until the step that draws its items; live is false
   // until M12. hasModel is static (a build-time list, never the lazy registry whose has() means "loaded"): every class step adds its id here with its model file (M2a: tera, ilca; M2b: zest, feva; M3: 29er, hboat, j70; M4: rib).
   const MODELS = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70', 'rib'];
-  const FAMILY = { sail: { modes: ['sail'], kinds: ['free', 'rings', 'cleanup', 'timetrial'] }, race: { modes: ['race'] }, school: { modes: ['school'] }, dock: { modes: ['dock'] }, rib: { modes: ['rib'] }, halloween: { modes: ['halloween'] }, nav: { modes: ['nav'] } };
+  const FAMILY = { sail: { modes: ['sail'], kinds: ['free', 'rings', 'cleanup', 'timetrial'] }, race: { modes: ['race'] }, school: { modes: ['school'] }, dock: { modes: ['dock'] }, rib: { modes: ['rib'] }, halloween: { modes: ['halloween'] }, nav: { modes: ['nav'] }, soslag: { modes: ['soslag'] } };
   V.hasModel = id => MODELS.indexOf(id) >= 0;
   V.eligible = function (host, activity, family) {
     const a = activity || (host && host.activity) || {};
@@ -160,6 +160,7 @@
     if (!f || f.modes.indexOf(a.mode) < 0) return false;
     if (f.kinds && f.kinds.indexOf((a.params || {}).kind) < 0) return false;
     let id = key === 'rib' ? 'rib' : (a.boat || host.boat); // the RIB missions are always the RIB (their feed adds the dinghies)
+    if (key === 'soslag') id = 'hboat'; // the duel is always sailed in two H-boats, whatever the player's own boat is (soslag.js clsId)
     if (key === 'nav' && id === 'rib') id = 'opti'; // nav is a sailing lesson: the mode sails an Optimist (the H-boat on depth) when the player's own boat is the RIB (nav.js)
     if (id === 'rib' && key !== 'sail' && key !== 'dock' && key !== 'rib') return false; // M4: the RIB model is shown in sail free-sail; M6 opens it for dock; M7 for the RIB missions
     return V.hasModel(id);
