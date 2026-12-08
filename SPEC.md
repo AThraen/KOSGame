@@ -167,7 +167,7 @@ The shared, deterministic, offline sea state; spec `docs/superpowers/specs/2026-
 `sea.setOverride(patch)`, `sea.windKey`, `sea.amplitudes(x, y)` (the ten component amplitudes for the 3D water). Override fields, all optional: `venue, seed, k, shelter, openKm, swell {hs, fromDeg, tp} | false, swellK, hsCap, calm, live`.
 `KOS.Sea.effect(cls, sample, heading, speedMs, out?)` → `{f, loss, gain}`: the gentle speed factor, `f` in `[1 - capLoss, 1 + bMax]`; a loss heading into waves (more for small boats), a small surf gain running with them.
 `KOS.Sea.setLive(obj|null)` is the Open-Meteo Marine slot (interface only, nothing is fetched): used only with `override.live` and data younger than 3 h by the clock given to `KOS.Sea.setClock(fn)`.
-Status: fetch is one uniform value (`openKm`) until the coast lattice lands (step R1b); no consumer reads the sea yet.
+Fetch comes from the coast: a solid raster (8 m cells, coast + islands + breakwaters + quays, padded 600 m) and a 40 m lattice over the venue bounds + 400 m give an effective fetch per wind sector (16 sectors x 5 rays, literal direction table, `EDGE_KM` per map for the open sea beyond the raster) and a swell exposure `E`; `sea.warm()` / `sea.field()` expose it to the 3D water. Query points outside the lattice take the edge cell. `shelter: 0` ignores the geometry for fetch and swell. No consumer reads the sea yet (R2).
 
 ### KOS.Physics (core/physics.js)
 - `KOS.Physics.createBoat(classId, {x, y, heading, sailNo, name, colors, isPlayer, crewNames})` → boat:

@@ -50,7 +50,8 @@ function variantChecks(variant) {
   const o = {}; // an arbitrary container is not a sample: use the module's own
   const smp = S.makeSample();
   ok(a.at(10, 10, smp) === smp, tag + 'at(x, y, out) returns out');
-  ok(typeof smp.wind.fetch === 'number' && smp.wind.fetch > 0, tag + 'wind.fetch present');
+  const bp = W.anchor('bay', 'schoolCentre');
+  ok(a.at(bp.x, bp.y, smp) === smp && typeof smp.wind.fetch === 'number' && smp.wind.fetch > 0, tag + 'wind.fetch present on open water');
 }
 
 // ---- item 4: formula checks, the reference table of 2.2 with the uniform fetch values of the table (shelter 0, openKm = F, no swell)
@@ -98,7 +99,7 @@ function formulaChecks() {
   const base = { venue: 'sound', seed: 's1' };
   const calm = S.bind(wind(225, 20), Object.assign({ calm: true }, base)).at(0, 0);
   ok(calm.hs === 0 && calm.swell.hs === 0 && calm.wind.hs === 0 && calm.white === 0, 'calm gives hs 0');
-  const ns = S.bind(wind(225, 12), Object.assign({ swell: false }, base)).at(0, 0);
+  const ns = S.bind(wind(225, 12), Object.assign({ swell: false, shelter: 0 }, base)).at(0, 0);
   ok(ns.swell.hs === 0 && ns.hs > 0, 'swell:false gives swell.hs 0');
   const k1 = S.bind(wind(225, 12), Object.assign({ swell: false, shelter: 0 }, base)).at(0, 0).hs;
   const k5 = S.bind(wind(225, 12), Object.assign({ swell: false, shelter: 0, k: 0.5 }, base)).at(0, 0).hs;
@@ -113,23 +114,23 @@ function formulaChecks() {
   ok(S.bind(wind(0, 8), { swell: false, shelter: 0 }).at(0, 0).white === 0, 'no whitecaps at 8 kn');
   ok(S.bind(wind(0, 24), { swell: false, shelter: 0 }).at(0, 0).white > 0.5, 'whitecaps at 24 kn in open water');
   // dominant system
-  const dom = S.bind(wind(90, 3), { swell: { hs: 0.5, fromDeg: 300, tp: 6 } }).at(0, 0);
+  const dom = S.bind(wind(90, 3), { shelter: 0, swell: { hs: 0.5, fromDeg: 300, tp: 6 } }).at(0, 0);
   near(dom.dir, U.wrapPi(R(300)), 1e-9, 'a dominant swell gives its direction');
   const dom2 = S.bind(wind(90, 18), { swell: { hs: 0.1, fromDeg: 300, tp: 6 }, shelter: 0 }).at(0, 0);
   near(dom2.dir, R(90), 1e-9, 'a dominant wind sea gives the wind direction');
   // venue defaults and seed variation (2.6 / 2.7)
-  const pier = S.bind(wind(225, 10), { venue: 'pier', seed: 'a' }).at(0, 0);
+  const pier = S.bind(wind(225, 10), { venue: 'pier', seed: 'a', shelter: 0 }).at(0, 0);
   ok(pier.swell.hs === 0, 'pier venue: no swell');
-  const hv = S.bind(wind(225, 10), { venue: 'harbor', seed: 'a' }).at(0, 0).swell;
+  const hv = S.bind(wind(225, 10), { venue: 'harbor', seed: 'a', shelter: 0 }).at(0, 0).swell;
   ok(hv.hs >= 0.10 * 0.75 - 1e-9 && hv.hs <= 0.10 * 1.25 + 1e-9, 'harbor swell hs in the seed band of 0.10');
   for (const [id, row] of Object.entries(S.VENUE_SWELL)) {
-    const sw = S.bind(wind(225, 10), { venue: id, seed: 'band' }).at(0, 0).swell;
+    const sw = S.bind(wind(225, 10), { venue: id, seed: 'band', shelter: 0 }).at(0, 0).swell;
     ok(sw.hs >= row.hs * 0.75 - 1e-9 && sw.hs <= row.hs * 1.25 + 1e-9, id + ': swell hs within 0.75..1.25 of the row');
     ok(row.hs === 0 || Math.abs(U.wrapPi(sw.dir - R(row.fromDeg))) <= R(35) + 1e-9, id + ': swell direction within 35 deg of the row');
     ok(row.hs === 0 || (sw.tp >= row.tp * 0.9 - 1e-9 && sw.tp <= row.tp * 1.1 + 1e-9), id + ': swell period within 0.9..1.1');
   }
-  const sa = S.bind(wind(225, 10), { venue: 'sound', seed: 'x' }).at(0, 0).swell, sb = S.bind(wind(225, 10), { venue: 'sound', seed: 'x' }).at(0, 0).swell,
-    sc = S.bind(wind(225, 10), { venue: 'sound', seed: 'y' }).at(0, 0).swell;
+  const sa = S.bind(wind(225, 10), { venue: 'sound', seed: 'x', shelter: 0 }).at(0, 0).swell, sb = S.bind(wind(225, 10), { venue: 'sound', seed: 'x', shelter: 0 }).at(0, 0).swell,
+    sc = S.bind(wind(225, 10), { venue: 'sound', seed: 'y', shelter: 0 }).at(0, 0).swell;
   ok(sa.hs === sb.hs && sa.dir === sb.dir, 'same seed, same swell');
   ok(sa.hs !== sc.hs || sa.dir !== sc.dir, 'another seed, another swell');
   ok(sa.lam === 1.56 * sa.tp * sa.tp, 'swell wavelength follows 1.56 Tp^2');
@@ -242,8 +243,8 @@ function liveChecks() {
   ok(isNaN(S.parseIso('soon')), 'parseIso rejects junk');
   const live = { time: '2026-12-08T12:00', swell_wave_height: 0.9, swell_wave_direction: 270, swell_wave_period: 8, wind_wave_height: null };
   const w = wind(225, 12);
-  const sea = S.bind(w, { venue: 'sound', seed: 'live', live: true });
-  const race = S.bind(wind(225, 12), { venue: 'sound', seed: 'live' });
+  const sea = S.bind(w, { venue: 'sound', seed: 'live', live: true, shelter: 0 });
+  const race = S.bind(wind(225, 12), { venue: 'sound', seed: 'live', shelter: 0 });
   const base = JSON.stringify(sea.at(0, 0)), baseKey = sea.windKey;
   S.setLive(live); // no clock: ignored
   ok(JSON.stringify(sea.at(0, 0)) === base, 'live data without a clock is ignored');
@@ -258,7 +259,7 @@ function liveChecks() {
   ok(JSON.stringify(race.at(0, 0)) === base, 'a race (live not set) never uses live data');
   // wind_wave_height / h0 multiplies k, clamped 0.5..2
   S.setLive({ time: '2026-12-08T12:00', wind_wave_height: 100 });
-  const big = sea.at(0, 0), noLive = S.bind(wind(225, 12), { venue: 'sound', seed: 'live' }).at(0, 0);
+  const big = sea.at(0, 0), noLive = S.bind(wind(225, 12), { venue: 'sound', seed: 'live', shelter: 0 }).at(0, 0);
   rel(big.wind.hs, Math.min(noLive.wind.hs * 2, 2.5), 0.02, 'wind_wave_height raises k by at most 2');
   S.setLive({ time: '2026-12-08T12:00', wind_wave_height: 0.0001 });
   rel(sea.at(0, 0).wind.hs, noLive.wind.hs * 0.5, 0.02, 'wind_wave_height lowers k by at most 0.5');
@@ -305,8 +306,255 @@ function disabledChecks() {
   ok(!!defs, 'defs');
 }
 
+
+// ---------------------------------------------------------------- R1b: the coast-derived fetch, the swell exposure, the tuning thresholds
+// The numeric thresholds below are PRODUCED by the tuning step of R1b (EDGE_KM per variant, see the header of js/core/sea.js): measured on the
+// tuned tables and written here with a margin. The only hand-written asserts are the orderings and the 2.2 table on the named points.
+//   metrics: Hs at 12 kn / 10 kn, no swell, shelter 1, wind from the 16 sector directions; "peak" = the maximum over those 16 directions.
+const TUNED = {
+  legacy: { sound10: [0.45, 0.53], bay10: [0.25, 0.38], basin10Max: 0.09, ratioBasinMax: 0.20, ratioBay: [0.55, 0.80], ratioRace: [0.55, 0.80], basinFmax: 600, basinRayMax: 900,
+    dFetchSector: 13500, dFetchDeg: 700, basinEMax: 0.15 },
+  true: { sound10: [0.45, 0.53], bay10: [0.25, 0.40], basin10Max: 0.24, ratioBasinMax: 0.48, ratioBay: [0.60, 0.80], ratioRace: [0.60, 0.82], basinFmax: 3300, basinRayMax: 1050,
+    dFetchSector: 15500, dFetchDeg: 800, basinEMax: 0.45 },
+};
+// the fingerprint literals (spec 9 item 1): 64 sampled points on the tuned lattice, per map
+const FINGERPRINT = { legacy: 'a12641ef', true: '39391d23' };
+// the 2.2 reference table (Hs for F, 6 / 10 / 14 / 22 kn), interpolated log-linearly in F and linearly in the wind
+const TABLE_F = [250, 700, 2500, 6000, 18000], TABLE_KN = [6, 10, 14, 22];
+const TABLE_HS = [[0.037, 0.06, 0.09, 0.14], [0.06, 0.11, 0.15, 0.23], [0.12, 0.20, 0.27, 0.44], [0.18, 0.30, 0.42, 0.68], [0.30, 0.52, 0.74, 1.17]];
+function tableHs(F, kn) {
+  let i = 0; while (i < TABLE_F.length - 2 && F > TABLE_F[i + 1]) i++;
+  const t = (Math.log(F) - Math.log(TABLE_F[i])) / (Math.log(TABLE_F[i + 1]) - Math.log(TABLE_F[i]));
+  let j = 0; while (j < TABLE_KN.length - 2 && kn > TABLE_KN[j + 1]) j++;
+  const u = (kn - TABLE_KN[j]) / (TABLE_KN[j + 1] - TABLE_KN[j]);
+  const at = r => TABLE_HS[r][j] + (TABLE_HS[r][j + 1] - TABLE_HS[r][j]) * u;
+  return at(i) + (at(i + 1) - at(i)) * t;
+}
+
+function namedPoints() {
+  const sv = W.venues.sound, b = sv.bounds;
+  const sound = sv.courseArea || W.anchor('sound', 'courseArea', null) || { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 };
+  // the club basin: the first of the pier venue's mooring buoys that is water (on the true map the first one sits on the quay), else its spawn
+  const basin = W.anchor('pier', 'mooringBuoys', []).find(p => !S.solidAt(p.x, p.y)) || W.venues.pier.spawn;
+  // the bay: the school centre (open water north of the mole; the race area is checked against the Sound separately: its beach is closer to the
+  // west than the basin's breakwater, so a pointwise basin <= race ordering cannot hold in the W-WSW sectors on the legacy map)
+  const bay = W.anchor('bay', 'schoolCentre', null) || W.anchor('bay', 'courseArea');
+  const race = W.anchor('bay', 'courseArea');
+  const hb = W.venues.harbor.bounds;
+  return { sound, basin, bay, race, harbor: { x: (hb.x0 + hb.x1) / 2, y: (hb.y0 + hb.y1) / 2 } };
+}
+const hsAt = (p, s, kn, extra) => S.bind(wind(s * 22.5, kn), Object.assign({ venue: 'sound', swell: false }, extra || {})).at(p.x, p.y).hs;
+const peakHs = (p, kn) => { let m = 0; for (let s = 0; s < 16; s++) m = Math.max(m, hsAt(p, s, kn)); return m; };
+const inR = (v, r, m) => ok(v >= r[0] && v <= r[1], m + ' (got ' + v.toFixed(3) + ', want ' + r[0] + '..' + r[1] + ')');
+
+function geometryChecks(variant) {
+  const tag = '[' + variant + '] ', T = TUNED[variant];
+  W.use(variant); S.reset();
+  const P = namedPoints();
+
+  // ---- the raster
+  const t0 = process.hrtime.bigint();
+  const R = S.raster();
+  const msRaster = Number(process.hrtime.bigint() - t0) / 1e6;
+  ok(R && R.nx % 3 === 0 && R.ny % 3 === 0 && R.solid.length === R.nx * R.ny && R.pooled.length === (R.nx / 3) * (R.ny / 3), tag + 'raster: 8 m cells, 24 m pooled copy');
+  const coast = W.venues.bay.land[0];
+  let bx0 = 1e9, by0 = 1e9, bx1 = -1e9, by1 = -1e9; for (const q of coast) { bx0 = Math.min(bx0, q[0]); by0 = Math.min(by0, q[1]); bx1 = Math.max(bx1, q[0]); by1 = Math.max(by1, q[1]); }
+  ok(R.x0 === bx0 - 600 && R.y0 === by0 - 600 && R.x0 + R.nx * 8 >= bx1 + 600 && R.y0 + R.ny * 8 >= by1 + 600 && R.x0 + R.nx * 8 < bx1 + 600 + 24, tag + 'raster covers the coast box padded with 600 m');
+  const Lt = S.lattice();
+  ok(Lt.x0 >= R.x0 && Lt.y0 >= R.y0 && Lt.x1 <= R.x0 + R.nx * 8 && Lt.y1 <= R.y0 + R.ny * 8, tag + 'the lattice lies inside the raster');
+  let vx0 = 1e9, vy0 = 1e9, vx1 = -1e9, vy1 = -1e9; for (const id of W.ids) { const b = W.venues[id].bounds; vx0 = Math.min(vx0, b.x0); vy0 = Math.min(vy0, b.y0); vx1 = Math.max(vx1, b.x1); vy1 = Math.max(vy1, b.y1); }
+  ok(Lt.cell === 40 && Lt.x0 === vx0 - 400 && Lt.y0 === vy0 - 400 && Lt.x1 >= vx1 + 400 && Lt.x1 < vx1 + 400 + 40, tag + 'lattice: 40 m cells over the venue bounds + 400 m');
+  ok(S.solidAt(P.sound.x, P.sound.y) === false && S.solidAt(P.basin.x, P.basin.y) === false && S.solidAt(P.bay.x, P.bay.y) === false, tag + 'the named points are water');
+  const land = coast[Math.floor(coast.length / 2)];
+  ok(S.solidAt(land[0], land[1]), tag + 'a coast vertex is solid');
+  // every long breakwater edge closes the raster: a ray from 16 m away at it is stopped within 60 m (thin walls cannot vanish)
+  const seen = new Set(); let walls = 0, leaks = 0;
+  for (const id of W.ids) for (const poly of W.venues[id].breakwaters) {
+    if (seen.has(poly)) continue; seen.add(poly);
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length], len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 24) continue;
+      const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, nx = (b[1] - a[1]) / len, ny = -(b[0] - a[0]) / len;
+      for (const sg of [1, -1]) {
+        const px = mx + sg * nx * 16, py = my + sg * ny * 16;
+        if (S.solidAt(px, py)) continue;
+        // the table direction nearest to the way back to the wall (k counts 7.5 degrees clockwise from north; the vector is (sin, -cos))
+        const dirDeg = Math.atan2(-sg * nx, sg * ny) * 180 / Math.PI;
+        const k = ((Math.round(dirDeg / 7.5) % 48) + 48) % 48, r = S.probeRay(px, py, k, 200);
+        walls++; if (r.d > 60) leaks++;
+      }
+    }
+  }
+  ok(walls > 20 && leaks === 0, tag + 'every long breakwater edge stops a ray from 16 m (' + walls + ' probes, ' + leaks + ' leaks)');
+  // the club basin: no ray of the 48 directions travels far from the basin point
+  let longest = 0; for (let k = 0; k < 48; k++) longest = Math.max(longest, S.probeRay(P.basin.x, P.basin.y, k).d);
+  ok(longest < T.basinRayMax, tag + 'the club basin is closed in all 48 directions (longest ray ' + longest.toFixed(0) + ' m < ' + T.basinRayMax + ')');
+
+  // ---- the ray: a start outside the raster is open water
+  const outside = S.probeRay(R.x0 - 500, R.y0 + 100, 12); // heading east into the raster
+  ok(outside.exit && Math.abs(outside.d - 500) < 1e-6, tag + 'a ray starting outside and re-entering: the distance to the raster edge');
+  const away = S.probeRay(R.x0 - 500, R.y0 + 100, 36);    // heading west, away
+  ok(away.exit && away.d === 0, tag + 'a ray starting outside and never re-entering: 0');
+
+  // ---- item 3: fetch properties
+  const dirs = [...Array(16).keys()].map(s => s * Math.PI / 8);
+  const edgeMax = Math.max.apply(null, S.EDGE_KM[variant]) * 1000, diag = Math.hypot(R.nx, R.ny) * 8;
+  let landCells = 0, badLand = 0, bad = 0;
+  for (let j = 0; j < Lt.ny; j += 3) for (let i = 0; i < Lt.nx; i += 3) {
+    const x = Lt.x0 + (i + 0.5) * 40, y = Lt.y0 + (j + 0.5) * 40, solid = S.solidAt(x, y);
+    for (const d of dirs) {
+      const F = S.fetchAt(x, y, d);
+      if (!(isFinite(F) && F >= 0 && F <= diag + edgeMax)) bad++;
+      if (solid && F !== 0) badLand++;
+    }
+    if (solid) landCells++;
+  }
+  ok(landCells > 100 && badLand === 0, tag + 'a point on land has F = 0 (' + landCells + ' cells)');
+  ok(bad === 0, tag + 'F is finite, non-negative and never above ray length + edge km');
+  // outside the lattice the sea is the edge cell, never a different function
+  let edgeOk = true;
+  for (const d of dirs) {
+    for (const [ex, ey, ox, oy] of [[Lt.x0 + 20, Lt.y0 + 20, Lt.x0 - 5000, Lt.y0 - 7000], [Lt.x1 - 20, Lt.y1 - 20, Lt.x1 + 9000, Lt.y1 + 300], [Lt.x0 + 20, (Lt.y0 + Lt.y1) / 2, Lt.x0 - 100, (Lt.y0 + Lt.y1) / 2]]) {
+      if (S.fetchAt(ex, ey, d) !== S.fetchAt(ox, oy, d)) edgeOk = false;
+    }
+  }
+  ok(edgeOk, tag + 'a query outside the lattice equals the edge cell (fetch)');
+  const sea = S.bind(wind(30, 12), { venue: 'sound', seed: 'edge' });
+  ok(JSON.stringify(sea.at(Lt.x1 + 4000, Lt.y0 - 4000)) === JSON.stringify(sea.at(Lt.x1 - 20, Lt.y0 + 20)), tag + 'a query outside the lattice equals the edge cell (sample)');
+  // moving DOWNWIND through open water increases F (the spec says "upwind": the distance to the weather shore grows downwind)
+  {
+    const x = variant === 'legacy' ? 3750 : 1900, ya = variant === 'legacy' ? -3500 : -2300, yb = variant === 'legacy' ? -1300 : -700;
+    let prev = -1, n = 0, mono = true;
+    for (let y = ya; y <= yb; y += 100) { if (S.solidAt(x, y)) break; const F = S.fetchAt(x, y, 0); if (F < prev - 1e-3) mono = false; prev = F; n++; }
+    ok(n >= 10 && mono, tag + 'wind from the north: F grows monotonically southwards over open water (' + n + ' points)');
+  }
+  // smoothness: a sector step and a degree step change F by a bounded amount (the bound is the tuned one: the edge km differ between sectors)
+  {
+    const pts = Object.values(P).slice();
+    for (let i = 0; i < 60; i++) pts.push({ x: Lt.x0 + ((i * 37) % 100) / 100 * (Lt.x1 - Lt.x0), y: Lt.y0 + ((i * 53) % 100) / 100 * (Lt.y1 - Lt.y0) });
+    let dS = 0, dD = 0;
+    for (const p of pts) {
+      for (let s = 0; s < 16; s++) dS = Math.max(dS, Math.abs(S.fetchAt(p.x, p.y, s * Math.PI / 8) - S.fetchAt(p.x, p.y, ((s + 1) % 16) * Math.PI / 8)));
+      for (let d = 0; d < 360; d++) dD = Math.max(dD, Math.abs(S.fetchAt(p.x, p.y, R_(d)) - S.fetchAt(p.x, p.y, R_(d + 1))));
+    }
+    ok(dS <= T.dFetchSector, tag + 'one sector step changes F by at most ' + T.dFetchSector + ' m (got ' + dS.toFixed(0) + ')');
+    ok(dD <= T.dFetchDeg, tag + 'one degree changes F by at most ' + T.dFetchDeg + ' m (got ' + dD.toFixed(0) + ')');
+  }
+  // the lattice is read bilinearly: the value at a cell centre is the cell's own fetch
+  {
+    const x = Lt.x0 + 50 * 40 + 20, y = Lt.y0 + 40 * 40 + 20;
+    const a = S.fetchAt(x, y, 0), b = S.fetchAt(x + 1e-6, y - 1e-6, 0);
+    ok(Math.abs(a - b) < 1e-2, tag + 'F is continuous in position');
+  }
+
+  // ---- item 2: shelter ordering at 12 kn for all 16 directions, Hs of the sample
+  let order = true, orderRace = true;
+  for (let s = 0; s < 16; s++) {
+    const hb = hsAt(P.basin, s, 12), hy = hsAt(P.bay, s, 12), hr = hsAt(P.race, s, 12), hs = hsAt(P.sound, s, 12);
+    if (!(hb <= hy && hy <= hs)) { order = false; ok(false, tag + 'ordering basin <= bay <= Sound, wind ' + s * 22.5 + ' deg: ' + [hb, hy, hs].map(v => v.toFixed(3)).join(' / ')); }
+    if (!(hr <= hs)) { orderRace = false; ok(false, tag + 'ordering race area <= Sound, wind ' + s * 22.5 + ' deg: ' + [hr, hs].map(v => v.toFixed(3)).join(' / ')); }
+  }
+  ok(order && orderRace, tag + 'Hs(basin) <= Hs(bay) <= Hs(Sound) and Hs(bay race area) <= Hs(Sound), 12 kn, all 16 directions');
+  // the tuned numbers
+  const pSound10 = peakHs(P.sound, 10), pBay10 = peakHs(P.bay, 10), pBasin10 = peakHs(P.basin, 10);
+  inR(pSound10, T.sound10, tag + 'Sound at 10 kn, peak over the directions');
+  inR(pBay10, T.bay10, tag + 'bay at 10 kn, peak over the directions');
+  ok(pBasin10 <= T.basin10Max, tag + 'club basin at 10 kn, peak <= ' + T.basin10Max + ' (got ' + pBasin10.toFixed(3) + ')');
+  const pSound12 = peakHs(P.sound, 12);
+  ok(peakHs(P.basin, 12) <= T.ratioBasinMax * pSound12, tag + 'basin peak <= ' + T.ratioBasinMax + ' x Sound peak (12 kn)');
+  inR(peakHs(P.bay, 12) / pSound12, T.ratioBay, tag + 'bay peak / Sound peak (12 kn)');
+  inR(peakHs(P.race, 12) / pSound12, T.ratioRace, tag + 'bay race area peak / Sound peak (12 kn)');
+  let fb = 0; for (const d of dirs) fb = Math.max(fb, S.fetchAt(P.basin.x, P.basin.y, d));
+  ok(fb < T.basinFmax, tag + 'club basin F < ' + T.basinFmax + ' m in all 16 directions (got ' + fb.toFixed(0) + ')');
+  // the 2.2 table on the named points whose fetch is inside the table (250 m .. 18 km): Hs of the sample against the table interpolation
+  let tabled = 0;
+  for (const nm of ['sound', 'bay', 'race']) for (let s = 0; s < 16; s++) for (const kn of [6, 10, 14, 22]) {
+    const sm = S.bind(wind(s * 22.5, kn), { venue: 'sound', swell: false }).at(P[nm].x, P[nm].y), F = sm.wind.fetch;
+    if (F < 250 || F > 18000) continue;
+    tabled++;
+    const want = tableHs(F, kn);
+    if (Math.abs(sm.hs - want) > 0.12 * want + 0.01) ok(false, tag + 'table Hs at ' + nm + ' wind ' + s * 22.5 + ' / ' + kn + ' kn (F ' + F.toFixed(0) + '): got ' + sm.hs.toFixed(3) + ', table ' + want.toFixed(3));
+  }
+  ok(tabled > 100, tag + 'the 2.2 table holds on the named points (' + tabled + ' checks)');
+
+  // ---- swell exposure (2.4)
+  const E = (p, deg) => S.exposureAt(p.x, p.y, U.rad(deg));
+  ok(E(P.basin, 15) <= T.basinEMax && E(P.basin, 25) <= T.basinEMax, tag + 'swell exposure of the club basin <= ' + T.basinEMax + ' (got ' + E(P.basin, 15).toFixed(2) + ', ' + E(P.basin, 25).toFixed(2) + ')');
+  ok(E(P.sound, 15) >= 0.9 && E(P.sound, 35) >= 0.9, tag + 'swell exposure of the open Sound >= 0.9');
+  ok(E(P.bay, 20) > E(P.basin, 20) && E(P.bay, 20) <= 1, tag + 'the bay is more exposed to the swell than the basin');
+  let eOk = true;
+  for (let i = 0; i < 300; i++) { const e = S.exposureAt(Lt.x0 + (i * 37 % 100) / 100 * (Lt.x1 - Lt.x0), Lt.y0 + (i * 53 % 100) / 100 * (Lt.y1 - Lt.y0), R_(i * 7)); if (!(e >= 0 && e <= 1)) eOk = false; }
+  ok(eOk, tag + 'E is within 0..1 everywhere');
+  const eh = E(P.harbor, 25);
+  ok(eh >= 0 && eh <= 1 && 0.10 * 1.25 * eh <= 0.125, tag + 'harbor channel swell: default 0.10 m times E (E ' + eh.toFixed(2) + ') stays below 0.125 m');
+  // the shelter override applies to the swell too
+  const sw = { venue: 'bay', swell: { hs: 0.3, fromDeg: 20, tp: 5 } };
+  const full = S.bind(wind(225, 5), Object.assign({ shelter: 0 }, sw)).at(P.basin.x, P.basin.y).swell.hs, geo = S.bind(wind(225, 5), sw).at(P.basin.x, P.basin.y).swell.hs;
+  ok(Math.abs(full - 0.3) < 1e-9 && geo <= 0.3 * T.basinEMax + 1e-9, tag + 'swell: shelter 0 gives HsS everywhere, geometry shelters the basin');
+
+  // ---- the sector fields, warm(), field()
+  S.reset();
+  const w = wind(100, 12), s2 = S.bind(w, { venue: 'sound', seed: 'warm' });
+  ok(s2.field() === null, tag + 'field() is null until the sectors are computed');
+  let t = 0, calls = 0; const clock = () => (t += 0.4);
+  while (!s2.warm(undefined, 1, clock) && calls < 5000) calls++;
+  ok(calls > 3, tag + 'warm(sector, budgetMs) is time-sliced (' + (calls + 1) + ' calls)');
+  const fld = s2.field();
+  ok(fld && fld.nx === Lt.nx && fld.ny === Lt.ny && fld.cell === 40 && fld.x0 === Lt.x0 && fld.y0 === Lt.y0 && fld.fetchA.length === Lt.nx * Lt.ny && fld.swellE.length === fld.fetchA.length && typeof fld.key === 'string', tag + 'field() shape');
+  ok(fld && fld.u >= 0 && fld.u < 1 && fld.params.windKn === 12 && fld.params.openF > 0 && s2.field() === fld, tag + 'field() params and identity while nothing changes');
+  let nan = 0; if (fld) for (let i = 0; i < fld.fetchA.length; i++) if (!(fld.fetchA[i] >= 0) || !(fld.fetchB[i] >= 0) || !(fld.swellE[i] >= 0)) nan++;
+  ok(nan === 0, tag + 'a complete field has no NaN');
+  const keyA = fld && fld.key; w.base.dir = U.rad(300);
+  ok(s2.field() === null || s2.field().key !== keyA, tag + 'the field follows the wind direction (a new sector needs warming)');
+  // sliced == unsliced
+  const sumOf = a => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * ((i % 7) + 1); return s; };
+  w.base.dir = U.rad(100);
+  const f1 = s2.field(), h1 = sumOf(f1.fetchA) + sumOf(f1.fetchB) + sumOf(f1.swellE);
+  S.reset(); const s3 = S.bind(wind(100, 12), { venue: 'sound', seed: 'warm' });
+  ok(s3.warm() === true, tag + 'warm() without a clock completes at once');
+  const f2 = s3.field();
+  ok(f2 && sumOf(f2.fetchA) + sumOf(f2.fetchB) + sumOf(f2.swellE) === h1, tag + 'a sliced warm-up and a single pass give the same lattice');
+  // lazy per-cell values equal the warmed ones
+  S.reset(); const s4 = S.bind(wind(100, 12), { venue: 'sound', seed: 'warm' }), cold = s4.at(P.bay.x, P.bay.y);
+  s4.warm(); const warmed = s4.at(P.bay.x, P.bay.y);
+  ok(JSON.stringify(cold) === JSON.stringify(warmed), tag + 'a cold query and a warmed query agree');
+
+  // ---- cache invalidation: by variant string and by KOS.World.venues identity
+  const before = JSON.stringify(s4.at(P.bay.x, P.bay.y)), rasterBefore = S.raster(), venBefore = W.venues;
+  W.use(variant);
+  ok(W.venues !== venBefore && S.raster() !== rasterBefore, tag + 'KOS.World.use() rebuilds the venues: the raster is rebuilt');
+  ok(JSON.stringify(s4.at(P.bay.x, P.bay.y)) === before, tag + 'a rebuilt cache gives identical numbers');
+  const other = variant === 'true' ? 'legacy' : 'true';
+  W.use(other);
+  ok(S.raster() !== rasterBefore && S.fingerprint() === FINGERPRINT[other], tag + 'another variant: another raster and its own fingerprint');
+  W.use(variant);
+
+  // ---- the fingerprint literal
+  ok(S.fingerprint() === FINGERPRINT[variant], tag + 'fingerprint literal ' + FINGERPRINT[variant] + ' (got ' + S.fingerprint() + ')');
+  ok(S.fingerprint(other) === FINGERPRINT[other] && W.variant === variant, tag + 'fingerprint(variant) switches and restores the world');
+
+  // ---- timings (best of 3, desktop budgets of 2.3)
+  let bestR = 1e9, bestS = 1e9;
+  for (let r = 0; r < 3; r++) {
+    S.reset();
+    let a0 = process.hrtime.bigint(); S.raster(); bestR = Math.min(bestR, Number(process.hrtime.bigint() - a0) / 1e6);
+    const ss = S.bind(wind(100 + r, 12), { venue: 'sound' });
+    a0 = process.hrtime.bigint(); ss.warm(r * 5); bestS = Math.min(bestS, Number(process.hrtime.bigint() - a0) / 1e6);
+  }
+  ok(bestR <= 60, tag + 'solid raster <= 60 ms (best of 3: ' + bestR.toFixed(1) + ' ms)');
+  ok(bestS <= 80, tag + 'one sector over the whole lattice <= 80 ms (best of 3: ' + bestS.toFixed(1) + ' ms)');
+  // a physics query on a warm cell
+  { const sm = S.makeSample(), sw2 = S.bind(wind(100, 12), { venue: 'sound' }); sw2.at(P.bay.x, P.bay.y, sm);
+    const a0 = process.hrtime.bigint(); for (let i = 0; i < 20000; i++) sw2.at(P.bay.x + (i & 7), P.bay.y, sm);
+    const us = Number(process.hrtime.bigint() - a0) / 1e3 / 20000;
+    ok(us <= 20, tag + 'a warm query <= 20 microseconds (got ' + us.toFixed(2) + ')'); }
+}
+function R_(deg) { return deg * Math.PI / 180; }
+
 variantChecks(startVariant);
 variantChecks(startVariant === 'true' ? 'legacy' : 'true');
+geometryChecks(startVariant);
+geometryChecks(startVariant === 'true' ? 'legacy' : 'true');
 W.use(startVariant);
 tableChecks();
 formulaChecks();
