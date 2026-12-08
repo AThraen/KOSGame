@@ -98,7 +98,7 @@ async function partA() {
       // family undefined falls back to the mode
       const want2 = fam === undefined ? (!live && MODELED.includes(boat) && (boat !== 'rib' || mode === 'sail' || mode === 'dock' || mode === 'nav') && ((mode === 'sail' && !!kind) || mode === 'race' || mode === 'school' || mode === 'dock' || mode === 'halloween' || mode === 'nav')) : want;
       const ribMission = mode === 'rib' && (fam === 'rib' || fam === undefined); // M7: the RIB missions are always the RIB, whatever the player's own boat
-      const duelMission = mode === 'soslag' && (fam === 'soslag' || fam === undefined); // M10: the duel is always two H-boats, whatever the player's own boat
+      const duelMission = (mode === 'soslag' || mode === 'rowschool') && (fam === mode || fam === undefined); // M11: rowschool takes any scenario, whatever the boat; // M10: the duel is always two H-boats, whatever the player's own boat
       n++;
       if (V.eligible(host, a, fam) !== ((ribMission || duelMission) ? !live : want2)) bad.push([mode, kind, boat, live, fam].join('/'));
     }

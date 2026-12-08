@@ -138,7 +138,7 @@ async function partA() {
   };
   {
     const V = loadFacade();
-    // independent copy of the rollout state after M10: the eight sailing classes have a model, the four sail kinds, the race, the school, the dock, the RIB missions, halloween (hunt and Lucia), nav (every kind) and soslag (always the H-boat) are open
+    // independent copy of the rollout state after M11 (rowschool: any scenario, whatever the player's own boat is): the eight sailing classes have a model, the four sail kinds, the race, the school, the dock, the RIB missions, halloween (hunt and Lucia), nav (every kind) and soslag (always the H-boat) are open
     const MODELED = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70', 'rib'];
     const CLASSES = ['opti', 'tera', 'feva', 'zest', 'ilca', '29er', 'hboat', 'j70', 'rib', 'generic', undefined];
     const MODES = ['sail', 'race', 'school', 'dock', 'rib', 'nav', 'soslag', 'halloween', 'rowschool', 'capsize', 'knots', 'quiz', 'rigging', 'shed', 'rings'];
@@ -150,7 +150,7 @@ async function partA() {
       const host = { boat }, a = { mode, params: kind ? { kind } : {} };
       if (live === 1) host.live = {}; if (live === 2) a.liveRace = true;
       const f = fam === undefined ? mode : fam;
-      const w = !live && ((mode === 'rib' && f === 'rib') || (mode === 'soslag' && f === 'soslag') || (mode === 'nav' && f === 'nav' && (MODELED.includes(boat))) || (MODELED.includes(boat) && open(mode, kind, f) && (boat !== 'rib' || (mode === 'sail' && f === 'sail') || (mode === 'dock' && f === 'dock')))); // M4: the RIB in sail free-sail; M6: and in dock; M7: the RIB missions are always the RIB, whatever the player's own boat
+      const w = !live && ((mode === 'rib' && f === 'rib') || (mode === 'soslag' && f === 'soslag') || (mode === 'rowschool' && f === 'rowschool') || (mode === 'nav' && f === 'nav' && (MODELED.includes(boat))) || (MODELED.includes(boat) && open(mode, kind, f) && (boat !== 'rib' || (mode === 'sail' && f === 'sail') || (mode === 'dock' && f === 'dock')))); // M4: the RIB in sail free-sail; M6: and in dock; M7: the RIB missions are always the RIB, whatever the player's own boat
       n++;
       if (V.eligible(host, a, fam) !== w) bad.push([mode, kind, boat, live, fam].join('/'));
     }
@@ -164,7 +164,7 @@ async function partA() {
     o.bind(ctrl); ok(typeof handlers.view3d === 'function', 'offer().bind(ctrl) registers the "view3d" handler');
     const glDoc = { createElement: () => ({ getContext: () => ({ getExtension: () => null }) }), body: null, querySelector: () => null };
     const V2 = loadFacade({ document: glDoc });
-    const yes = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no1 = V2.offer({ boat: 'rib' }, { mode: 'race' }, 'race'), yesRib = V2.offer({ boat: 'rib' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no2 = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'bogus' } }, 'sail'), no3 = V2.offer({ boat: 'opti' }, { mode: 'rowschool' }, 'rowschool'), yes3 = V2.offer({ boat: 'opti' }, { mode: 'soslag' }, 'soslag'); // (nav opened in M9, soslag is next)
+    const yes = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no1 = V2.offer({ boat: 'rib' }, { mode: 'race' }, 'race'), yesRib = V2.offer({ boat: 'rib' }, { mode: 'sail', params: { kind: 'free' } }, 'sail'), no2 = V2.offer({ boat: 'opti' }, { mode: 'sail', params: { kind: 'bogus' } }, 'sail'), no3 = V2.offer({ boat: 'opti' }, { mode: 'capsize' }, 'capsize'), yes3 = V2.offer({ boat: 'opti' }, { mode: 'soslag' }, 'soslag'); // (nav opened in M9, soslag is next)
     ok(yes.on === true && yesRib.on === true && no1.on === false && no2.on === false && no3.on === false && yes3.on === true, 'offer(): on for the Optimist and the RIB in free sail and for soslag, off for the RIB in a race, an unknown kind, a mode that is not open yet (' + [yes.on, yesRib.on, no1.on, no2.on, no3.on, yes3.on] + ')');
     ok(no1.extraButton.id === 'view3d' && no3.menuItem.show() === true, 'offer(): off still returns the full shape (the menu item shows when 3D is available)');
   }
@@ -3319,6 +3319,8 @@ async function partB() {
       ok(lazy.every(f => reqs.some(u => u.includes(f))) && reqs.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')) && !reqs.some(u => /\.(png|jpe?g|webp|gif)(\?|$)/i.test(u) && /\/view3d\//.test(u) && !/waternormals/.test(u)), 'M10 B: jets.js, zones.js and hboat.js are lazy same-origin loads, nothing third-party, no texture file under view3d/ but the water normals (' + reqs.filter(u => !u.startsWith(srv.url)).length + ' foreign requests)');
     }
 
+    await partM11(browser, srv, BASE);
+
     ok(errs.length === 0, 'B: no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
     await ctx.close();
   } finally {
@@ -3327,10 +3329,258 @@ async function partB() {
   }
 }
 
+// ====================================================================== M11: rowschool (the right-of-way school) in 3D: explain and sail draw, the ask phase suspends to 2D
+async function partM11(browser, srv, BASE) {
+  const reqs = [], cerrs = [];
+  const newPage = async size => {
+    const cx = await browser.newContext({ viewport: size || { width: 1100, height: 650 } });
+    await cx.addInitScript(() => { window.__KOS_V3D_TEST = true; let s = 777; Math.random = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; });
+    const p = await cx.newPage();
+    p.on('pageerror', e => cerrs.push('pageerror: ' + e.message));
+    p.on('console', m => { if (m.type() === 'error') cerrs.push('console.error: ' + m.text()); });
+    p.on('request', r => reqs.push(r.url()));
+    await p.goto(BASE);
+    await p.waitForFunction(() => window.KOS && KOS.App && KOS.Perf && KOS.View3D, null, { timeout: 20000 });
+    return { cx, p };
+  };
+  // the App loop is stopped (the test drives the sim); `scen` replaces the activity's scenario list; `on`: open 3D at once and wait for the layers
+  const open = (pg, actId, scen, on, extra) => pg.evaluate(async ([actId, scen, on, extra]) => {
+    KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings(Object.assign({ sound: false, unlockAll: true, assist: 'easy', view3dCam: null, view3dCamBy: {}, view3dBy: {}, reducedMotion: false }, extra || {}));
+    // the question card slides in over 0.4 s of wall time and rowschool frames the situation around its box (getBoundingClientRect): no animation, so the camera is a function of sim time only
+    { const st = document.createElement('style'); st.textContent = '*, *::before, *::after { animation: none !important; transition: none !important; }'; document.head.appendChild(st); }
+    if (scen) KOS.Activities.get(actId).params.scenarios = scen;
+    // the baked true map has no lanes yet (world-true.js lanes: [], true-scale step 5), and the ferry / ship scenarios (sh1, sh2) are laid on the lanes kalk and ferry: give the test page the legacy lanes (the vessels and the corridor do not care where the water is)
+    { const g = KOS.World.global, cx = KOS.World.chanX; if (g && !(g.lanes || []).length) KOS.World.global = Object.assign({}, g, { lanes: [{ id: 'kalk', kind: 'channel', width: 120, points: [[640, 900], [cx(100), 100], [cx(-1460), -1460]] }, { id: 'ferry', kind: 'ferry', width: 140, points: [[790, -240], [cx(-650), -650], [cx(-1300), -1300], [1250, -1600], [2000, -2150], [3000, -2350], [3200, -3700]] }] }); }
+    KOS.App.play(actId, { force: true }); const i = KOS.App.run.inst; cancelAnimationFrame(KOS.App.run.raf); KOS.App.run.host.finish = () => {};
+    window.__rs = { i, S: i.state };
+    window.__go = async (n, render) => { for (let k = 0; k < n; k++) { i.update(KOS.DT); if (render && k % 6 === 0) i.render(0.5); } };
+    window.__frames = async n => { for (let k = 0; k < n; k++) { await new Promise(q => requestAnimationFrame(q)); i.render(0.5); } };
+    if (on) {
+      KOS.View3D.set(true);
+      for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50));
+      await window.__frames(6);
+    }
+    return { active: KOS.View3D.active, phase: i.state.phase, family: i.view3dFeed().family };
+  }, [actId, scen || null, on !== false, extra || null]);
+  // to a phase, by the mode's own flow (autopilot off): ask <- skipIntro; explain <- the right answer; sail <- startSail + the count
+  const toAsk = pg => pg.evaluate(async () => { const { i, S } = window.__rs; i.skipIntro(); await window.__go(8, false); await window.__frames(3); return S.phase; });
+  const toExplain = pg => pg.evaluate(async () => { const { i, S } = window.__rs; if (S.phase === 'intro') { i.skipIntro(); await window.__go(8, false); } i.answer(S.plan.ans); await window.__go(60, false); await window.__frames(3); return S.phase; });
+  const toSail = pg => pg.evaluate(async () => { const { i, S } = window.__rs; i.startSail(); await window.__go(60 * 4, false); await window.__frames(3); return S.phase; });
+  const drawn = () => { const r = window.__v3dView && window.__v3dView.debug.renderer; return r ? r.info.render.frame : -1; };
+
+  // ---- opening: chip (no .kc button), the feed, family, classes, camera defaults, the same objects on every call
+  {
+    const { cx, p: pg } = await newPage();
+    const o = await open(pg, 'rowschool.r10', null, false);
+    const r = await pg.evaluate(() => {
+      const { i, S } = window.__rs, f = i.view3dFeed(), f2 = i.view3dFeed(), chip = document.querySelector('#play-layer .v3d-chip-btn');
+      const nc = ['zest'].concat(S.plan.npcs.filter(n => n.cls).map(n => n.cls));
+      return { chip: !!chip, kc: !!document.querySelector('.kc [data-btn="view3d"]'), label: chip && chip.textContent, aria: chip && chip.getAttribute('aria-label'), menu: (KOS.App.run.host.menuItems || []).map(m => m.id), family: f.family, classes: f.classes, pCls: S.plan.pCls, npcCls: S.plan.npcs.map(n => n.cls),
+        cam: f.cam.default, force: f.cam.force, suspend: f.suspend, same: f === f2 && f.layers === f2.layers && f.boats === f2.boats && f.hud === f2.hud && f.cam === f2.cam, nb: f.boats.length, meSame: f.me === i.sim.player && f.boats[0] === i.sim.player, types: f.layers.map(l => l.key).join(), mapWin: f.mapWindow, C0: S.plan.F.C0, eligible: KOS.View3D.eligible(KOS.App.run.host, KOS.Activities.get('rowschool.r10'), 'rowschool'), phase: S.phase, nc };
+    });
+    ok(r.chip && !r.kc && r.menu.indexOf('view3d') >= 0 && r.aria && /3D|2D/.test(r.label), 'M11 B: layout none has no .kc: the 3D button is the round chip v3d-chip-btn in the play layer, and the portrait-menu item is there (' + JSON.stringify([r.label, r.menu]) + ')');
+    ok(r.family === 'rowschool' && r.classes.indexOf(r.pCls) >= 0 && r.npcCls.every(c => !c || r.classes.indexOf(c) >= 0) && r.cam === 'tv' && r.force === 'tv' && r.suspend === false && r.same && r.meSame && r.eligible, 'M11 B: the feed: family rowschool, classes ' + JSON.stringify(r.classes) + ' cover the player and the NPCs, TV by default and forced in intro, no suspend in intro, the same objects on every call, me = the live sim\'s player');
+    ok(r.mapWin && Math.abs(r.mapWin.cx - r.C0.x) < 1e-9 && Math.abs(r.mapWin.cy - r.C0.y) < 1e-9 && r.mapWin.half === 160, 'M11 B: the minimap window is the scenario frame (C0 +/- 160 m)');
+    // classes of a whole activity are known before the first frame (every scenario), e.g. the RIB for a power activity
+    const o2 = await open(pg, 'rowschool.power', null, false);
+    const cl = await pg.evaluate(() => window.__rs.i.view3dFeed().classes);
+    ok(cl.indexOf('rib') >= 0 && cl.length >= 2, 'M11 B: rowschool.power lists the RIB (scenario ps2) next to the dinghy: ' + JSON.stringify(cl));
+    await cx.close();
+  }
+
+  // ---- the phases: the ask phase is 2D (no WebGL frame, 2D canvas visible, 3D overlays hidden), explain and sail are 3D
+  {
+    const { cx, p: pg } = await newPage();
+    const o = await open(pg, 'rowschool.r10', ['r10a'], true);
+    ok(o.active === true && o.family === 'rowschool', 'M11 B: rowschool.r10 opens in 3D (family rowschool): ' + JSON.stringify(o));
+    const c0 = await pg.evaluate(async drawnSrc => { const d = eval('(' + drawnSrc + ')'); const n0 = d(); await window.__frames(4); return { n0, n1: d(), phase: window.__rs.S.phase, att: document.body.getAttribute('data-v3d'), cls: document.getElementById('screen-play').classList.contains('v3d') }; }, drawn.toString());
+    ok(c0.phase === 'intro' && c0.n1 > c0.n0 && c0.att === 'on' && c0.cls, 'M11 B: the intro is drawn in 3D (frames ' + c0.n0 + ' -> ' + c0.n1 + ')');
+    const ask = await toAsk(pg);
+    const a = await pg.evaluate(async drawnSrc => {
+      const d = eval('(' + drawnSrc + ')'), n0 = d(); await window.__frames(8); const n1 = d();
+      const vis = (el, p) => el ? getComputedStyle(el)[p || 'visibility'] : null, hud = document.querySelector('.v3d-hud'), cc = document.querySelector('.v3d-camchip'), map = document.querySelector('.v3d-map'), cr = [...document.querySelectorAll('div')].find(x => /OpenStreetMap/.test(x.textContent) && x.children.length === 0);
+      const toasts = [...document.querySelectorAll('.toast')].map(x => x.textContent);
+      return { phase: window.__rs.S.phase, n0, n1, att: document.body.getAttribute('data-v3d'), cls: document.getElementById('screen-play').classList.contains('v3d'), gc: vis(document.getElementById('game-canvas')), v3c: vis(document.getElementById('view3d-canvas')), hud: vis(hud, 'display'), cc: vis(cc, 'display'), map: vis(map, 'display'), cr: cr ? getComputedStyle(cr).display : 'none', active: KOS.View3D.active, suspend: window.__rs.i.view3dFeed().suspend, toasts, label: document.querySelector('.v3d-chip-btn b').textContent };
+    }, drawn.toString());
+    ok(ask === 'ask' && a.phase === 'ask' && a.suspend === true && a.n1 === a.n0 && a.active === true, 'M11 B: the ask phase draws no WebGL frame (draw counter ' + a.n0 + ' -> ' + a.n1 + ' over 8 frames), 3D stays open');
+    ok(a.att === 'suspended' && !a.cls && a.gc === 'visible' && a.v3c === 'hidden' && a.hud === 'none' && a.cc === 'none' && a.map === 'none' && a.cr === 'none', 'M11 B: ask shows the 2D canvas and no 3D overlays (body ' + a.att + ', #game-canvas ' + a.gc + ', #view3d-canvas ' + a.v3c + ', ribbon ' + a.hud + ', camchip ' + a.cc + ', map ' + a.map + ', credit ' + a.cr + ')');
+    ok(a.label === '2D' && a.toasts.some(x => /2D/.test(x) && /3D/.test(x)), 'M11 B: the chip reads 2D and one toast says why: ' + JSON.stringify(a.toasts));
+    const ex = await toExplain(pg);
+    const e = await pg.evaluate(async drawnSrc => {
+      const d = eval('(' + drawnSrc + ')'), { i, S } = window.__rs, n0 = d(); await window.__go(30, false); await window.__frames(6); const f = i.view3dFeed(), v = window.__v3dView;
+      return { phase: S.phase, n0, n1: d(), att: document.body.getAttribute('data-v3d'), cls: document.getElementById('screen-play').classList.contains('v3d'), v3c: getComputedStyle(document.getElementById('view3d-canvas')).visibility, gc: getComputedStyle(document.getElementById('game-canvas')).visibility,
+        repBoats: f.boats === S.rep.v3d.boats && f.me === S.rep.player && f.boats[0] === S.rep.player, views: v.debug.views.size, nb: f.boats.length, force: f.cam.force, suspend: f.suspend, lines: [...v.debug.layers.instances.get('lines').inst.live].length, linesPts: f.layers.find(l => l.key === 'lines').list.map(l => l.pts.length), sameBoats: [...v.debug.views.keys()].every(b => f.boats.indexOf(b) >= 0), toasts: document.querySelectorAll('.toast').length };
+    }, drawn.toString());
+    ok(ex === 'explain' && e.phase === 'explain' && e.n1 > e.n0 && e.att === 'on' && e.cls && e.v3c === 'visible' && e.gc === 'hidden' && e.suspend === false && e.force === 'tv', 'M11 B: explain draws in 3D again (frames ' + e.n0 + ' -> ' + e.n1 + '), the 3D canvas shows and the 2D one steps aside, TV forced');
+    ok(e.repBoats && e.nb === 2 && e.views === 2 && e.sameBoats, 'M11 B: in explain the boats come from the replay sim (S.rep): the live sim\'s boats were pruned, ' + e.views + ' views for ' + e.nb + ' boats');
+    ok(e.lines === 2 && e.linesPts.length === 2 && e.linesPts.every(n => n > 2), 'M11 B: the replay trail is one dotted line per boat (' + JSON.stringify(e.linesPts) + ' points)');
+    const sl = await toSail(pg);
+    const s = await pg.evaluate(async drawnSrc => {
+      const d = eval('(' + drawnSrc + ')'), { i, S } = window.__rs, n0 = d(); await window.__go(60, false); await window.__frames(6); const f = i.view3dFeed(), v = window.__v3dView;
+      const ph = S.phase, force = f.cam.force; KOS.View3D.setCam('chase'); await window.__frames(8);
+      const mode = v.debug.cam.mode, dist = Math.hypot(v.debug.camera.position.x - i.sim.player.x, v.debug.camera.position.z - i.sim.player.y);
+      return { ph, n0, n1: d(), force, liveBoats: f.boats === S.sim.v3d.boats && f.me === S.sim.player, att: document.body.getAttribute('data-v3d'), mode, dist, layers: [...v.debug.layers.instances.keys()].join(), zones: v.debug.layers.instances.get('zones').inst.count, views: v.debug.views.size };
+    }, drawn.toString());
+    ok(sl === 'sail' && s.ph === 'sail' && s.n1 > s.n0 && s.att === 'on' && s.force === null && s.liveBoats && s.views === 2, 'M11 B: sail draws in 3D on the live sim, the camera is free (force null) and chase works (' + s.mode + ', ' + s.dist.toFixed(1) + ' m behind)');
+    ok(/zones/.test(s.layers) && /lines/.test(s.layers) && s.zones >= 2, 'M11 B: sail has the zone rings and the ghost path (assist easy): layers ' + s.layers + ', ' + s.zones + ' rings');
+    // after the sail the next answer (ask of the same scenario is not reached here): back to the ask phase of a fresh scenario is covered by the autopilot trace below
+    await cx.close();
+  }
+
+  // ---- key V toggles 3D and not the tilt, in every phase
+  {
+    const { cx, p: pg } = await newPage();
+    await open(pg, 'rowschool.r10', ['r10a'], false);
+    const r = await pg.evaluate(async () => {
+      const tb = document.querySelector('.tilt-btn'), t0 = tb && tb.getAttribute('aria-pressed');
+      const key = () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'v', bubbles: true }));
+      const res = { t0, a: [], tilt: [] };
+      key(); for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50));
+      res.a.push(KOS.View3D.active); res.tilt.push(tb && tb.getAttribute('aria-pressed'));
+      await window.__frames(4);
+      key(); await new Promise(q => setTimeout(q, 300));
+      res.a.push(KOS.View3D.active); res.tilt.push(tb && tb.getAttribute('aria-pressed'));
+      document.querySelector('.v3d-chip-btn').click(); for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50));
+      res.a.push(KOS.View3D.active); res.label = document.querySelector('.v3d-chip-btn b').textContent;
+      document.querySelector('.v3d-chip-btn').click(); await new Promise(q => setTimeout(q, 300));
+      res.a.push(KOS.View3D.active); res.label2 = document.querySelector('.v3d-chip-btn b').textContent;
+      return res;
+    });
+    ok(r.a.join() === 'true,false,true,false' && r.tilt.every(x => x === r.t0) && r.label === '2D' && r.label2 === '3D', 'M11 B: key V and the chip toggle 3D (' + r.a.join('/') + '), the tilt button is untouched (' + r.t0 + ' -> ' + r.tilt.join(',') + '), the chip reads 2D / 3D');
+    await cx.close();
+  }
+
+  // ---- one scenario per vessel kind in 3D: the vessels layer is the live element list, every model is n.L x n.B long; sail/sail has none
+  for (const [act, scn, kind, L, B] of [['rowschool.power', 'ps1', 'motor', 7, 2.6], ['rowschool.power', 'ov1', 'fish', 5.6, 2.2], ['rowschool.ships', 'sh1', 'ferry', 60, 13], ['rowschool.ships', 'sh2', 'ship', 70, 12], ['rowschool.r10', 'r10a', null, 0, 0], ['rowschool.rib', 'pp1', 'motor', 7, 2.6]]) {
+    const { cx, p: pg } = await newPage();
+    const o = await open(pg, act, [scn], true);
+    await pg.evaluate(async () => { const { i, S } = window.__rs; i.skipIntro(); await window.__go(8, false); i.answer(S.plan.ans); await window.__go(60, false); await window.__frames(8); });
+    const c = await pg.evaluate(() => {
+      const { i, S } = window.__rs, v = window.__v3dView, f = i.view3dFeed(), inst = v.debug.layers.instances.get('vessels'), V = inst && inst.inst, src = S.rep.npcs.filter(n => !n.phys);
+      return { phase: S.phase, active: KOS.View3D.active, has: !!V, count: V ? V.count : 0, srcN: src.length, same: V ? V.live.every((o, k) => o.el === src[k].o) : src.length === 0, dims: V ? V.live.map(o => [o.view.L, o.el.L, o.view.B, o.el.B, o.el.kind]) : [], nl: src.map(n => [n.L, n.B]), sceneKids: V ? V.group.children.length : 0, clsId: f.clsId, classes: f.classes, nb: f.boats.length, views: v.debug.views.size, pcls: S.plan.pCls };
+    });
+    if (kind) ok(c.phase === 'explain' && c.active && c.has && c.count === c.srcN && c.count >= 1 && c.same && c.dims.every(q => q[4] === kind && Math.abs(q[0] - L) < 1e-9 && q[0] === q[1] && Math.abs(q[2] - B) < 1e-9 && q[2] === q[3]) && c.dims.every((q, k) => q[0] === c.nl[k][0]), 'M11 B: ' + scn + ' draws the ' + kind + ': ' + c.count + ' vessel(s) equal the sim\'s non-physics NPCs, model ' + L + ' x ' + B + ' m = n.L x n.B (' + JSON.stringify(c.dims) + ')');
+    else ok(c.phase === 'explain' && c.active && !c.has && c.srcN === 0 && c.views === 2, 'M11 B: sail/sail (r10a) has no vessels layer, two boat views');
+    if (scn === 'pp1') ok(c.pcls === 'rib' && c.classes.indexOf('rib') >= 0 && c.views === 1 && c.nb === 1, 'M11 B: pp1: the RIB is the player (class rib), the motorboat is a vessel, not a boat view (' + c.views + ' view)');
+    await cx.close();
+  }
+  // the ferry corridor (keepout), the focus ring and the danger rings exist as live zones; the RIB scenario with a physics RIB NPC (ex3) models both RIBs
+  {
+    const { cx, p: pg } = await newPage();
+    await open(pg, 'rowschool.ships', ['sh1'], true);
+    const r = await pg.evaluate(async () => {
+      const { i, S } = window.__rs; await window.__frames(4); const f = i.view3dFeed(), z = f.layers.find(l => l.key === 'zones').list, box = z.find(q => q.type === 'box'), fn = S.sim.focus();
+      const cx = box.x - Math.sin(fn.o.heading) * 43, cy = box.y + Math.cos(fn.o.heading) * 43;
+      return { n: z.length, box: !!box, ok: box && Math.abs(cx - fn.o.x) < 1e-6 && Math.abs(cy - fn.o.y) < 1e-6 && box.w === fn.L + 86 && Math.abs(box.h - (fn.B + 2 * S.sim.K.lane)) < 1e-9, rot: box && Math.abs(box.rot - (fn.o.heading - Math.PI / 2)) < 1e-9 };
+    });
+    ok(r.box && r.ok && r.rot, 'M11 B: sh1: the ferry corridor is a live box zone behind and ahead of the ferry, sized from L, B and the lane clearance');
+    await cx.close();
+  }
+
+  // ---- validate() with 3D on gives the same pass/fail list as in 2D
+  {
+    const run = async on => {
+      const { cx, p: pg } = await newPage();
+      await open(pg, 'rowschool.r10', ['r10a'], on);
+      const r = await pg.evaluate(() => ({ v: JSON.stringify(window.__rs.i.validate()), active: KOS.View3D.active }));
+      await cx.close();
+      return r;
+    };
+    const off = await run(false), on = await run(true);
+    const list = JSON.parse(on.v);
+    ok(on.active === true && off.active === false && on.v === off.v && list.length >= 20 && list.filter(q => q.auto.ok).length >= 18, 'M11 B: validate() run once with 3D on gives the same pass/fail list as with 3D off (' + list.length + ' scenarios, ' + list.filter(q => q.auto.ok).length + ' autopilot runs ok; failing in both: ' + list.filter(q => !q.auto.ok || q.mismatch).map(q => q.id).join() + ')');
+  }
+
+  // ---- trace equality: 3D off vs on, the SAME http URL (?world=true), seeded Math.random, autopilot, sim time (rowschool.r10 and one power scenario)
+  for (const [act, scn] of [['rowschool.r10', null], ['rowschool.power', ['ps1']]]) {
+    const trace = async on => {
+      const { cx, p } = await newPage();
+      await open(p, act, scn, on);
+      const r = await p.evaluate(async on => {
+        const { i, S } = window.__rs; i.setAutopilot(true);
+        const out = [], R = n => Math.round(n * 1e6) / 1e6, sc = i.scene;
+        for (let k = 1; k <= 60 * 70 && !S.ended; k++) {
+          i.update(KOS.DT);
+          if (k % 30 === 0) {
+            const v = S.view; out.push([k, S.phase, S.idx, S.attempts, S.wrong, v === S.rep ? 'rep' : 'sim', R(v.t), R(v.player.x), R(v.player.y), R(v.player.heading), R(v.player.speed)].concat(v.npcs.map(n => [R(n.o.x), R(n.o.y), R(n.o.heading), R(n.o.speed), n.role, n.near])).concat([R(sc.target.x), R(sc.target.y), R(sc.fixedZoom || 0), S.fail ? S.fail.kind : null]));
+            i.render(0.5);
+          }
+        }
+        return { out, ended: S.ended, results: JSON.stringify(S.results), active: KOS.View3D.active, layers: window.__v3dView ? window.__v3dView.debug.layers.size : 0, phases: [...new Set(out.map(q => q[1]))].join() };
+      }, on);
+      await cx.close();
+      return r;
+    };
+    const off = await trace(false), on = await trace(true);
+    const same = JSON.stringify(off.out) === JSON.stringify(on.out) && off.results === on.results;
+    ok(on.active === true && off.active === false && on.layers >= 2 && same && off.ended && off.out.length >= 20 && /ask/.test(off.phases) && /explain/.test(off.phases) && /sail/.test(off.phases), 'M11 B: trace equality ' + act + (scn ? ' (' + scn + ')' : '') + ': 3D off and on give the same phases, boats, NPCs, camera target and zoom and results at every half second (' + off.out.length + ' samples, phases ' + off.phases + ')');
+  }
+
+  // ---- 2D -> 3D -> 2D: the 2D camera is where it was (rowschool follows its own camT proxy, not a boat). ask: static, explain: loop stopped
+  for (const phase of ['ask', 'explain']) {
+    const { cx, p: pg } = await newPage();
+    await open(pg, 'rowschool.power', ['ps1'], false);
+    const r = await pg.evaluate(async phase => {
+      const { i, S } = window.__rs, sc = i.scene;
+      i.skipIntro(); await window.__go(8, false);
+      if (phase === 'explain') { i.answer(S.plan.ans); await window.__go(120, false); }
+      await window.__go(30, false);
+      sc.follow(sc.target); sc.render(0); sc.render(0);
+      const c0 = { x: sc.camera.x, y: sc.camera.y, z: sc.camera.zoom }, t0 = sc.target, ph = S.phase;
+      KOS.View3D.set(true); for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50));
+      await window.__frames(4); await window.__go(phase === 'explain' ? 60 : 0, false); await window.__frames(2);
+      const was3d = KOS.View3D.active;
+      KOS.View3D.set(false); await new Promise(q => setTimeout(q, 200));
+      const c1 = { x: sc.camera.x, y: sc.camera.y, z: sc.camera.zoom }, t1 = sc.target;
+      return { ph, was3d, active: KOS.View3D.active, d: Math.hypot(c1.x - c0.x, c1.y - c0.y), dt: Math.hypot(c1.x - t1.x, c1.y - t1.y), dz: Math.abs(c1.z / c0.z - 1), sameTarget: t0 === t1, canvas: !document.getElementById('view3d-canvas'), w: sc.w, att: document.body.getAttribute('data-v3d') };
+    }, phase);
+    if (phase === 'ask') ok(r.ph === 'ask' && r.was3d && !r.active && r.sameTarget && r.d < 1 && r.dz < 0.02 && r.canvas && r.att === null && r.w > 100, 'M11 B: 2D -> 3D -> 2D in the ask phase: the 2D camera is back within ' + r.d.toFixed(3) + ' m and ' + (r.dz * 100).toFixed(2) + ' % zoom of where it was, the camT proxy is still the target, 3D canvas gone');
+    else ok(r.ph === 'explain' && r.was3d && !r.active && r.sameTarget && r.dt < 1 && r.canvas && r.att === null && r.w > 100, 'M11 B: 2D -> 3D -> 2D in explain: the 2D camera sits on the scenario framing (' + r.dt.toFixed(3) + ' m from camT, the sim moved on ' + r.d.toFixed(1) + ' m)');
+    await cx.close();
+  }
+
+  // ---- mark-room (r18a): the orange mark is the plan's, with the three-boat-length zone ring round it, the focus ring follows the focus boat
+  {
+    const { cx, p: pg } = await newPage();
+    await open(pg, 'rowschool.r18', ['r18a'], true);
+    const r = await pg.evaluate(async () => {
+      const { i, S } = window.__rs; await window.__frames(6); const f = i.view3dFeed(), v = window.__v3dView, M = v.debug.layers.instances.get('marks').inst, Z = f.layers.find(l => l.key === 'zones').list, m = S.plan.marksW[0], fn = S.sim.focus();
+      const ring = Z.find(q => q.x === m.x && q.y === m.y), foc = Z.find(q => q.x === fn.o.x && q.y === fn.o.y && q !== ring);
+      return { n: M.count, same: M.live[0] && M.live[0].el === m, kind: M.live[0] && M.live[0].kind, ring: !!ring && Math.abs(ring.r - 3 * S.plan.Lp) < 1e-9 && ring.dash === true, foc: !!foc && Math.abs(foc.r - 3 * S.plan.Lp) < 1e-9, focActive: foc && foc.active, goal: Z.filter(q => q.pulse && q.color === '#ffd65e').length, goalActive: Z.find(q => q.color === '#ffd65e' && q.pulse).active };
+    });
+    ok(r.n === 1 && r.same && r.kind === 'orange' && r.ring && r.foc && r.focActive === false && r.goal === 1 && r.goalActive === false, 'M11 B: r18a: the marks layer holds the plan mark (orange), a dashed three-length ring round it, the focus-boat ring (off in intro) and the goal ring (off until the count): ' + JSON.stringify(r));
+    await pg.evaluate(async () => { const { i, S } = window.__rs; i.skipIntro(); await window.__go(8, false); i.answer(S.plan.ans); await window.__go(60, false); i.startSail(); await window.__go(60 * 4, false); await window.__frames(3); });
+    const r2 = await pg.evaluate(() => { const { i, S } = window.__rs, Z = i.view3dFeed().layers.find(l => l.key === 'zones').list; return { ph: S.phase, foc: Z.filter(q => q.color === '#ffd25e').map(q => q.active), goal: Z.find(q => q.color === '#ffd65e' && q.pulse).active }; });
+    ok(r2.ph === 'sail' && r2.foc.every(x => x === true) && r2.goal === true, 'M11 B: r18a while sailing: the focus ring and the goal ring are on (' + JSON.stringify(r2) + ')');
+    await cx.close();
+  }
+
+  // ---- a remembered "start in 3D" opens rowschool in 3D, the intro is drawn, the ask suspends, the lazy files are same-origin only
+  {
+    const { cx, p: pg } = await newPage();
+    await open(pg, 'rowschool.r10', ['r10a'], false, { view3dBy: { rowschool: true } });
+    const r = await pg.evaluate(async () => { for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50)); await window.__frames(4); const { i, S } = window.__rs; return { active: KOS.View3D.active, phase: S.phase, by: KOS.Storage.settings().view3dBy }; });
+    ok(r.active === true && r.phase === 'intro' && r.by && r.by.rowschool === true, 'M11 B: a remembered 3D choice (view3dBy.rowschool) starts rowschool in 3D: ' + JSON.stringify(r));
+    await pg.evaluate(async () => { const { i, S } = window.__rs; i.skipIntro(); await window.__go(8, false); await window.__frames(4); });
+    ok(await pg.evaluate(() => document.body.getAttribute('data-v3d') === 'suspended' && KOS.View3D.active), 'M11 B: the remembered 3D session suspends at the question too');
+    await cx.close();
+  }
+  ok(cerrs.length === 0, 'M11 B: no page errors' + (cerrs.length ? ': ' + cerrs.slice(0, 3).join(' | ') : ''));
+  const lazy = ['/view3d/layers/vessels.js', '/view3d/layers/zones.js', '/view3d/layers/lines.js', '/view3d/layers/marks.js', '/view3d/boats/vessels.js', '/view3d/boats/rib.js'];
+  ok(lazy.every(f => reqs.some(u => u.includes(f))) && reqs.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')) && !reqs.some(u => /\.(png|jpe?g|webp|gif)(\?|$)/i.test(u) && /\/view3d\//.test(u) && !/waternormals/.test(u)), 'M11 B: vessels, zones, lines, marks and the RIB are lazy same-origin loads, nothing third-party, no texture file under view3d/ but the water normals (' + reqs.filter(u => !u.startsWith(srv.url)).length + ' foreign requests, not requested: ' + lazy.filter(f => !reqs.some(u => u.includes(f))).join() + ')');
+}
+
+async function onlyM11() {
+  const { chromium } = require('playwright'), { serve } = require('./serve');
+  const srv = await serve({ port: 0 }), browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try { await partM11(browser, srv, srv.url + '?world=true#perf=3'); } finally { await browser.close(); await srv.close(); }
+}
+
 (async () => {
   await partA();
   if (esmDir) fs.rmSync(esmDir, { recursive: true, force: true });
-  if (!process.env.V3D_ONLY_A) await partB();
+  if (process.env.V3D_ONLY_M11) await onlyM11(); // development: only the M11 block
+  else if (!process.env.V3D_ONLY_A) await partB();
   if (fails) { console.error(fails + ' check(s) failed'); process.exit(1); }
   console.log('view3dmodes test passed');
 })().catch(e => { console.error(e); process.exit(1); });
