@@ -364,7 +364,7 @@ async function sceneryDataTests() {
   const baked7 = baked;
   // light characters
   const PL = SC.parseLight;
-  ok(JSON.stringify(PL('Fl W 3s')) === JSON.stringify({ kind: 'Fl', period: 3, on: 0.6 }) && PL('Iso R 2s').kind === 'Iso' && PL('Iso R 2s').on === 1 && PL('Oc W 6s').kind === 'Oc' && PL('Oc W 6s').on === 4.5 && PL('Fl(2) W 6s').period === 6 && PL('F').kind === 'steady' && PL('').kind === 'steady' && PL(undefined).kind === 'steady' && PL('Q W').kind === 'steady', 'light characters: Fl / Iso / Oc parse into period and on-time, anything else is steady');
+  ok(JSON.stringify(PL('Fl W 3s')) === JSON.stringify({ kind: 'Fl', period: 3, on: 0.6 }) && PL('Iso R 2s').kind === 'Iso' && PL('Iso R 2s').on === 1 && PL('Oc W 6s').kind === 'Oc' && PL('Oc W 6s').on === 4.5 && PL('Fl(2) W 6s').period === 6 && PL('F').kind === 'steady' && PL('').kind === 'steady' && PL(undefined).kind === 'steady' && PL('Q W').kind === 'Q', 'light characters: Fl / Iso / Oc parse into period and on-time, anything else is steady (M8a: Q is the quick-flash kind)');
   ok(SC.lightOn(PL('Fl W 3s'), 0.3) && !SC.lightOn(PL('Fl W 3s'), 1.0) && SC.lightOn(PL('Fl W 3s'), 3.2) && SC.lightOn(PL('Iso R 2s'), 0.5) && !SC.lightOn(PL('Iso R 2s'), 1.5) && SC.lightOn(PL('Oc W 6s'), 1) && !SC.lightOn(PL('Oc W 6s'), 5) && SC.lightOn(PL('F'), 99), 'lightOn(): flash, isophase, occulting and steady states over time');
   ok(G.lights.length === 5 && G.lights.every(l => PL(l.light).kind !== 'steady'), 'all five world lights have a parseable Fl/Iso character (' + G.lights.map(l => l.light).join(', ') + ')');
 

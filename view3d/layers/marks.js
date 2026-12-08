@@ -8,10 +8,11 @@
 // One group per element, keyed by element identity (host.syncList): added and removed at runtime as the mode drops marks. Committee boats lie as heading says.
 import * as THREE from '../vendor/three.module.min.js';
 import { std, labelTexture, flagMesh, buoyBody, committeeBoat, pinBuoy } from '../marks3d.js';
-import { parseLight, lightOn } from '../lights.js';
+import { parseLight, lightLevel, reducedMotion } from '../lights.js';
 import { syncList } from './host.js';
 import { removeFrom } from './common.js';
 
+const LIT = new THREE.Color(0xfff2c6);
 const BASE = 1.25;      // the race mark size (marks3d.js: buoy(m, 1.25)); scale 1.6 maps to it
 const FULL = 1.6;
 const COL = { orange: 0xff6a13, yellow: 0xffd21f, finish: 0xffd21f, port: 0xd8222c, stbd: 0x1fa64a, safe: 0xe8281e, special: 0xffd21f, swim: 0xffc21a, isolated: 0x15171a, cardinal: 0x15171a };
@@ -95,7 +96,7 @@ export function create(_THREE, ctx) {
       for (const o of state.live) if ((o.el.kind || 'orange') !== o.kind || (o.label !== (o.el.label && o.kind !== 'committee' && o.kind !== 'pin' ? o.el.label : null))) { drop(o); state.wm.delete(o.el); o.gen = -1; }
       syncList(list, state, make, drop);
       const wd = feed && feed.wind ? (feed.wind.dir != null ? feed.wind.dir : feed.wind.base.dir) : 0;
-      const night = feed && typeof feed.night === 'function' ? feed.night() : 0;
+      const night = feed && typeof feed.night === 'function' ? feed.night() : 0, red = night > 0.3 && reducedMotion();
       for (const o of state.live) {
         const el = o.el, ob = o.obj;
         const sc = el.scale != null ? el.scale / FULL : 1;
@@ -110,9 +111,9 @@ export function create(_THREE, ctx) {
         }
         for (const f of o.flags) f.rotation.y = -Math.PI / 2 - wd - ob.rotation.y + Math.sin(t * 6 + o.phase) * 0.12; // streams downwind
         if (o.lamp) {
-          const on = night > 0.3 ? lightOn(o.ch, t + o.phase) : false;
-          o.lamp.material.color.setHex(on ? 0xfff2c6 : 0x4a4636);
-          o.glow.material.opacity = on ? 0.9 : 0;
+          const lv = night > 0.3 ? lightLevel(o.ch, t + o.phase, red) : 0; // 0..1: hard on/off, or the reduced-motion fade / the held 50 percent of a quick light (lights.js)
+          o.lamp.material.color.setHex(0x4a4636).lerp(LIT, lv);
+          o.glow.material.opacity = 0.9 * lv;
         }
       }
     },

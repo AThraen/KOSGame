@@ -1,7 +1,7 @@
 // KØS SEJL 3D - layers/vessels.js: the `vessels` layer (modes spec 3.2 / 6.5): non-physics craft of a mode (rowschool traffic, nav ferries).
 //   element { x, y, heading, speed, L, B, kind: 'motor'|'fish'|'ferry'|'ship', color?, name? }   live objects of the mode; game metres, radians, m/s
 // One model per element (boats/vessels.js, built at its nominal size and scaled to the element's own L and B, rebuilt if kind, L or B change), a bow wave in the model and a stern wake from
-// effects.createWake (big, scaled to B; none at the low preset). Running lights follow feed.night() (0 by day, and until M8a there is no night, so they stay off). Models are keyed by element identity.
+// effects.createWake (big, scaled to B; none at the low preset). Running lights follow feed.night() (0 by day). Models are keyed by element identity.
 import * as THREE from '../vendor/three.module.min.js';
 import * as V from '../boats/vessels.js';
 import { createWake } from '../effects.js';
