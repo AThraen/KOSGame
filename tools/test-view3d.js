@@ -94,9 +94,9 @@ async function partA() {
       const host = { boat }, a = { mode, params: kind ? { kind } : {} };
       if (live === 1) host.live = {}; if (live === 2) a.liveRace = true;
       const ribOk = boat !== 'rib' || (mode === 'sail' && fam === 'sail') || (mode === 'dock' && fam === 'dock'); // M4: the RIB model is eligible in sail free-sail; M6: and in dock
-      const want = !live && MODELED.includes(boat) && fam === mode && ribOk && ((mode === 'sail' && !!kind) || mode === 'race' || mode === 'school' || mode === 'dock'); // M5: every sail kind and school; M6: dock
+      const want = !live && MODELED.includes(boat) && fam === mode && ribOk && ((mode === 'sail' && !!kind) || mode === 'race' || mode === 'school' || mode === 'dock' || mode === 'halloween'); // M5: every sail kind and school; M6: dock; M8b: halloween
       // family undefined falls back to the mode
-      const want2 = fam === undefined ? (!live && MODELED.includes(boat) && (boat !== 'rib' || mode === 'sail' || mode === 'dock') && ((mode === 'sail' && !!kind) || mode === 'race' || mode === 'school' || mode === 'dock')) : want;
+      const want2 = fam === undefined ? (!live && MODELED.includes(boat) && (boat !== 'rib' || mode === 'sail' || mode === 'dock') && ((mode === 'sail' && !!kind) || mode === 'race' || mode === 'school' || mode === 'dock' || mode === 'halloween')) : want;
       const ribMission = mode === 'rib' && (fam === 'rib' || fam === undefined); // M7: the RIB missions are always the RIB, whatever the player's own boat
       n++;
       if (V.eligible(host, a, fam) !== (ribMission ? !live : want2)) bad.push([mode, kind, boat, live, fam].join('/'));
