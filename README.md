@@ -99,10 +99,10 @@ The browser's back button (and Android's back gesture, also in the installed app
 
 ## 3D view (experimental, view-3d branch)
 
-In Optimist free sailing and Optimist races (never live races) a round **3D** button switches to a first-person view of the same sailing: cockpit,
-chase and TV cameras (`C`), a compass ribbon, a corner map (`M`) and the real harbour scenery. Tap **2D** (or press `V`) to go back at any moment;
+In every sea mode (free sailing and challenges, races, the sailing school, dock, RIB missions, navigation, soslag, Halloween, the rowing school) and every boat class with a model, and also in live races (play and the big-screen watch view), a round **3D** button switches to a first-person view of the same sailing: cockpit,
+chase and TV cameras (`C`), a compass ribbon, a corner map (`M`), the real harbour scenery and the KØS club area. 3D quality is Auto/High/Medium/Low in Settings. Tap **2D** (or press `V`) to go back at any moment;
 the sailing is identical in both. It needs a normal web address (not a file opened from disk), WebGL2 and the true-scale map, and is loaded only when
-you first tap it (about 0.56 MB compressed, then cached for offline). Settings can hide the button. Map and building data in the 3D view is
+you first tap it (about 0.9 MB compressed, then cached for offline). Settings can hide the button. Map and building data in the 3D view is
 (c) OpenStreetMap contributors (ODbL); see `view3d/CREDITS.md`.
 
 ## Install and offline play (PWA)
