@@ -257,10 +257,10 @@ function trueHarbourChecks(W, KOS, T) {
   // authored for the true map since the placeholders: pier.mooringBuoys / dockPlan (steps 4, 6), bay.courseArea / playArea / schoolCentre and the global nav table (sea-start fixes, see section 3e)
   const SKIP = { pier: ['mooringBuoys', 'dockPlan'], bay: ['courseArea', 'playArea', 'schoolCentre'] };
   const noAuth = (id) => { const a = Object.assign({}, W.get(id).anchors); for (const k of SKIP[id] || []) delete a[k]; return canon([a, W.get(id).tune]); };
-  const noNav = () => { const a = Object.assign({}, W.anchors); delete a.nav; return canon(a); };
+  const noNav = () => { const a = JSON.parse(JSON.stringify(W.anchors)); delete a.nav; delete a.hub.areaOff.pier; delete a.hub.areaOff.rules; delete a.hub.events.xmas; return canon(a); }; // + the hub pins re-authored for the true map (pier / rules offsets, events.xmas)
   const truNoB = {}; for (const id of W.ids) truNoB[id] = SKIP[id] ? noAuth(id) : tru[id]; const truG = noNav();
   W.use('legacy'); const legNoB = {}; for (const id of W.ids) legNoB[id] = SKIP[id] ? noAuth(id) : leg[id]; const legG = noNav();
-  ok(legG === truG && W.ids.every(id => legNoB[id] === truNoB[id]), 'true variant carries the legacy anchors/tune as placeholders (until the true values are authored; step 4 re-authored pier.mooringBuoys, step 6 pier.dockPlan, the sea-start fixes bay.courseArea/playArea/schoolCentre and nav)');
+  ok(legG === truG && W.ids.every(id => legNoB[id] === truNoB[id]), 'true variant carries the legacy anchors/tune as placeholders (until the true values are authored; step 4 re-authored pier.mooringBuoys, step 6 pier.dockPlan, the sea-start fixes bay.courseArea/playArea/schoolCentre, nav and the hub pier / rules / xmas pins)');
   W.use('true'); ok(canon(W.get('pier').anchors.mooringBuoys) !== canon([{ x: -30, y: -50 }, { x: -60, y: -40 }]), 'true mooring buoys differ from the legacy ones'); W.use('legacy');
   W.use('legacy');
 }
