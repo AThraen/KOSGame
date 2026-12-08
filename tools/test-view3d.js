@@ -23,6 +23,7 @@ async function partA() {
   console.log('-- part A (node)');
   await sceneryDataTests();
   await cameraNodeTests();
+  await wavesNodeTests();
   const sw = read('sw.js');
   const pre = [...sw.match(/const PRECACHE = \[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
   ok(!pre.some(f => f.startsWith('view3d/')), 'no view3d/ file is in PRECACHE (lazy by construction)');
@@ -298,6 +299,42 @@ async function cameraNodeTests() {
 }
 
 // S6 data layer: roles, world box, baked layer, scenery geometry built in node (no browser): see sceneryDataTests()
+// R3a: the pure formula seaAmp(p) against a literal table (spec 2.2), and the Waves wrapper's height as the plain sum of those amplitudes
+async function wavesNodeTests() {
+  const W = await loadEsm('view3d/waves.js');
+  ok(W.WAVE_TABLE.wind.lam.length === 8 && W.WAVE_TABLE.swell.a.length === 2 && W.SEA_UNIFORM_NAMES.includes('waveA') && /waveHS/.test(W.seaGLSL(10)) && /waveA\[10\]/.test(W.seaGLSL(10)), 'waves.js exports WAVE_TABLE (8 + 2), SEA_UNIFORM_NAMES and seaGLSL(10)');
+  const LIT = [ // [params, amplitudes]: Sound 10 kn, harbour basin 10 kn, Sound 22 kn (hand-run of spec 2.2, rounded to 1e-5)
+    [{ U: 5.144, kGain: 1.5, Fp: 18000, hsS: 0.35, hsCap: 2.5 }, [0, 0, 0.13644, 0.09985, 0.06344, 0.03994, 0.0235, 0.0141, 0.10605, 0.0637]],
+    [{ U: 5.144, kGain: 1.5, Fp: 250, hsS: 0.1, hsCap: 2.5 }, [0, 0, 0, 0, 0, 0, 0.01528, 0.01588, 0.0303, 0.0182]],
+    [{ U: 11.32, kGain: 1.5, Fp: 18000, hsS: 0.35, hsCap: 2.5 }, [0.0165, 0.20589, 0.2626, 0.18757, 0.11917, 0.07503, 0.04414, 0.02648, 0.10605, 0.0637]],
+  ];
+  for (const [p, want] of LIT) {
+    const got = W.seaAmp(p);
+    ok(want.every((v, i) => Math.abs(got[i] - v) < 2e-5), 'seaAmp literal table U=' + p.U + ' F=' + p.Fp + ' (' + Array.from(got).map(v => v.toFixed(4)).join(' ') + ')');
+  }
+  const hs = [0.5, 1, 2, 4].map(f => { const a = W.seaAmp({ U: 8, kGain: 1.5, Fp: 20000 * f, hsS: 0, hsCap: 99 }); let q = 0; for (let i = 0; i < 8; i++) q += a[i] * a[i]; return 4 * Math.sqrt(0.5 * q); });
+  ok(hs.every((v, i) => i === 0 || v >= hs[i - 1] - 1e-9), 'seaAmp: wind-sea height grows with fetch');
+  const capped = W.seaAmp({ U: 20, kGain: 1.5, Fp: 40000, hsS: 2, hsCap: 1 });
+  let q = 0; for (let i = 0; i < 8; i++) q += capped[i] * capped[i];
+  const hsW = 4 * Math.sqrt(0.5 * q), hsSw = capped[8] / 0.303;
+  ok(Math.sqrt(hsW * hsW + hsSw * hsSw) <= 1 + 1e-6 && hsSw < 1, 'seaAmp: hsCap bounds the combined height (' + hsW.toFixed(3) + ' wind, ' + hsSw.toFixed(3) + ' swell)');
+  // Waves without a sea (the old uniform ocean) and with a fake sea: height is the plain sum of the amplitudes, ampAt shares a cell
+  const wl = new W.Waves(null, { base: { dir: 0.5, speed: 9 } });
+  let n = 0; const oldA = wl.amp0; for (let i = 0; i < 10; i++) if (oldA[i] > 0) n++;
+  ok(n === 7 && oldA[0] === 0 && Math.abs(oldA[1] - 0.1105) < 1e-9, 'Waves without a sea keep the old seven components at their old amplitudes');
+  const params = { dir: 0.3, windKn: 10, U: 5.144, k: 1, gain: 1.5, shelter: 1, openF: 12000, hsCap: 2.5, swellHs: 0.3, swellDir: 0.2, swellTp: 5, swellK: 1 };
+  const fake = { params: () => params, at: (x, y, o) => { o.wind = { fetch: 9000 }; o.hs = 0.4; o.white = 0; o.dir = 0.3; return o; }, windKey: 'a' };
+  const w = new W.Waves(fake, null), t = 3.7;
+  const A = Array.from(w.ampAt(100, 100)), a = w.a, b = w.b;
+  let h = 0; for (let i = 0; i < 10; i++) h += A[i] * Math.sin(a[i * 4 + 2] * (a[i * 4] * 100 + a[i * 4 + 1] * 100) - b[i * 4] * t + b[i * 4 + 1]);
+  ok(Math.abs(w.height(100, 100, t) - h) < 1e-12 && A.some(v => v > 0), 'Waves.height is the sum of ampAt x sin');
+  ok(Math.abs(b[8 * 4 + 3] - 1.56 * 25) < 1e-4 && Math.abs(b[9 * 4 + 3] - 0.72 * 1.56 * 25) < 1e-4 && b[8 * 4 + 2] === 1 && b[0 + 2] === 0, 'swell wavelengths follow the swell period; system flag in waveB.z');
+  const o = w.sample(0, 0, { hs: 0, white: 0, dir: 0 });
+  ok(o.hs === 0.4 && o.dir === 0.3, 'Waves.sample reads the sea');
+  params.dir = 1.0; fake.windKey = 'b'; const before = w.ver; w.update(0.016);
+  ok(w.ver === before + 1, 'Waves.update follows a changed sea (windKey)');
+}
+
 async function sceneryDataTests() {
   console.log('-- part A, scenery data layer (S6)');
   const os = require('os');
@@ -529,7 +566,7 @@ async function loadEsm(rel) {
     fs.mkdirSync(path.join(esmDir, 'vendor'));
     fs.writeFileSync(path.join(esmDir, 'package.json'), '{"type":"module"}');
     for (const f of ['three.module.min.js', 'three.core.min.js']) fs.copyFileSync(path.join(ROOT, 'view3d/vendor', f), path.join(esmDir, 'vendor', f));
-    for (const f of ['scenery.js', 'club.js', 'skyline.js', 'rig.js', 'marks3d.js', 'effects.js', 'cameras.js', 'minimap.js', 'lights.js']) fs.copyFileSync(path.join(ROOT, 'view3d', f), path.join(esmDir, f));
+    for (const f of ['scenery.js', 'club.js', 'skyline.js', 'rig.js', 'marks3d.js', 'effects.js', 'cameras.js', 'minimap.js', 'lights.js', 'waves.js']) fs.copyFileSync(path.join(ROOT, 'view3d', f), path.join(esmDir, f));
     fs.mkdirSync(path.join(esmDir, 'boats'));
     for (const f of fs.readdirSync(path.join(ROOT, 'view3d/boats'))) fs.copyFileSync(path.join(ROOT, 'view3d/boats', f), path.join(esmDir, 'boats', f));
   }
@@ -618,6 +655,62 @@ async function partB() {
   const simState = page => page.evaluate(() => { const i = KOS.App.run.inst; return { t: i.state.time, x: i.boat.x, y: i.boat.y }; });
   const tap = async page => { await page.click('.kc [data-btn="view3d"]'); };
   const waitActive = (page, on, ms) => page.waitForFunction(on => KOS.View3D.active === on, on, { timeout: ms || 30000 });
+
+  // ---- R3a: JS / shader parity of the wave sum (spec 3.4): a 64 x 1 FloatType target, seaGLSL, fadeK = 1, 64 points x 3 winds x 3 times
+  async function waveParity() {
+    const errs = [], reqs = [];
+    const ctx = await browser.newContext(Object.assign({}, DESK));
+    await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+    const page = await openPage(ctx, BASE + '#perf=3', errs, reqs);
+    const r = await page.evaluate(async () => {
+      const THREE = await import('/view3d/vendor/three.module.min.js');
+      const { Waves, seaGLSL } = await import('/view3d/waves.js');
+      const cv = document.createElement('canvas'); cv.width = 64; cv.height = 1;
+      const gl = cv.getContext('webgl2');
+      if (!gl) return { skip: 'no webgl2' };
+      const renderer = new THREE.WebGLRenderer({ canvas: cv, context: gl });
+      if (!renderer.extensions.has('EXT_color_buffer_float')) { renderer.dispose(); return { skip: 'EXT_color_buffer_float missing' }; }
+      const rt = new THREE.WebGLRenderTarget(64, 1, { type: THREE.FloatType, format: THREE.RGBAFormat, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
+      const pts = []; // a grid across the harbour mouth, the bay and the Sound
+      for (let i = 0; i < 64; i++) { const u = (i * 0.61803398875) % 1, v = (i * 0.7548776662) % 1; pts.push(new THREE.Vector2(-1700 + u * 4900, -2400 + v * 4350)); }
+      const mat = new THREE.ShaderMaterial({
+        uniforms: { waveA: { value: null }, waveB: { value: null }, seaP: { value: null }, seaQ: { value: null }, wTime: { value: 0 }, camPos: { value: new THREE.Vector3() }, pts: { value: pts } },
+        vertexShader: 'void main() { gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader: seaGLSL(10) + 'uniform vec2 pts[64]; void main() { vec2 p = pts[int(gl_FragCoord.x)]; gl_FragColor = vec4(waveHS(p, 1.0).x, 0.0, 0.0, 1.0); }',
+      });
+      const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); quad.frustumCulled = false; scene.add(quad);
+      const buf = new Float32Array(64 * 4);
+      let worst = 0, n = 0, maxH = 0; const detail = [];
+      for (const [dirDeg, kn, seed] of [[200, 10, 1], [290, 18, 2], [30, 6, 3]]) {
+        const wind = { base: { dir: dirDeg * Math.PI / 180, speed: kn } };
+        const sea = KOS.Sea.bind(wind, { venue: 'sound', seed });
+        const waves = new Waves(sea, wind);
+        mat.uniforms.waveA.value = waves.a; mat.uniforms.waveB.value = waves.b; mat.uniforms.seaP.value = waves.seaP; mat.uniforms.seaQ.value = waves.seaQ;
+        for (const t of [0, 3.7, 41.3]) {
+          mat.uniforms.wTime.value = t;
+          renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.setRenderTarget(null);
+          renderer.readRenderTargetPixels(rt, 0, 0, 64, 1, buf);
+          let w = 0;
+          for (let i = 0; i < 64; i++) { const js = waves.height(pts[i].x, pts[i].y, t), d = Math.abs(js - buf[i * 4]); if (d > w) w = d; if (Math.abs(js) > maxH) maxH = Math.abs(js); n++; }
+          detail.push(dirDeg + '/' + t + ':' + w.toFixed(5)); if (w > worst) worst = w;
+        }
+      }
+      // legacy (no sea): the old seven components through the same shader
+      { const waves = new Waves(null, { base: { dir: 1.1, speed: 12 } });
+        mat.uniforms.waveA.value = waves.a; mat.uniforms.waveB.value = waves.b; mat.uniforms.seaP.value = waves.seaP; mat.uniforms.seaQ.value = waves.seaQ; mat.uniforms.wTime.value = 5.5;
+        renderer.setRenderTarget(rt); renderer.render(scene, cam); renderer.setRenderTarget(null); renderer.readRenderTargetPixels(rt, 0, 0, 64, 1, buf);
+        let w = 0; for (let i = 0; i < 64; i++) w = Math.max(w, Math.abs(waves.height(pts[i].x, pts[i].y, 5.5) - buf[i * 4])); detail.push('legacy:' + w.toFixed(5)); if (w > worst) worst = w; }
+      renderer.dispose();
+      return { worst, n, maxH, detail };
+    });
+    if (r.skip) console.log('SKIP wave parity GL (' + r.skip + '); the node-side seaAmp literal-table check ran in part A');
+    else {
+      ok(r.worst <= 2e-3 && r.maxH > 0.05, 'wave parity: JS height vs seaGLSL over ' + r.n + ' samples, worst ' + r.worst.toExponential(2) + ' m (<= 2e-3), max |h| ' + r.maxH.toFixed(3) + ' [' + r.detail.join(' ') + ']');
+    }
+    ok(errs.length === 0, 'wave parity page: no console.error / pageerror / failed request' + (errs.length ? ' (' + errs.slice(0, 4).join(' | ') + ')' : ''));
+    await ctx.close();
+  }
 
   // ---- M1b: per-family remembered choice, the legacy boolean, button order, and the suspend sequence (view3d modes spec 3.3, 4.3, 4.4)
   async function m1b() {
@@ -1333,6 +1426,7 @@ async function partB() {
       await pctx.close();
     }
 
+    await waveParity();
     await m1b();
     await s10();
 

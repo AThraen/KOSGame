@@ -8,45 +8,13 @@
 import * as THREE from './vendor/three.module.min.js';
 import { Sky } from './vendor/addons/Sky.js';
 import { Water } from './vendor/addons/Water.js';
+import { Waves, seaGLSL } from './waves.js';
 
-const G = 9.81;
-const N = 7;
+export { Waves }; // the wave sum lives in waves.js; every import of it from here keeps working
 
 export function sunDirection(azDeg, elDeg) {
   const A = THREE.MathUtils.degToRad(azDeg), E = THREE.MathUtils.degToRad(elDeg);
   return new THREE.Vector3(Math.sin(A) * Math.cos(E), Math.sin(E), -Math.cos(A) * Math.cos(E));
-}
-
-export class Waves {
-  constructor(windDirFrom, windKn) {
-    this.a = new Float32Array(N * 4); // dir.x, dir.z, k, amplitude
-    this.b = new Float32Array(N * 4); // omega, phase, -, -
-    this.set(windDirFrom, windKn);
-  }
-  set(windDirFrom, windKn) {
-    const travel = windDirFrom + Math.PI; // waves travel TOWARDS wind direction + PI
-    const s = Math.min(1.6, Math.max(0.35, windKn / 9)); // sea state scales with the breeze
-    // [wavelength m, amplitude m, angle offset deg, phase]
-    const spec = [
-      [26, 0.065, 12, 0.3], [13, 0.07, -8, 1.7], [8.5, 0.05, 28, 4.1], [5.6, 0.032, -33, 2.2],
-      [3.7, 0.02, 47, 5.3], [2.4, 0.012, -20, 0.9], [1.6, 0.007, 65, 3.3],
-    ];
-    spec.forEach(([L, A, off, ph], i) => {
-      const ang = travel + off * Math.PI / 180;
-      const k = 2 * Math.PI / L;
-      this.a.set([Math.sin(ang), -Math.cos(ang), k, A * s * 1.7], i * 4);
-      this.b.set([Math.sqrt(G * k), ph, 0, 0], i * 4);
-    });
-  }
-  /** Water height (m) at world X, Z and time t. */
-  height(x, z, t) {
-    let h = 0;
-    for (let i = 0; i < N; i++) {
-      const o = i * 4;
-      h += this.a[o + 3] * Math.sin(this.a[o + 2] * (this.a[o] * x + this.a[o + 1] * z) - this.b[o] * t + this.b[o + 1]);
-    }
-    return h;
-  }
 }
 
 // ---------------------------------------------------------------- sky
@@ -179,26 +147,7 @@ function waterNormals() {
   return ripple || (ripple = ripples());
 }
 
-const WAVE_GLSL = /* glsl */`
-  uniform vec4 waveA[${N}];
-  uniform vec4 waveB[${N}];
-  uniform float wTime;
-  uniform vec3 camPos;
-  // height and slope (dh/dx, dh/dz) of the wave sum
-  vec3 waveHS(vec2 p, float fadeK) {
-    vec3 r = vec3(0.0);
-    for (int i = 0; i < ${N}; i++) {
-      vec4 a = waveA[i];
-      float ph = a.z * dot(a.xy, p) - waveB[i].x * wTime + waveB[i].y;
-      float amp = a.w * fadeK;
-      r.x += amp * sin(ph);
-      float c = amp * a.z * cos(ph);
-      r.y += c * a.x;
-      r.z += c * a.y;
-    }
-    return r;
-  }
-`;
+const WAVE_GLSL = seaGLSL(10);
 
 function reflectWater(waves, sunDir, normals, textureSize, wantJpg) {
   const geo = polarGrid(190, 256, 0.25, 16000);
@@ -211,6 +160,8 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg) {
   m.uniforms.size.value = 28;
   m.uniforms.waveA = { value: waves.a };
   m.uniforms.waveB = { value: waves.b };
+  m.uniforms.seaP = { value: waves.seaP };
+  m.uniforms.seaQ = { value: waves.seaQ };
   m.uniforms.wTime = { value: 0 };
   m.uniforms.camPos = { value: new THREE.Vector3() };
   m.vertexShader = m.vertexShader
@@ -264,7 +215,7 @@ function shaderWater(waves, sunDir, flat, fog) {
   const geo = flat ? polarGrid(60, 64, 0.5, 16000) : polarGrid(120, 128, 0.35, 16000);
   const mat = new THREE.ShaderMaterial({
     uniforms: {
-      waveA: { value: waves.a }, waveB: { value: waves.b }, wTime: { value: 0 }, camPos: { value: new THREE.Vector3() },
+      waveA: { value: waves.a }, waveB: { value: waves.b }, seaP: { value: waves.seaP }, seaQ: { value: waves.seaQ }, wTime: { value: 0 }, camPos: { value: new THREE.Vector3() },
       sunDir: { value: sunDir.clone() }, sunCol: { value: new THREE.Color(1.0, 0.95, 0.85) }, flatMode: { value: flat ? 1 : 0 },
       deep: { value: new THREE.Color(0x103f42) }, horizon: { value: new THREE.Color(0xb7c9d6) }, zenith: { value: new THREE.Color(0x4d86b8) },
       fogColor: { value: fog.color.clone() }, fogDensity: { value: fog.density },

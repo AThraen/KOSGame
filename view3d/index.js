@@ -73,6 +73,7 @@ export function create(host, feed, opts) {
   opts = opts || {};
   const canvas = opts.canvas;
   let preset = setPreset(opts.preset || 'med');
+  const seaKey = w => (w.sea ? w.sea.windKey : w.base.dir + ':' + w.base.speed); // changes when the wind (or the mission's sea override) changes
   let renderer = null, scene = null, camera = null, ocean = null, sky = null, sun = null, hemi = null, waves = null;
   let views = new Map(), marks = null, layerHost = null;
   let camId = IDS.includes(opts.camera) ? opts.camera : 'cockpit', cams = null, lookPtr = null, hud = null, minimap = null;
@@ -127,8 +128,9 @@ export function create(host, feed, opts) {
     const f = feed();
     // a mode that bound no sea (rowschool, future modes): a visual-only sea so the 3D never shows the old uniform ocean; node tests (plain { base } winds, no KOS.Sea) keep the old ocean
     if (f.wind && !f.wind.sea && globalThis.KOS && globalThis.KOS.Sea && globalThis.KOS.Sea.enabled) globalThis.KOS.Sea.bind(f.wind, { venue: f.venue && f.venue.id, seed: f.seed });
-    waves = new Waves(f.wind.base.dir, f.wind.base.speed);
-    windKey = f.wind.base.dir + ':' + f.wind.base.speed;
+    waves = new Waves(f.wind.sea || null, f.wind);
+    if (f.me && isFinite(f.me.x) && isFinite(f.me.y)) waves.setReference(f.me.x, f.me.y); // the uniform fetch is the fetch where the player starts
+    windKey = seaKey(f.wind);
     ocean = createOcean({ waves, sunDir, preset, fog: scene.fog });
     scene.add(ocean);
     cams = createCameras({ camera, waves, isLand: (x, y) => { const W = globalThis.KOS && globalThis.KOS.World, v = feed().venue; return !!(W && W.isLand && v && W.isLand(v, x, y)); }, reduced: () => { try { return !!globalThis.KOS.Storage.settings().reducedMotion; } catch (e) { return false; } } });
@@ -307,8 +309,9 @@ export function create(host, feed, opts) {
     lastWall = wall;
     const t = f.t || 0;
     nightK = nightOf(f); // before the boats are posed: they read it
-    const wk = f.wind.base.dir + ':' + f.wind.base.speed;
-    if (wk !== windKey) { windKey = wk; waves.set(f.wind.base.dir, f.wind.base.speed); }
+    const wk = seaKey(f.wind);
+    if (wk !== windKey) { windKey = wk; waves.setSea(f.wind.sea || null, f.wind); }
+    waves.update(dt);
     const me = f.me;
     feedMe = me;
     // which boats are drawn: never hidden ones; ghosts (a boat that finished a while ago) at high and med only; at low the player and the nearest AI boats up to aiMax
