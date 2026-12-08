@@ -51,5 +51,31 @@ const M = {
   },
 };
 
+// ---- the wet look (Soslag, modes spec 9.8): setCrewMood('wet', w), w = the crew's wet meter 0..100. The three figures (or, for the player, the first-person body and the two figures) tint from
+// their own colours to a dark wet blue (up to 70 percent at 100) and the cockpit (the sole and the interior) darkens up to 30 percent. Other moods reset to dry. The originals are kept, so the
+// tint is a pure function of w (monotone: a higher w is never lighter). Cosmetic only.
+const WET_TINT = new THREE.Color(0x10264a), WET_DARK = new THREE.Color(0x3a4a5c);
+function wetLook(view) {
+  const inf = view.info, saved = new Map(), parts = [];
+  const take = o => { if (o.isMesh && o.material && !Array.isArray(o.material) && o.material.color && !saved.has(o.material)) { saved.set(o.material, o.material.color.clone()); parts.push(o.material); } };
+  for (const g of inf.crewGroups || []) g.traverse(take);
+  if (inf.cockpitBody) inf.cockpitBody.traverse(take);
+  const floor = [];
+  for (const m of [inf.mats && inf.mats.interior, inf.mats && inf.mats.sole]) if (m && m.color) { saved.set(m, m.color.clone()); floor.push(m); }
+  let cur = -1;
+  return function (w) {
+    const k = Math.max(0, Math.min(1, (w || 0) / 100));
+    if (k === cur) return; cur = k;
+    for (const m of parts) m.color.copy(saved.get(m)).lerp(WET_TINT, 0.7 * k);
+    for (const m of floor) m.color.copy(saved.get(m)).lerp(WET_DARK, 0.3 * k);
+  };
+}
+
 /** build(THREE, opts) -> BoatView (registry contract). */
-export function build(_THREE, opts) { return buildDinghy(opts, M); }
+export function build(_THREE, opts) {
+  const view = buildDinghy(opts, M);
+  const paint = wetLook(view);
+  view.wet = 0;
+  view.setCrewMood = function (mood, w) { const v = mood === 'wet' ? Math.max(0, Math.min(100, w || 0)) : 0; view.wet = v; paint(v); };
+  return view;
+}

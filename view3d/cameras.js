@@ -1,7 +1,7 @@
 // KØS SEJL 3D - cameras.js (spec 10): cockpit, chase and TV cameras, look-drag, the water clamp and the FOV by aspect.
 //   createCameras({ camera, waves, isLand(x, y), reduced() }) -> { mode, setMode(id), update(dt, ctx), beginLook(), lookBy(dx, dy), endLook(), state, dispose }
 //   update(dt, ctx): ctx = { me, model (the BoatView of the followed boat), t, windDir (the direction the wind comes FROM, rad), course, phase,
-//                            focus (boat to follow, default me; the cockpit camera is the player's own eye only), frame() -> {x,y} (optional, blended 0.4 into the TV vantage),
+//                            focus (boat to follow, default me; the cockpit camera is the player's own eye only), frame() -> {x,y,duel?} (optional, blended 0.4 into the TV vantage; duel: true takes the midpoint with the followed boat and backs the vantage off by their distance),
 //                            force ('cockpit'|'chase'|'tv'|null overrides the chosen mode) }
 // Pure view code: reads the feed, moves the three.js camera, never writes back. Game axes: x east, y south (three z), heading h points to (sin h, -cos h).
 import * as THREE from './vendor/three.module.min.js';
@@ -11,6 +11,7 @@ export const NEAR = { cockpit: 0.08, chase: 0.35, tv: 1.2 };
 export const LOOK_YAW = 110 * Math.PI / 180, LOOK_PITCH = 35 * Math.PI / 180, SNAP_AFTER = 3; // spec 10
 export const MIN_ABOVE_WATER = 0.9, MIN_ABOVE_WATER_RIB = 1.3, OPTI_L = 2.31, RIB_FAST = 3; // a RIB faster than 3 m/s (or planing) throws spray: the camera rises
 export const FRAME_BLEND = 0.4;
+export const DUEL_BACK = 0.8, DUEL_MIN = 10, DUEL_UP = 0.1; // a frame() with duel: true (soslag) is the midpoint of the two boats; the TV vantage backs off by 0.8 x their distance + 10 m and rises 0.1 m per metre of it
 
 /** Chase camera, anchored on the Optimist (spec 5.1): distance behind, height above and look-ahead for a followed boat of length L (m). */
 export function chaseFor(L) {
@@ -95,14 +96,17 @@ export function createCameras({ camera, waves, isLand, reduced }) {
       st.tvT += dt;
       if (st.tvT >= TV_EVERY || (st.tvAng != null && !tvOk(subj, st.tvAng, st.tvDist, wd))) { st.tvT = 0; chooseTv(subj, wd); }
       // the framed point: the followed boat, or (a mode's frame(): target ring, berth, opponent) 0.4 of the way to that point
-      let cx = subj.x, cy = subj.y;
+      let cx = subj.x, cy = subj.y, span = 0;
       if (typeof ctx.frame === 'function') {
         let fp = null; try { fp = ctx.frame(); } catch (e) { fp = null; }
-        if (fp && isFinite(fp.x) && isFinite(fp.y)) { cx = cx * (1 - FRAME_BLEND) + fp.x * FRAME_BLEND; cy = cy * (1 - FRAME_BLEND) + fp.y * FRAME_BLEND; }
+        if (fp && isFinite(fp.x) && isFinite(fp.y)) {
+          if (fp.duel) { cx = (cx + fp.x) / 2; cy = (cy + fp.y) / 2; span = Math.hypot(fp.x - subj.x, fp.y - subj.y); } // the duel camera (soslag): the midpoint of the two boats, backed off by their distance
+          else { cx = cx * (1 - FRAME_BLEND) + fp.x * FRAME_BLEND; cy = cy * (1 - FRAME_BLEND) + fp.y * FRAME_BLEND; }
+        }
       }
       let dx, dy, h;
       if (st.tvAng == null) { dx = -Math.sin(subj.heading); dy = Math.cos(subj.heading); h = 3; tmp.set(cx + dx * 8, heave + h, cy + dy * 8); }
-      else { dx = Math.sin(wd + st.tvAng); dy = -Math.cos(wd + st.tvAng); tmp.set(cx + dx * st.tvDist, heave + 6, cy + dy * st.tvDist); }
+      else { dx = Math.sin(wd + st.tvAng); dy = -Math.cos(wd + st.tvAng); const dd = Math.max(st.tvDist, span * DUEL_BACK + DUEL_MIN); tmp.set(cx + dx * dd, heave + 6 + span * DUEL_UP, cy + dy * dd); }
       if (!tvReady) { tvPos.copy(tmp); tvReady = true; } else tvPos.lerp(tmp, 1 - Math.exp(-dt * 1.2));
       camera.position.copy(tvPos);
       // before the start the start line is framed with the boat; afterwards the boat

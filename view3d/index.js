@@ -210,6 +210,7 @@ export function create(host, feed, opts) {
     m.root.visible = true;
     m.setGhost(!!b.ghost);
     if (m.setCrewMood && b.water != null) m.setCrewMood(b.capsized ? 'capsized' : (b.swamped || b.water > 0.05) ? 'swamped' : 'normal', b.water); // only boats that carry a `water` field (the RIB missions' dinghies): swamped sinks and turns the hull blue, capsized has the sailor in the water
+    if (m.setCrewMood && b.wet != null && b.water == null) m.setCrewMood('wet', b.wet); // the Soslag duel: the wet meter 0..100 darkens the crew's clothes and the cockpit (boats/hboat.js)
     if (m.setNight) m.setNight(nightK); // the navigation lights show above night 0.3 (boats/navlights.js)
     m.update(b, dt, { waves, t, isPlayer: b === feedMe, quality: preset, dist, night: nightK });
     const sp = b.capsized ? 0 : b.speed, fx = Math.sin(b.heading), fy = -Math.cos(b.heading);

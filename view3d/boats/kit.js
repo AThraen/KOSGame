@@ -794,7 +794,7 @@ export function buildDinghy(opts, M) {
   const bb = hullOut.geometry.boundingBox;
   view.info = { id: M.id, length: bb.max.z - bb.min.z, beam: bb.max.x - bb.min.x, mainArea: SAIL.area, jibArea: JIB ? JIB.area : 0, meshArea: () => { SAIL.update(Object.assign(sailState0(), {}), 0); return SAIL.meshArea(); }, jibMeshArea: () => { if (!JIB) return 0; JIB.update(sailState0(), 0); return JIB.meshArea(); }, mastTop, boomLen, sail: SAIL, jib: JIB, board: boardMesh,
     crew: R.crew.length, figures: (fig ? 1 : 0) + extras.length, kite: KITE, kiteArea: KR ? KR.area : 0, kiteKind: KR ? KR.kind : null, kiteState: () => kiteState, kiteFlatArea: () => kiteArea, kiteBag: bag, sprit, jibMesh: JIB ? JIB.meshes[0] : null,
-    trapeze: TRAP, trapWire, crewGroups: [fig && fig.group, ...extras.map(e => e.fig.group)].filter(Boolean), keel: keelFin, rudder: blade, coachroof: !!M.coachroof, turtle: () => turtleK, heelLimit, rootGroup: boat, maxHeelFlog: () => maxHeelFlog };
+    trapeze: TRAP, trapWire, crewGroups: [fig && fig.group, ...extras.map(e => e.fig.group)].filter(Boolean), cockpitBody: cockpit ? cockpit.body : null, mats, keel: keelFin, rudder: blade, coachroof: !!M.coachroof, turtle: () => turtleK, heelLimit, rootGroup: boat, maxHeelFlog: () => maxHeelFlog };
   return view;
 }
 // A neutral sail state (boom on the centreline, no wind): the flat cloth, for measuring the modelled area.

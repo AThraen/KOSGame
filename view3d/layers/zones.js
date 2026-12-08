@@ -1,7 +1,8 @@
 // KØS SEJL 3D - layers/zones.js: the `zones` layer (modes spec 3.2): flat translucent decals on the water: target rings, stop discs, boxes, headings sectors, polygons.
-//   element { type: 'ring'|'disc'|'sector'|'box'|'poly', x, y, r | w, h, rot, color, dash?, fill?, active?, pulse?, h1?, h2?, pts? }   live objects of the mode; game metres, radians
+//   element { type: 'ring'|'disc'|'sector'|'box'|'poly'|'arc', x, y, r | w, h, rot, color, dash?, fill?, active?, pulse?, h1?, h2?, pts? }   live objects of the mode; game metres, radians
 //   ring: a rim of radius r (dash: broken); disc: a filled disc (rim too); sector: a fan from heading h1 to h2 (shorter way round) of radius r;
 //   box: w x h rectangle (rim: rim width in m, default 0.16) turned by rot (rim, dashed when dash, and fill when fill): a berth tolerance box and a hull-shaped outline in dock; poly: pts [{x, y}] (rim, dashed when dash, and fill when fill).
+//   arc: a progress arc of radius r from heading h1 clockwise over `sweep` rad (rim width el.rim; rebuilt when the sweep changes by 0.05 rad); ring and disc take el.rim too.
 //   color: '#rrggbb' or a number; fill: opacity of the fill 0..1 (disc default 0.3); pulse: the zone breathes (+-6 percent at 5 rad/s); grow: 0..1 scales the whole shape (a progress ring that fills up, no rebuild); active === false hides it.
 // The decals follow the waves vertex by vertex (the water is displaced), sit just above the surface and never write depth (polygonOffset, depthWrite false), so a boat is drawn over them.
 // A change in shape (r, w, h, dash, fill, points) rebuilds the geometry; a moved zone only rewrites vertex heights. Keyed by element identity (host.syncList).
@@ -42,8 +43,13 @@ export function shapeOf(el, nSeg) {
   const f = el.fill === true ? 0.3 : typeof el.fill === 'number' ? el.fill : type === 'disc' ? 0.3 : 0;
   if (type === 'ring' || type === 'disc') {
     const r = Math.max(0.2, el.r || 1), n = nSeg || Math.max(16, Math.min(96, Math.round(r * 4) * 2));
-    rim = rimGeometry(circleSegs(r - RIM / 2, n, !!el.dash), RIM);
+    const rw = el.rim || RIM;
+    rim = rimGeometry(circleSegs(r - rw / 2, n, !!el.dash), rw);
     if (f > 0) { const p = []; for (let i = 0; i < n; i++) { const a = i / n * TAU; p.push([Math.cos(a) * r, Math.sin(a) * r]); } p.push(p[0]); fill = fanGeometry(0, 0, p); }
+  } else if (type === 'arc') { // a progress arc of a ring: from heading h1 clockwise over `sweep` radians (0..2 PI), rim width el.rim (the penalty-turn ring of soslag)
+    const r = Math.max(0.2, el.r || 1), rw = el.rim || RIM, h1 = el.h1 || 0, sw = Math.max(0, Math.min(TAU, el.sweep || 0)), n = Math.max(1, Math.round(sw / TAU * 64)), segs = [];
+    for (let i = 0; i < n && sw > 1e-3; i++) { const a0 = h1 + sw * i / n, a1 = h1 + sw * (i + 1) / n, q = r - rw / 2; segs.push([Math.sin(a0) * q, -Math.cos(a0) * q, Math.sin(a1) * q, -Math.cos(a1) * q]); }
+    rim = segs.length ? rimGeometry(segs, rw) : null;
   } else if (type === 'sector') {
     const r = Math.max(0.2, el.r || 1), h1 = el.h1 || 0;
     let d = Math.atan2(Math.sin((el.h2 || 0) - h1), Math.cos((el.h2 || 0) - h1));
@@ -88,7 +94,7 @@ export function shapeOf(el, nSeg) {
   }
   return { rim, fill, fillOpacity: fill ? (fo || f) : 0 };
 }
-const keyOf = el => [el.type, el.color, el.r, el.w, el.h, el.h1, el.h2, !!el.dash, el.fill, el.pts ? el.pts.length + ':' + el.pts.reduce((s, p) => s + p.x * 3 + p.y * 7, 0).toFixed(2) : ''].join('|');
+const keyOf = el => [el.type, el.color, el.r, el.w, el.h, el.h1, el.h2, el.rim, el.sweep == null ? '' : Math.round(el.sweep * 20), !!el.dash, el.fill, el.pts ? el.pts.length + ':' + el.pts.reduce((s, p) => s + p.x * 3 + p.y * 7, 0).toFixed(2) : ''].join('|');
 
 export function create(_THREE, ctx) {
   const group = new THREE.Group();
