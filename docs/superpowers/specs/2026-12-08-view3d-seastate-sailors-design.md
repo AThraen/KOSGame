@@ -16,12 +16,12 @@ Inputs studied for this document: `view3d/ocean.js` (Waves, the two water shader
 2. **JS and shader already share the wave sum by uniform arrays** (`waveA`, `waveB`): `Waves.a/b` are uploaded as is. That is the seam to keep. The shader applies a distance fade (`fadeK`) that JS does not; that stays.
 3. **Many callers use `waves.height(x, z, t)`** (marks, lines, zones, pickups, jets, ghosts, depth, fog layers, cameras' floor, `ride`). Its signature must not change. Spatially varying amplitude is hidden behind it.
 4. **The land data is one shared global frame.** Every venue (`bay`, `pier`, `harbor`, `sound`) uses the same `D.coast` polygon (+ islands), so the legacy and true maps each have ONE coast for all venues; breakwaters and piers are filtered per venue window (same array objects, so identity de-duplicates them). Fetch can therefore be computed once per map, not per venue. The legacy and true maps differ (`KOS.World.variant`), so the cache is keyed by variant.
-5. **Every mode builds the same trio** `wind = KOS.Wind.create(...)`, `env = { wind, venue, assist, t }`, scene / feed with the same `wind` object (`sail`, `race`, `school`, `nav`, `rib`, `dock`, `halloween`, `soslag`; `rowschool` has scripted rules-school sims). The `wind` object travels to physics (`env.wind`), to the 2D scene (`scene.wind`) and to the 3D feed (`feed.wind`). **Hanging the sea state on the wind object (`KOS.Sea.bind(wind, ...)`) is the one-line hook that reaches all three consumers** without touching constructors.
+5. **Every mode builds the same trio** `wind = KOS.Wind.create(...)`, `env = { wind, venue, assist, t }`, scene / feed with the same `wind` object (`sail`, `race`, `school`, `nav`, `rib`, `dock`, `halloween`, `soslag`: eight modes. `rowschool` has no `KOS.Wind.create`: its scripted rules-school sims use `KOS.Wind.steady` (rowschool.js l.396, 413, 544, 858, 908) and reassign `scene.wind` per plan, so it stays unbound on purpose, see 2.10). The `wind` object travels to physics (`env.wind`), to the 2D scene (`scene.wind`) and to the 3D feed (`feed.wind`). **Hanging the sea state on the wind object (`KOS.Sea.bind(wind, ...)`) is the one-line hook that reaches all three consumers** without touching constructors.
 6. **Physics tests call `Physics.step(b, c, { wind, assist })` with no sea.** An opt-in sea (absent = factor 1) leaves every existing core test byte-identical.
 7. **The "AI recordings / goldens" that physics can move** are fewer than they sound (full list and procedure in section 10): `soslag-streamend-golden.json` (a seeded 20 s duel, boats are stepped by `Physics.step`) and `dock-target-golden.json` (an autopilot plays the stages; the 2D overlay hash can contain the boat path) are the real ones. `racecourse-golden`, `racetrack-golden`, `rib-rope-golden`, `school-zone-golden`, `nav-rocks-golden` do not step physics (geometry and scripted poses) and must stay byte-identical, which is itself a check. `tools/tilt-golden.js` hashes 2D canvas pixels (base vs HEAD) and WILL change because the 2D water changes (section 7).
 8. **The profile already has what the sailor needs**: `age` ('8-10', '11-13', '14-17', '18+'), `avatar { skin, hair, jacket, style }` (palettes in `KOS.UI.AVATAR`, style = short | long | curly | cap | bun), `boatColor`, `sailNo`. No new personal data is needed. Other players in a live race expose only `colors`, `name`, `sailNo` (already in the boat object): remote sailors are drawn from those, never from a remote profile.
 9. **`crewFigure` is cylinders and spheres** (a tapered cylinder per limb and for the torso, a sphere head, a half-sphere cap). Seen from behind that is a tube with a ball and flat sticks. That, not the pose, is what looks funny. The pose data (`createBodyPoser` points) is good and is tested (`crewOf(i).head`, crouch, trapeze, hoist); it stays as the anchor source and a new body is hung on it.
-10. **`view3d/` is 2.71 MB raw, budget 3.25 MB** (`test-view3d.js` part A). The sailor code and a bigger wave shader fit (estimated +0.12 MB); the step that adds them re-states the budget at 3.5 MB.
+10. **`view3d/` is 2 705 338 bytes = 2.58 MiB, budget 3.25 MiB** (`test-view3d.js` part A divides by 1048576, so the unit is MiB). The sailor code and a bigger wave shader fit (estimated +0.12 MiB). The budget is raised to 3.5 MiB only if a step measures that the total exceeds 3.25 MiB (about +0.6 MiB of sailors); otherwise it stays.
 
 ---
 
@@ -57,7 +57,7 @@ Inputs studied for this document: `view3d/ocean.js` (Waves, the two water shader
 - New `js/core/sea.js` (pure logic, no DOM, no wall clock, no `Math.random`; loads in Node through `tools/harness.js`). Load order: after `world.js`, before `soslag.js`: add `'sea'` to `CORE` in `tools/harness.js`, a `<script>` in `index.html` right after `world.js`, an entry in `sw.js` PRECACHE (regenerate with `node tools/gen-precache.js`).
 - New data in the same file (small tables only): wave table, venue swell defaults, edge fetch table.
 - The 3D bundle imports nothing from it; it reads `globalThis.KOS.Sea` like it reads `KOS.World`.
-- Dev kill switch for the golden procedure: `KOS.Sea.enabled` (default true; `#sea=0` in the page URL, like `#god=1`, and `KOS.Sea.enabled = false` in Node). When false, `bind()` does nothing, so every consumer takes its old path and everything is byte-identical to before this work. This is how step R6 proves "nothing else moved".
+- Dev kill switch for the golden procedure: `KOS.Sea.enabled` (default true; `#sea=0` in the page URL, like `#god=1`, and `KOS.Sea.enabled = false` in Node). The capture tools and `tools/tilt-golden.js` navigate by URL and `js/` is not touched by the tools, so they get a `--sea=0` argument that appends `#sea=0` (R2). When false, `bind()` does nothing, so every consumer takes its old path and everything is byte-identical to before this work. This is how step R6 proves "nothing else moved".
 
 ### 2.2 The model (all formulas are the spec; JS, shader and tests use these exactly)
 
@@ -120,8 +120,9 @@ Dominant wave direction for a point: the wind sea's direction is the wind's; the
 
 - **Solid raster.** On first use, for the current `KOS.World.variant`, rasterise the coast polygon, its islands, every breakwater polygon (de-duplicated by array identity across `KOS.World.venues`) and piers with `kind === 'quay'`, into a byte mask of **8 m cells** over the bounding box of the coast polygon (about 1075 x 975 cells = 1.0 MB). Rasterisation is a scanline polygon fill plus a one-cell dilation of the polygon edges, so a 8-10 m wide breakwater cannot vanish. A second **24 m max-pooled** copy of the mask is kept for long rays so a thin wall cannot be stepped over.
 - **Lattice.** Effective fetch is stored on a **40 m lattice** over the union of the venue bounds + 400 m (about 140 x 125 cells at the time of writing). A lattice cell centre that is solid has `F = 0`.
-- **Per-sector fetch.** Directions are quantised to **16 sectors** (22.5 degrees). `fetch(cell, sector)` is the cos^2-weighted mean of 5 rays at -30, -15, 0, +15, +30 degrees from the sector direction (towards where the wind comes FROM). A ray steps 8 m for the first 400 m, then 24 m on the pooled mask, until it hits a solid cell (the ray's length is its fetch) or leaves the raster (then `EDGE_KM[sector]` of open sea beyond the map edge is added: the Sound opens to the north and east; values are design numbers in the data table: N 35, NNE 30, NE 25, ENE 18, E 12, ESE 9, SE 8, others 0 because land lies there; they are tuned by eye in R1 and documented in the file).
+- **Per-sector fetch.** Directions are quantised to **16 sectors** (22.5 degrees). `fetch(cell, sector)` is the cos^2-weighted mean of 5 rays at -30, -15, 0, +15, +30 degrees from the sector direction (towards where the wind comes FROM). A ray steps 8 m for the first 400 m, then 24 m on the pooled mask, until it hits a solid cell (the ray's length is its fetch) or leaves the raster (then `EDGE_KM[variant][sector]` of open sea beyond the map edge is added: the Sound opens to the north and east; values are design numbers in a **per-variant** data table, because the raster edge sits in very different places per map; starting values N 35, NNE 30, NE 25, ENE 18, E 12, ESE 9, SE 8, others 0 because land lies there; they are tuned in R1b and documented in the file). Measured coast bounding boxes: legacy x -3200..5400, y -4600..3200 (8.6 x 7.8 km); true map x -1700..3200, y -2400..1950 (4.9 x 4.35 km). **The raster is padded with 600 m of water on every side** (so the lattice, which is the venue bounds + 400 m, never pokes outside it: on the true map the Sound reaches y -2350 and +400 m is -2750, beyond the coast box). A ray that starts outside the raster is treated as open water: its length is the distance to the raster edge along the ray if it re-enters it, else 0, plus `EDGE_KM`. **Determinism of the rays:** the 16 x 5 ray directions are a literal table (sin/cos rounded to 1e-9 and written into the file, not computed with `Math.sin/cos`), and the raster is stepped on the integer grid (a ray advances in integer cell steps along its dominant axis), so a grazing ray cannot flip a cell on another JS engine.
 - **Lazy and cached.** `fetch(cell, sector)` is computed on demand and memoised in a `Float32Array` per (variant, sector) (NaN = not yet). A physics query touches only the cells under the boats (5 rays x ~200 steps once per cell); the 3D water asks for whole sectors (`sea.field()`, 2.5) and fills them in time-sliced rows (2 ms per frame budget) at 3D attach and when the wind direction approaches a new sector; the first frames use a venue-wide default fetch until the sector is ready, which is acceptable because they are visual only.
+- **Outside the lattice.** Boats can leave the lattice (venue bounds + 400 m). `at()` clamps the query point to the edge cell, so the sea outside is the edge value, never NaN and never a different function.
 - **Blend.** `F(x, y, dir)` = bilinear in the lattice (4 cells) of `lerp(fetch[s0], fetch[s1], u)`, `sector = dir/(2*PI)*16`, `s0 = floor`, `s1 = s0 + 1 (mod 16)`, `u = frac`. Fetch (metres) is blended, never Hs, so Hs and Tp stay smooth functions of position and wind direction. Physics, the 2D water and the 3D water all read this same function.
 - **Cache invalidation.** Keyed by `KOS.World.variant`; `KOS.World.use(v)` (tests) rebuilds the venues, so every `at()` compares the cached variant string and the `KOS.World.venues` object identity with the current ones (cheap) and drops the caches on a mismatch.
 - **Budget.** Solid raster <= 60 ms on a desktop (built once, lazily, at the first `bind`; it is not time-sliced because it runs once, and in the browser the 3D bundle loads asynchronously around it), one sector over the whole lattice <= 80 ms desktop / 250 ms phone (time-sliced in 3D), one physics query <= 20 microseconds once the cell is warm.
@@ -134,7 +135,7 @@ Dominant wave direction for a point: the wind sea's direction is the wind's; the
 
 ```js
 KOS.Sea.bind(wind, override?)  -> sea     // creates the mission's sea and hangs it on the wind object (non-enumerable wind.sea); returns it. No-op (returns null) when !KOS.Sea.enabled.
-sea.at(x, y, out?)             -> sample  // allocation-free when `out` is passed
+sea.at(x, y, out?)             -> sample  // allocation-free when `out` is passed; clamps x, y to the lattice (2.3)
 sea.setOverride(patch)                    // missions that change the weather (rib storm)
 sea.windKey                               // string 'dir:kn:override-version', changes when the sea changes (3D uses it to re-upload)
 sea.field()                               // for the 3D water: the lattice the shader samples (below)
@@ -174,7 +175,7 @@ sea: {
   swell: { hs: 0.3, fromDeg: 20, tp: 5.5 } | false,   // own swell; false = none; absent = the venue default, varied by the seed (below)
   swellK: 1,                 // scale after the geometry exposure
   hsCap: 2.5,                // metres
-  calm: false,               // shorthand for k 0 + swell false (rules school, scripted lessons)
+  calm: false,               // shorthand for k 0 + swell false (used by tests; no shipped mission needs it)
   live: false                // true = may use the live-data slot (2.8); races never set it
 }
 ```
@@ -192,14 +193,14 @@ Unset swell: `hs = venueRow.hs * (0.75 + 0.5 * r1)`, `fromDeg = venueRow.fromDeg
 | `sail.heavy` (22.5 kn) | `{ k: 1.1 }` | the "hard weather" chapter looks the part |
 | `race.*` (clubs, Sound) | default, `live: false` | fair |
 | `halloween / xmas` | `{ k: 0.7 }` | night and Lucia are calm and pretty |
-| `rowschool` | `{ calm: true }` | scripted rules scenarios keep their exact outcomes |
+| `rowschool` | (none: stays unbound) | it has no `KOS.Wind.create`; no sea means factor 1 and the old 2D water path, which is exactly calm, so its scripted rules scenarios keep their outcomes. `calm` stays an override for tests only |
 
 ### 2.7 Swell defaults per venue (open-water reference; geometry exposure `E` then shelters it)
 
 | venue | hs m | from deg | tp s | note |
 |---|---|---|---|---|
-| `pier` (club basin) | 0 | - | - | glass |
-| `harbor` (Svanemoellehavnen, Kalkbraenderiloebet) | 0.10 | 25 | 4.5 | basin behind breakwaters; E is small |
+| `pier` (the club basin, enclosed by its breakwaters: R1b checks this on the legacy map) | 0 | - | - | glass |
+| `harbor` (Kalkbraenderiloebet channel, legacy bounds x 120..1500, y -1640..560) | 0.10 | 25 | 4.5 | **open water**, not the club basin: the 0.10 m default relies entirely on the exposure `E` to be small, and R1b checks that |
 | `bay` (Svanemoellebugten) | 0.22 | 20 | 5.0 | open to the north-east |
 | `sound` (Oeresund off Stubben) | 0.35 | 15 | 5.5 | the Sound's northern fetch |
 
@@ -219,8 +220,8 @@ Rules: it is used only when the mission's override has `live: true` AND the data
 ### 2.9 Determinism and fairness
 
 - The sample is a pure function of `(variant, wind.base.dir, wind.base.speed, override, x, y)`; the only state is caches that are pure memoisation. No `t`, no `dt`, no gusts, no local settings, no `KOS.Perf` tier, no profile.
-- Live races: every client binds from the same activity params and seed; remote boats are stepped with the same env. The `liverace` suite gets a fingerprint-equality check (R6).
-- Floating point: the formulas use `+ - * /`, `sqrt`, `pow`, `smoothstep`; the physics already depends on `Math.sin / cos` in the same way, so cross-engine last-bit differences are the same class of risk the live protocol already reconciles. The 3D uses the same numbers but is not part of fairness.
+- Live races: `bind` is called from the shared activity params and seed only (never from local settings or profile). `race.js` builds one `env` that is also used by remote dead-reckoning (`Physics.step(b, REMOTE_CTL, env)`), so remote boats get the same effect as local ones. Every client binds the same; remote boats are stepped with the same env. The `liverace` suite gets a fingerprint-equality check (R6).
+- Floating point: the formulas use `+ - * /`, `sqrt`, `pow`, `smoothstep`; the physics already depends on `Math.sin / cos` in the same way, so cross-engine last-bit differences are the same class of risk the live protocol already reconciles. The fetch rays are the exception that would matter more (a flipped cell moves fetch by hundreds of metres), so they use the literal direction table and integer-grid stepping of 2.3. The 3D uses the same numbers but is not part of fairness.
 - The sea reacts to `wind.base` the moment it changes (a squall); the smoothing is in the 3D view only (section 3).
 
 ### 2.10 Hooking it into the modes (R2)
@@ -229,7 +230,7 @@ One line after the wind is created, in every mode that has one:
 ```js
 KOS.Sea.bind(wind, Object.assign({ venue: P.venue || venue.id, seed: P.seed }, P.sea));
 ```
-`sail`, `race`, `school`, `nav`, `rib`, `dock`, `halloween`, `soslag`, `rowschool` (`calm: true`). The physics reads `env.sea || (env.wind && env.wind.sea)`, the 2D water reads `wind.sea`, the 3D feed already carries `wind`. `rib.js`'s `wind.setBase(...)` needs no change (the sea reads the live base). Modes that bind nothing (future modes, tests) behave exactly as today: no speed effect, 2D water as before, and the 3D view binds a visual-only sea itself so it never shows the old uniform ocean (`view3d/index.js` calls `KOS.Sea.bind(feed.wind, {...})` when `feed.wind.sea` is absent and `KOS.Sea.enabled`).
+`sail`, `race`, `school`, `nav`, `rib`, `dock`, `halloween`, `soslag` (eight modes; `rowschool` is deliberately left unbound, see 2.6). The physics reads `env.sea || (env.wind && env.wind.sea)`, the 2D water reads `wind.sea`, the 3D feed already carries `wind`. `rib.js`'s `wind.setBase(...)` needs no change (the sea reads the live base). Modes that bind nothing (future modes, tests) behave exactly as today: no speed effect, 2D water as before, and the 3D view binds a visual-only sea itself so it never shows the old uniform ocean (`view3d/index.js` calls `KOS.Sea.bind(feed.wind, {...})` when `feed.wind.sea` is absent and `globalThis.KOS && KOS.Sea && KOS.Sea.enabled`; otherwise it falls back to the old uniform ocean. The node view3d and view3dmodes tests build fake feeds with plain `{ base }` winds and may run without `KOS.Sea`, so the guard is required. For rowschool this binding is visual only: physics never reads it).
 
 ---
 
@@ -238,14 +239,14 @@ KOS.Sea.bind(wind, Object.assign({ venue: P.venue || venue.id, seed: P.seed }, P
 ### 3.1 Structure
 
 - Move `Waves` out of `ocean.js` into **`view3d/waves.js`** (`ocean.js` re-exports it; every import keeps working). It exports `Waves`, `WAVE_TABLE` (the numbers of 2.2), `seaGLSL(N)` (the shared GLSL chunk), and `SEA_UNIFORM_NAMES`.
-- `new Waves(sea)` (was `(windDirFrom, windKn)`). `waves.setSea(sea)` replaces `waves.set(dir, kn)`. `waves.update(dt)` eases visual parameters (below). `waves.height(x, z, t)` and the allocation-free `waves.sample(x, z, out)` (hs, white, dir; for sprays, wake size, sounds) keep the callers' signatures.
+- `new Waves(sea)` (was `(windDirFrom, windKn)`). `waves.setSea(sea)` replaces `waves.set(dir, kn)`. `waves.update(dt)` eases visual parameters (below). `waves.height(x, z, t)` and the allocation-free `waves.sample(x, z, out)` (hs, white, dir; for sprays, wake size, sounds) keep the callers' signatures. **`waves.ampAt(x, z, out)`** computes the ten component amplitudes `A_i` for a point and memoises them per lattice cell (last-cell memo): `height()` calls it, and `hullPose` / `ride` (9 samples per boat, hundreds of calls per frame) pass hull points that mostly fall in the same cell, so they share one amplitude set instead of re-evaluating the sea nine times.
 - Components N = 10: 8 wind sea + 2 swell. `waveA[10]`, `waveB[10]` stay uniform arrays (`vec4`): A = `(dir.x, dir.z, k, a_table)`, B = `(omega, phase, system, lam)`; `system` 0 = wind sea, 1 = swell. `omega = sqrt(g*k)` (deep-water dispersion, as today).
 
 ### 3.2 Spatial variation without seams
 
-The amplitude of each component is `A_i(p)` from the formulas of 2.2, evaluated **per vertex** (and once per fragment for the normal) from the sea lattice: the shader samples two `RGBA32F` textures `seaA` and `seaB` (R = fetch of sector s0 / s1 in km, G = swell exposure; B, A spare) with `NEAREST` filtering and does the **bilinear itself with four `texelFetch`es** (`texelFetch` is core in WebGL2; no `OES_texture_float_linear` is needed, so it works on phones). Uniforms: `seaGrid = (x0, z0, 1/cell, nx)`, `seaU = (u, windMs, k*GAIN, shelter)`, `seaO = (openF, hsCap, swellHs*swellK, swellDirX)`, `seaS = (swellDirZ, lamS0, lamS1, white-gain)`.
+The amplitude of each component is `A_i(p)` from the formulas of 2.2, evaluated **per vertex** (and once per fragment for the normal) from the sea lattice: the shader samples two `RGBA32F` textures `seaA` and `seaB` (R = fetch of sector s0 / s1 in km, G = swell exposure; B, A spare) with `NEAREST` filtering and does the **bilinear itself with four `texelFetch`es per texture** (eight per vertex) (`texelFetch` is core in WebGL2; no `OES_texture_float_linear` is needed, so it works on phones). Uniforms: `seaGrid = (x0, z0, 1/cell, nx)`, `seaU = (u, windMs, k*GAIN, shelter)`, `seaO = (openF, hsCap, swellHs*swellK, swellDirX)`, `seaS = (swellDirZ, lamS0, lamS1, white-gain)`.
 
-- Both lattice samples are `NEAREST` texels combined with explicit weights, so JS (`Float32Array`, same arithmetic order) and GLSL agree to float precision. The component loop is: compute `F'` -> `HsW`, `Tp`, `lp`, `w_i`, `sig`, `A_i`, then `sum A_i * sin(k_i * dot(dir_i, p) - omega_i * t + phase_i)`.
+- The fragment shader needs the same bilinear for the normal (8 fetches) unless the vertex stage passes the interpolated amplitude scale as a varying (R3a decides by measurement; either way `sig / w_i` is computed once per fragment, not per component). Both lattice samples are `NEAREST` texels combined with explicit weights, so JS (`Float32Array`, same arithmetic order) and GLSL agree to float precision. The component loop is: compute `F'` -> `HsW`, `Tp`, `lp`, `w_i`, `sig`, `A_i`, then `sum A_i * sin(k_i * dot(dir_i, p) - omega_i * t + phase_i)`.
 - The mask has no discontinuities: bilinear (C0) over 40 m, and the amplitude changes by at most `Hs/80 m` per metre, far below the wave slope, so the surface cannot tear. Phase never depends on position (only amplitude does).
 - Sector blending: when the wind direction crosses a sector boundary the textures are not swapped abruptly: `seaA` is always the sector below and `seaB` the one above the current direction and `u` moves 0 -> 1; when `s0` advances, `seaB` becomes `seaA` and a new `seaB` is uploaded (a `texSubImage` of 17k x 4 floats, 280 KB) while `u` is 0, so there is no visible event. The uniform fallback (no lattice yet) uses `params` with one fetch for everywhere.
 - Distance: the existing `fadeK` (120..700 m) keeps multiplying the amplitude of the displacement and a second fade (200..2500 m) the normal. Unchanged.
@@ -276,9 +277,9 @@ The amplitude of each component is `A_i(p)` from the formulas of 2.2, evaluated 
 
 Replaces the body of `rig.hullPose` and `layers/common.ride`; both keep their signatures.
 
-**Sampling over the real hull.** `hl = 0.45 * L`, `hw = 0.4 * B` from `b.cls.length / beam` (layers: the `hl, hw` they already take). Nine samples: centreline at `z = -hl, -hl/2, 0, +hl/2, +hl` and the four corners `(+-hw, -hl/2)`, `(+-hw, +hl/2)`. A least-squares plane through them gives `heave = mean`, `pitch = atan( sum(z_i h_i) / sum(z_i^2) )`, `roll = atan( sum(x_i h_i) / sum(x_i^2) )`. For a hull longer than the wave the plane averages the wave out (a keelboat on a 6 m chop barely pitches), for a hull shorter than the wave it follows the slope (an Opti on a 12 m chop rides it). That is the physical behaviour; today's fixed +-1 m samples cannot do it.
+**Sampling over the real hull** (all nine samples go through `waves.ampAt`, 3.1). `hl = 0.45 * L`, `hw = 0.4 * B` from `b.cls.length / beam` (layers: the `hl, hw` they already take). Nine samples: centreline at `z = -hl, -hl/2, 0, +hl/2, +hl` and the four corners `(+-hw, -hl/2)`, `(+-hw, +hl/2)`. A least-squares plane through them gives `heave = mean`, `pitch = atan( sum(z_i h_i) / sum(z_i^2) )`, `roll = atan( sum(x_i h_i) / sum(x_i^2) )`. For a hull longer than the wave the plane averages the wave out (a keelboat on a 6 m chop barely pitches), for a hull shorter than the wave it follows the slope (an Opti on a 12 m chop rides it). That is the physical behaviour; today's fixed +-1 m samples cannot do it.
 
-**Response gains (mass).** `g = 1.05 - 0.5 * clamp((mass - 75) / 1700, 0, 1)` multiplies pitch and roll (Opti 1.04, Tera 1.03, Zest 1.02, Feva 1.00, ILCA 0.98, 29er 0.96, RIB 0.84, J/70 0.72, H-boat 0.55). Time constants: `tau_heave = 0.10 + 0.035 * L`, `tau_angle = 0.16 + 0.05 * L` (Opti 0.18 / 0.28 s as today, H-boat 0.39 / 0.57 s). Today's `-0.06` waterline offset and the capsize sink stay. Under `reducedMotion` the gains are halved.
+**Response gains (mass).** `g = 1.05 - 0.5 * clamp((mass - 75) / 1700, 0, 1)` multiplies pitch and roll (computed from `cls.mass`: Opti 1.05, Tera 1.047, Zest about 1.03, J/70 0.75, H-boat 0.566; the other classes follow the formula, tests compute from the formula and never use literals). Time constants: `tau_heave = 0.10 + 0.035 * L`, `tau_angle = 0.16 + 0.05 * L` (Opti 0.18 / 0.28 s as today, H-boat 0.39 / 0.57 s). Today's `-0.06` waterline offset and the capsize sink stay. Under `reducedMotion` the gains are halved.
 
 **Heave** adds a bounded vertical acceleration term used by the sailors' knees (4.6): `st.heaveAcc` (m/s^2, low-passed).
 
@@ -305,9 +306,9 @@ All four read the same object, so they cannot disagree.
 
 **Where it lives and plugs in.** `KOS.Sea.effect(cls, sample, heading, speedMs, out)` is pure (core). `js/core/physics.js`:
 - `stepSail`, just after `if (boat.maneuverT > 0) tKn *= 0.92;` and before `if (boat.pace) ...` add
-  `const se = env.sea || (env.wind && env.wind.sea); if (se) { const e = Sea.effect(cls, se.at(boat.x, boat.y, tmp), boat.heading, boat.speed, eff); tKn *= e.f; tKn = Math.min(tKn, cls.maxKn * (cls.hasSpinnaker !== 'none' ? 1.08 : 1.03)); boat.seaF = e.f; boat.seaHs = tmp.hs; }`
-  (the re-clamp keeps a surf boost below a hair over the class ceiling).
-- `stepMotor`: `const target = (T >= 0 ? T * maxF : T * maxR) * (T > 0 ? e.f : 1)` (a RIB pushing into chop loses a little; reverse unchanged).
+  `const se = env.sea || (env.wind && env.wind.sea); if (se) { const e = Sea.effect(cls, se.at(boat.x, boat.y, tmp), boat.heading, boat.speed, eff); tKn *= e.f; tKn = Math.min(tKn, cls.maxKn * (cls.hasSpinnaker !== 'none' ? 1.05 : 1) * (1 + bMax(cls))); boat.seaF = e.f; boat.seaHs = tmp.hs; }`
+  Line 327 already clamps `tKn` to `cls.maxKn * (spi ? 1.05 : 1)` (the kite never lifts a boat beyond its class ceiling). The re-clamp must therefore be `cls.maxKn * (spi ? 1.05 : 1) * (1 + bMax)`, exactly the section 6 bound: a tighter `1.03` would truncate the ILCA surf boost (bMax 0.06) and a looser one would let Opti, Tera and Zest exceed today's ceiling.
+- `stepMotor`: compute the effect `e` FIRST (before the target is formed: `e.f` is not defined anywhere in that function today), then `const target = (T >= 0 ? T * maxF : T * maxR) * (T > 0 ? e.f : 1)` (a RIB pushing into chop loses a little; reverse unchanged). Mind the branches: at full throttle with `target < u` (speed above the new, lower target) the code falls into the coast/brake (drag) branch, not the thrust branch, so the speed settles at about `maxKn * f` from above. A RIB test asserts that the settled speed is about `maxKn * f` and does not oscillate around the plane/hump threshold.
 - `boat.seaF` and `boat.seaHs` are new read-only fields (default 1 and 0 for boats without a sea) for sprays, tests and the 3D slam scaling. They are not part of the live-race wire format.
 Because the one function is called by `Physics.step`, **every mode in 2D and 3D, AI boats, remote dead-reckoning and the autopilots get the identical effect.** A boat in a mode without a bound sea gets none.
 
@@ -336,12 +337,12 @@ Examples (head-on, % loss; game Hs m / wavelength m): Opti 3.8 / 7.0 / 8.1 at (0
 ## 7. 2D visuals (`js/render/water.js`)
 
 Today: two crest layers (m = 30, 64) whose alpha follows only `wspd`, a whitecap layer when `wspd > 13` at tier 3. New (all read `wind.sea.at(view centre)`, eased over 0.6 s so panning does not pop; absent sea = today's code path untouched, which keeps `#sea=0` byte-identical):
-- **Chop density and strength** follow the wind-sea Hs: layer alpha `clamp(0.04 + 0.5 * hsW / 0.6, 0.02, 0.5)` replaces `0.14 + wspd / 45`; the tile scale `m` follows the peak wavelength: `m1 = clamp(lp * 1.6, 8, 48)` (a harbour is fine ripple, the Sound longer crests), `m2 = 2.1 * m1`; the existing drift speed (`sp`) is kept but uses the wave celerity `1.56 * Tp * 0.4` so short chop drifts slowly.
-- **Direction**: layers already turn with `wdir`; they keep the wind-sea direction (= the wind). A third layer is added for the **swell**: the same tile with `m3 = clamp(lamS * 0.9, 30, 90)`, rotated to the swell direction, alpha `clamp(0.35 * hsS / 0.4, 0, 0.3)`, drifting at the swell's celerity (`0.4 * 1.56 * TpS`, same integrator as the others). Two crossing crest patterns are what shows "swell crossing the wind waves" from above.
+- **Chop density and strength** follow the wind-sea Hs: layer alpha `clamp(0.04 + 0.5 * hsW / 0.6, 0.02, 0.5)` replaces `0.14 + wspd / 45`; **the wind-sea crest layer keeps tile scale 30 and the second crest layer 64** (`tools/test-live-race.js` section 12 spies `CanvasPattern.setTransform` for the layer whose scale has `hypot == 30/256` and asserts its direction is within 10 degrees of the wind; changing that scale would blind the spy), and the wavelength shows through **alpha and drift speed only** (a harbour is a faint, slowly drifting ripple, the Sound stronger and faster). If a later step still wants a wavelength-dependent scale it must, in the same commit, change the spy to match a tagged layer (`scene.water.layers[0]`, an exposed debug array) instead of the scale; the existing drift speed (`sp`) is kept but uses the wave celerity `1.56 * Tp * 0.4` so short chop drifts slowly.
+- **Direction**: layers already turn with `wdir`; they keep the wind-sea direction (= the wind). A third layer is added for the **swell**: the same tile with `m3 = clamp(lamS * 0.9, 36, 90)` (floored at 36 or more so it can never equal the wind-sea layer's 30 and be picked up by the live-race spy when the swell crosses at another direction; `water.waveDir` stays the wind direction), rotated to the swell direction, alpha `clamp(0.35 * hsS / 0.4, 0, 0.3)`, drifting at the swell's celerity (`0.4 * 1.56 * TpS`, same integrator as the others). Two crossing crest patterns are what shows "swell crossing the wind waves" from above.
 - **Whitecaps**: the existing `capTile` layer's alpha becomes `clamp(white, 0, 0.6)` (not `wspd > 13`), and it appears at tier >= 2 when `white > 0.25` (was tier 3 only); tier 1 keeps one layer as today. Sparkle count scales with `hs`.
 - **Zoom factor** `zf` (the visible-only-when-zoomed-in fade) is kept.
 - Harbour basins therefore show almost no chop, which is the 2D twin of the calm 3D water.
-- `tools/tilt-golden.js` pixel hashes change by design (R5): the re-baseline procedure is in 10.
+- `tools/tilt-golden.js` pixel hashes change by design (R5): the re-baseline procedure is in 10. `tilt-golden` and the capture tools get `--sea=0` (R2) so the "sea off" path can be proven byte-identical. R5 runs `liverace` (22 min, background) and `livestate` because of the live-race water spy above.
 
 ---
 
@@ -375,7 +376,7 @@ Bones (parent -> child): `pelvis` (root, at the hip anchor) -> `spine` -> `chest
 
 Kids get the larger head ratio (friendly, cartoon proportion). Sections are elliptical (torso 0.30 x 0.18 m at the chest for an adult, scaled by H).
 
-**Fitting the anchors.** Each class's body spec was authored for one figure height `H_anchor` (Opti 1.30, Tera 1.45, Zest 1.50, Feva 1.50 / 1.55, ILCA 1.70, 29er 1.70 / 1.75, H-boat 1.75, J/70 1.75, RIB 1.78). A figure is the build's proportions scaled to **`H_anchor * clamp(ageScale, 0.88, 1.12)`**; the player's age (and the NPC variety) moves the size within +-12 % and the proportions class (head ratio, limb ratios) across kid / youth / adult, so an 18+ player in an Optimist is a long-legged youth-sized figure, not a giant, and the hands still reach the tiller. IK allows a **6 % bone stretch**, then clamps the end effector (a hand never detaches by more than 4 cm: tested).
+**Fitting the anchors.** Each class's body spec was authored for one figure height `H_anchor` (Opti 1.30, Tera 1.45, Zest 1.50, Feva 1.50 / 1.55, ILCA 1.70, 29er 1.70 / 1.75, H-boat 1.75, J/70 1.75, RIB 1.78). A figure is the build's proportions scaled to **`H_anchor * clamp(ageScale, 0.88, 1.12)`**; the player's age (and the NPC variety) moves the size within +-12 % and the proportions class (head ratio, limb ratios) across kid / youth / adult, so an 18+ player in an Optimist is a long-legged youth-sized figure, not a giant, and the hands still reach the tiller. **Allowed builds per class (the reverse clash is also defined):** opti and tera accept kid or youth only (an 18+ profile gets the youth build); feva, zest, ilca and 29er accept youth (and a kid profile is promoted to youth in them); hboat, j70 and rib accept youth or adult (a kid profile of 8-10 playing an H-boat, J/70 or RIB gets the youth build, never the large-head kid proportions at 1.6 m). IK allows a **6 % bone stretch**, then clamps the end effector (a hand never detaches by more than 4 cm: tested).
 
 ### 8.4 Mesh construction (smooth, low poly, in code)
 
@@ -392,10 +393,12 @@ Everything is a **loft**: a list of rings (centre, ellipse radii, rotation) join
 
 ### 8.5 Materials and colours (one shared material, per-figure colours)
 
-- One `MeshStandardMaterial` (roughness 0.7) shared by every figure, vertex attribute `part` (float 0..7: skin, jacket, trousers, shoes/gloves, headgear, hair, accent, dark). `onBeforeCompile` adds `attribute float part; varying float vPart;` and multiplies the diffuse by `uPart[int(vPart + 0.5)]` (a `uniform vec3 uPart[8]`). Per-figure colours are written in `mesh.onBeforeRender` (`shader.uniforms.uPart.value = look.palette; material.uniformsNeedUpdate = true`), so there is one program and one material for all crews and one draw call per figure. **Fallback** if a three.js quirk breaks per-object uniforms (the planar mirror pass calls `onBeforeRender` too, so it should not): a material cached by palette key, at most 40 variants.
+- **Design: one material per distinct palette, one shared program.** A `MeshStandardMaterial` (roughness 0.7) patched by `onBeforeCompile` with a constant `customProgramCacheKey`, vertex attribute `part` (float 0..7: skin, jacket, trousers, shoes/gloves, headgear, hair, accent, dark). `onBeforeCompile` adds `attribute float part; varying float vPart;` and multiplies the diffuse by `uPart[int(vPart + 0.5)]` (a `uniform vec3 uPart[8]`) whose value is a constant per material. Materials are cached by palette key and refcounted. Why not one shared material with per-object uniforms: in three, `material.uniformsNeedUpdate` re-uploads per-object uniforms for `ShaderMaterial` only; for a patched `MeshStandardMaterial` the uniforms are uploaded when the bound material changes, so consecutive figures sharing one material would all get the first figure's colours. One program (constant cache key) keeps compile cost at one; materials differ only by uniform values.
+- **Palette quantisation keeps the cache small.** NPC palettes are drawn from a small table (skin 6 x jacket 10 x trousers 5 is quantised for NPCs to a fixed list of about 48 `palette ids`, plus the player's own), so a fleet's crews fall into at most about 60 cached materials; an 11-boat J/70 fleet (44 unique crews) therefore shares materials. A spike at the start of R7 renders three figures with different palettes and reads the pixels back to prove it. **Alternative if the spike fails:** bake the palette into a per-figure vertex-colour attribute copy (one geometry attribute copy per figure, shared position/skin data).
+- **The shared-geometry sailors are tagged `userData.sailor = true`** and `kit.js` `ghostTree(root, on)` and `disposeTree(root)` skip them (both helpers traverse everything under a boat root: `ghostTree` would make every crew translucent once one boat is ghosted, and `disposeTree` would free the shared geometry cache other boats still use). Ghosting and disposal of a sailor go only through `sailor.setGhost` and `sailor.dispose` (refcounted).
 - `castShadow = true` (high). The player's figure casts on its own boat as today.
 - **Skin tones** from `KOS.UI.AVATAR.skin` (6), **hair** from `AVATAR.hair` (9), **jacket** from `AVATAR.jacket` (10) for kids; adults use a darker set (navy, red, black, grey, orange). Trousers from 5 (navy 0x23304a, black 0x1c1f24, grey 0x5b6670, khaki 0x8a7f66, teal 0x24566a), shoes 2, caps 8 (the boat's trim colour and a few neutrals).
-- Ghost mode (`setGhost`): the shared material is cloned once as the ghost material (transparent 0.5, `depthWrite false`); the wet look (soslag): `setWet(k)` multiplies the palette by the wet tint (the same 0.7 x k blend to 0x10264a as today), monotone in `k`.
+- Ghost mode (`setGhost`; "ghost" here means `b.ghost` boats, the Halloween ghost layer and replay ghosts, not a sailor-specific feature): the palette material is cloned once as the ghost material (transparent 0.5, `depthWrite false`); the wet look (soslag): `setWet(k)` multiplies the palette by the wet tint (the same 0.7 x k blend to 0x10264a as today), monotone in `k`.
 
 ### 8.6 Who looks like what
 
@@ -414,6 +417,7 @@ Everything is a **loft**: a list of rings (centre, ellipse radii, rotation) join
 | rib | adult driver (1.78) | cap, sunglasses | hi-vis life jacket (yellow or orange) |
 
 - **Player** (`isPlayer` and `profile`): `age` -> build and +-12 % scale ('8-10' kid, 0.92; '11-13' youth, 0.96; '14-17' youth, 1.04; '18+' adult, 1.08, all clamped by the class); `avatar.skin`, `avatar.hair`, `avatar.style` -> skin, hair colour, hair style (`style === 'cap'` forces a cap over the class default; a helmet class always wears the helmet and the `long` ponytail or `bun` still show); `avatar.jacket` -> life-jacket colour; `boatColor` -> headgear colour. These all exist today; nothing is stored or sent.
+- `looksFor` must accept a profile with `age: ''` and `avatar: null` (live tests build such profiles) and a throwing `KOS.Storage.profile()` (it falls back to the seeded look).
 - **Everyone else (AI, remote players, ghosts, vessels)**: `seed = hash(sailNo + ':' + cls.id + ':' + index)` -> a deterministic pick from the palettes and a build jitter (+-5 % scale). The same boat looks the same on every device and every session. Remote players are drawn from their boat `colors` and `sailNo` only.
 - Hull trim colour (`col.trim`) tints accents so the crew matches its boat, as the vest does today.
 
@@ -433,6 +437,22 @@ Input every frame: the `createBodyPoser` points (`head` = eye point, `hip`, `hip
 | `ribStand` | rib driver, planing or speed > 6 kn | feet apart (x +-0.18), knees flexed 8 degrees + `0.8 * heaveAcc / g` (max 25), hips drop on a slam, torso leaning into the corner (`yawRate`), left hand on the wheel, right hand on the throttle, head along the heading; in reverse (`throttle < -0.05`) the head turns 150 degrees back to look at the wake |
 | `ribSit` | rib driver, `|speed| < 1.5 m/s` and `|throttle| < 0.15` | on the bolster seat behind the console (a small seat is added to `rib.js`, R8), knees apart, hands on the wheel and the console, relaxed; blend 0.8 s between sit and stand |
 | `outboardSit` | `vessels` `motor` / `fish` kinds (optional) | seated aft, one hand on the outboard tiller, head forward |
+
+**Anchor contract (R7 delivers it, R8 consumes it).** `createBodyPoser` provides only `head, hip, hipA, knee, foot, shF, shA, sheetHand, tillerHand, vestLean, hike, side, sg`, and crew figures today use `tillerHand` as a generic second hand. The poses need hand and foot targets that do not exist yet, so R7 adds an explicit `anchors` object (`poseAnchors(b, view, R, out)`, allocation-free) and every pose lists its targets and their source:
+
+| target | used by | source |
+|---|---|---|
+| `tillerEnd` (hand) | helmHike, railSit helm, outboardSit | tiller extension end from the rudder angle (`b.rudder`) and the class tiller length |
+| `sheetHand` (hand) | helmHike, railSit | `poser.sheetHand` (mainsheet block) |
+| `jibClew` (hand, hand) | crewSide, railSit jibman | jib clew point from `jibSt` and `b.jibAng` (the angle exists in physics, the point does not: computed in `anchors`) |
+| `boomHand` | crossing | a point 0.45 along the boom from `b.boom` and `R.boomY` (the rig constants are `R.boomY` in `kit.js`, not `ROW.boomY`) |
+| `trapGrip`, `trapHook` | trapeze | the `trapWire` hook point and the wire grip at head height above it, from `trapezePose` |
+| `lifeline` | railSit | the rail line of `railBody` |
+| `wheel`, `throttle` | ribStand, ribSit | `rib.js` `wheel` mesh position and a throttle point beside it |
+| `halyard` | bowHoist | the mast foot point at hand height plus the hoist travel `st.fwd` |
+| `foot[2]`, `knee[2]`, `hipA` | all | the poser points, unchanged |
+
+Tests assert that each pose's targets are finite and that the hand-to-target error is <= 0.04 m.
 
 **Wave coupling (the sea in the body, R8):** hull roll / pitch rotate the boat group already, so every crew member moves with the boat; additionally the chest counter-rotates `0.35 * roll` and the head `0.5 * (pitch, roll)` so a sailor keeps looking at the horizon; knees flex with `heaveAcc`; on a slam the shoulders drop 3 cm. Scaled by `g` (4) so a keelboat crew sits solid. Under `reducedMotion` these couplings are halved.
 
@@ -454,7 +474,7 @@ The distance is the existing `ctx.dist`; the player's figure ignores distance (a
 
 ### 8.9 What does not change
 
-`rig.createBodyPoser`, `railBody`, `trapezePose`, `view.crewOf(i)` (points tests read), `info.figures`, `info.crew`, `info.crewGroups`, the class body specs, the hoist / tack / trapeze behaviour, the player's eye point and the cockpit view. `setCrewMood('wet')` is re-implemented through `sailor.setWet`.
+`rig.createBodyPoser`, `railBody`, `trapezePose`, `view.crewOf(i)` (points tests read; `rib.js` returns a fixed point and `opti.js` has its own capsule `sailorG`: both semantic contracts are kept), `info.figures`, `info.crew`, `info.crewGroups`, the class body specs, the hoist / tack / trapeze behaviour, the player's eye point and the cockpit view. `setCrewMood('wet')` is re-implemented through `sailor.setWet`.
 
 ---
 
@@ -463,20 +483,24 @@ The distance is the existing `ctx.dist`; the player's figure ignores distance (a
 All run headless. Slow suites one at a time.
 
 **Sea (new suite `sea`: `tools/test-sea.js`, node, harness core, both variants via `KOS_WORLD`).**
-1. Determinism: the same `(variant, wind, override, x, y)` gives identical numbers twice, after clearing caches, and `KOS.Sea.fingerprint()` is stable (a literal checked into the test); no `Math.random`, no `Date`, no `fetch` in `js/core/sea.js`.
-2. Fetch shelter ordering, 12 kn, all 16 wind directions, both maps: `Hs(harbour basin) <= Hs(bay race area) <= Hs(Sound centre)`; for the onshore directions (the four from which the Sound's water lies upwind of all three points) the ordering is strict with `Hs(harbour) <= 0.35 * Hs(Sound)` and `Hs(bay) in [0.35, 0.85] * Hs(Sound)`. Sample points are named venue anchors (`KOS.World.anchor(...)`) with fallbacks listed in the test.
-3. Fetch properties: a point on land has `F = 0`; fetch is non-negative, finite, never exceeds `sum(ray length) + edge km`; moving a point upwind along the wind increases `F` monotonically in open water; rotating the wind by one sector changes `F` by a bounded amount (smoothness); harbour basin `F < 600 m`.
+1. Determinism: the same `(variant, wind, override, x, y)` gives identical numbers twice, after clearing caches, and `KOS.Sea.fingerprint()` is stable (a literal checked into the test); no `Math.random`, no `Date`, no `fetch` in `js/core/sea.js`. The network grep also covers the changed lines in `js/modes/` (diff-based, or the new `KOS.Sea.bind` lines).
+2. Fetch shelter ordering, 12 kn, all 16 wind directions, both maps: `Hs(basin) <= Hs(bay race area) <= Hs(Sound centre)`, where the basin is a named point in the `pier` venue (the club basin; the `harbor` venue is the open Kalkbraenderiloebet channel, not a basin) and the bay and Sound points are named venue anchors with fallbacks listed in the test. Only the ordering and the Hs reference table of 2.2 on those named points are asserted by hand-written numbers; any numeric threshold between them (`harbour <= 0.35 * Sound`, `bay in [0.35, 0.85] * Sound`, `F < 600 m`, on BOTH maps) is **produced by R1b's tuning step** from the tuned `EDGE_KM` and written into the test, never guessed in advance. R1b also checks on the legacy map that the club basin really is enclosed by its four breakwaters.
+3. Fetch properties: a point on land has `F = 0`; fetch is non-negative, finite, never exceeds `sum(ray length) + edge km`; moving a point upwind along the wind increases `F` monotonically in open water; rotating the wind by one sector changes `F` by a bounded amount (smoothness); a query outside the lattice equals the edge-cell value; the harbour basin bound is the tuned one of item 2.
 4. Formula checks: the table of 2.2 (reference Hs / Tp) to 5 %; `Hs` totals equal `4 * sqrt(0.5 * sum A_i^2)` of the produced amplitudes to 2 %; steepness cap holds; swell exposure of the basin <= 0.15 and of the Sound centre >= 0.9; `calm` gives `hs = 0`; `swell: false` gives `swell.hs = 0`; overrides `k`, `shelter 0`, `hsCap`.
+4b. Mass gain `g` is computed from the formula `1.05 - 0.5 * clamp((mass - 75) / 1700, 0, 1)` in the test, never from literals.
 5. Speed effect bounds (all 9 classes, `Hs` 0..3 m, `lam` 2..60 m, `phi` 0..PI in 1-degree steps, speeds 0..20 m/s): `f in [1 - capLoss, 1 + bMax]`; `gain == 0` whenever `cos phi >= 0` (so `f <= 1` there); `f == 1` when `Hs == 0`; monotone non-increasing in `Hs` at `phi = 0`; `loss(opti) >= loss(hboat)` at equal `Hs`, `phi`; max step per degree of `phi` < 0.01; no NaN.
-6. Physics integration: with no sea the **existing `test-core.js` physics tests are byte-identical** (run unchanged); with `{ calm: true }` bound, a 60 s run equals the unbound run to 1e-12 (the factor is exactly 1); with the Sound sea a beating Optimist's settled speed is lower than calm by `7 +- 3 %`, a running 29er at 14 kn is not lower; `boat.seaF`, `boat.seaHs` are set.
+6. Physics integration: with no sea the **existing `test-core.js` physics tests are byte-identical** (run unchanged); with `{ calm: true }` bound, a 60 s run equals the unbound run to 1e-12 (the factor is exactly 1); with the Sound sea a beating Optimist's settled speed is lower than calm by `7 +- 3 %`, a running 29er at 14 kn is not lower; `boat.seaF`, `boat.seaHs` are set; a RIB at full throttle settles at about `maxKn * f` without oscillating at the plane/hump threshold; the speed never exceeds `cls.maxKn * (spi ? 1.05 : 1) * (1 + bMax)`.
 7. Live-data slot: stale (> 3 h) data is ignored; fresh data changes the swell and `k` only when `live: true`; a race override never uses it.
 8. `#sea=0` / `enabled = false`: `bind` returns null, `wind.sea` is undefined, `Physics.step` equals the pre-work result (compare with a stored literal path).
 
 **3D (existing suites extended).**
-- `view3d` part A: the budget line becomes 3.5 MB; `waves.js` and `sailors/*` are imported only relatively; no `fetch(` in the new files; the sw / manifest invariants (`gen-precache`).
+- `view3d` part A: the budget line stays 3.25 MiB unless a step measures that it is exceeded, then 3.5 MiB (the test reports MiB); `waves.js` and `sailors/*` are imported only relatively; no `fetch(` in the new files; the sw / manifest invariants (`gen-precache`).
 - `view3d` part B (GL): the JS / shader parity test and the continuity test of 3.4; the water draws at high, med, low with a harbour sea and a storm sea without GL errors; whitecaps appear (a pixel-statistics check on a rendered storm frame: bright-pixel fraction at `white = 1` > 3 x the calm frame).
+- `world` (`tools/world-literals.js`): `sea.js` adds numeric constants and venue-id tables, so `world` runs after R1a and R1b.
 - `view3dmodes`: `hullPose` for each class on a synthetic wave field: the nine-point plane fit equals the analytic plane on a planar wave (1e-6); an Opti pitches more than an H-boat on the same 12 m wave; no pitch in `hs = 0`; the slam is 0 at rest and > 0 for a bow dropping faster than the threshold; `ride()` unchanged signature (layers still pass); reduced motion halves the angles.
-- Sailors (new in `view3dmodes`, node + real three.js): every class x {AI, player} x {upwind, reach, run} x {hike 0, 0.5, 1} x {tacking, gybing, hoist, trap, capsized} poses without NaN; every bone length within 6 % of rest; hand-to-anchor error <= 0.04 m for the default builds on every class pose; looks deterministic (same seed same look, different seeds differ, profile mapping table); LOD triangle budgets (LOD0 <= 1800, LOD1 <= 600, LOD2 <= 160); one draw call per figure (two for the player); shared geometry cache refcounts to zero after `dispose`; `crewOf(i).head` tests of the modes spec still pass unchanged; the wet look is monotone and `setWet(0)` restores the exact palette; ghost opacity; the cockpit camera (layer 0 only) sees hands and not the torso, the chase camera sees the torso.
+- Sailors, existing tests that read figure internals and must be migrated deliberately in R8 (with a `sailor.palette()` accessor and a `.color`-based material traversal kept working, or rewritten): `tools/test-view3d-modes.js` `wetLook` (l.1399-1410), the orange-material check (l.1842), the material traversal (l.3254), ghost opacity (l.1237), the Optimist `sailorG` / `setCrewMood` test (l.2554-2568), the Halloween eyes test (l.2843); plus a grep of `crewGroups`, `cockpitBody`, `vestColor`, `.vest`, `.parts`.
+- Sailors (new in `view3dmodes`, node + real three.js): every class x {AI, player} x {upwind, reach, run} x {hike 0, 0.5, 1} x {tacking, gybing, hoist, trap, capsized} poses without NaN; every bone length within 6 % of rest; hand-to-anchor error <= 0.04 m for the default builds on every class pose; looks deterministic (same seed same look, different seeds differ, profile mapping table); LOD triangle budgets (LOD0 <= 1800, LOD1 <= 600, LOD2 <= 160); one draw call per figure (two for the player); shared geometry cache refcounts to zero after `dispose`; ghosting one boat leaves every other boat's sailors opaque and disposing one boat leaves other boats' sailors drawable (the `userData.sailor` skip in `ghostTree` / `disposeTree`); the material cache stays under about 60 for an 11-boat J/70 fleet; allowed build per class (8.3); `crewOf(i).head` tests of the modes spec still pass unchanged; the wet look is monotone and `setWet(0)` restores the exact palette; ghost opacity; the cockpit camera (layer 0 only) sees hands and not the torso, the chase camera sees the torso.
+- Headless-Chrome check (in the style of `tools/tilt-golden.js` and the capture tools, or in the smoke suite) that, for one activity per mode (eight modes), reads `KOS.App.run.inst.scene.wind.sea` after create (modes need a DOM, a canvas and `KOS.App.run`, so this cannot run in Node).
 - e2e / visual (new `tools/view3d-sailor-shots.js`, headless Chrome, the `poseOverride` camera of `view3d/index.js`): for **every class** (opti, tera, feva, zest, ilca, 29er, hboat, j70, rib) close-ups at high, written to `docs/superpowers/specs/view3d-shots/`:
   - `r3-<class>-behind.jpg` camera 2.4 m behind the helm and 1.4 m above, looking at the helm's back;
   - `r3-<class>-side.jpg` camera abeam at 3 m, level with the cockpit;
@@ -499,14 +523,14 @@ All run headless. Slow suites one at a time.
 | `tools/fixtures/racecourse-golden.json`, `racetrack-golden.json` | no (geometry from polar, scripted boat paths into the tracker) | **must be byte-identical** |
 | `tools/fixtures/rib-rope-golden.json` | no (scripted tow, no sim step) | **must be byte-identical** (the hash covers the 2D overlay: slow zone, ropes, extras, mission draw; not the water) |
 | `tools/fixtures/school-zone-golden.json`, `nav-rocks-golden.json` | no | **must be byte-identical** |
-| `tools/tilt-golden.js` (2D canvas sha1, base vs HEAD) | renders the 2D water | changes by design (R5 water, R6 positions); the baseline is a commit, not a file |
+| `tools/tilt-golden.js` (2D canvas sha1, base vs HEAD) | renders the 2D water | changes by design (R5 water, R6 positions); the baseline is a commit, not a file: **the base worktree is created at the end of R2 (before R5), pinned by sha, and `base.txt` and the capture outputs are saved then** |
 | `test-core` AI runs (`ai.js` plans, `env` without sea) | no sea bound | unchanged |
 
 **Procedure (in R6, in this order, never mixed with other changes):**
-1. **Baseline proof.** On the commit before the speed effect (R5 done), run every capture tool to a temp dir (`--out=`) and diff against the committed fixture: all equal (proves the captures are deterministic on this machine). Capture `tilt-golden` for HEAD~ as `base.txt` using a worktree at that commit (`git worktree add ../KOSGame-base <sha>`; `--root=`).
+1. **Baseline proof (done at the end of R2, reused in R5 and R6b).** The baseline is the R2 commit, which contains no 2D water change and no speed effect (a baseline taken after R5 would already contain the R5 water change, so R5's own `#sea=0` acceptance would have nothing to compare against). At the end of R2 run every capture tool to a temp dir (`--out=`) and diff against the committed fixture: all equal (proves the captures are deterministic on this machine). Capture `tilt-golden` as `base.txt` using a worktree at that sha (`git worktree add ../KOSGame-base <sha>`; `--root=`) and record the sha and `base.txt` in the R2 commit message or a note file. R5 and R6b reuse them.
 2. **Kill-switch proof.** Implement the speed effect. With `KOS.Sea.enabled = false` / `#sea=0`: rerun every capture, `node tools/test-core.js`, and the `tilt-golden` against `base.txt`: **everything byte-identical**. This proves the change is only the sea.
 3. **Re-record.** With the sea on, rerun the captures into a temp dir. Expect exactly the table above: the "must be byte-identical" files still equal (otherwise STOP and find the leak: a mode binding a sea where it should not, or a shared function changed); `soslag-streamend` and `dock-target` differ.
-4. **Explain every diff before accepting it.** For `soslag-streamend`: print per case the max positional difference of the output jet and the boats' speed ratio; every case's speed ratio must lie in `[0.80, 1.06]` (the bounds of section 6; a head-on beat in the Sound is lower, a run higher), the direction of the change must match the sign of `cos(phi)` for that boat and heading, and the first case (t = 0, boats at rest) must be exactly equal. For `dock-target`: the stage target numbers (box, wedge, chevrons, buoy) must be byte-equal (they are geometry), and only the overlay hash may differ and only through the ghost path / boat position; show the max position delta (< 0.5 m after the stage). For `tilt-golden`: for each changed activity, render the frame once with the sea off and once on and show the difference image is confined to the water layers (crest layers, whitecaps) and boat positions; write the explanation list in the commit message.
+4. **Explain every diff before accepting it.** For `soslag-streamend`: print per case the max positional difference of the output jet and the boats' speed ratio; every case's speed ratio must lie in `[0.80, 1.06]` (the bounds of section 6; a head-on beat in the Sound is lower, a run higher), the direction of the change must match the sign of `cos(phi)` for that boat and heading, and case 0 is checked rather than assumed: with boats at rest `speed = 0` the surf term is 0, but the loss depends on `Hs` and not on speed, so a boat that already has speed at t = 0 will differ. Case 0 is expected equal only if the boats are stationary and `tKn * f` does not change `speed` in the first steps; the step reports whatever it finds and the explanation must cover it. For `dock-target`: the stage target numbers (box, wedge, chevrons, buoy) must be byte-equal (they are geometry), and only the overlay hash may differ and only through the ghost path / boat position; show the max position delta (< 0.5 m after the stage). For `tilt-golden`: for each changed activity, render the frame once with the sea off and once on and show the difference image is confined to the water layers (crest layers, whitecaps) and boat positions; write the explanation list in the commit message.
 5. **One commit**: "Goldens re-recorded for the sea state (R6)" containing only the changed fixtures and the numeric explanation (counts, max deltas, bounds met). Never accept a diff that has no explanation.
 6. **AI and par times.** Run the autopilot time trial and a club race for opti, ilca, hboat with and without the sea; record median time ratios; apply `refFactor` to `routeTime` only if the median worsens > 3 % (6, last paragraph); re-run the same measurement to show the stars are unchanged.
 
@@ -516,6 +540,7 @@ All run headless. Slow suites one at a time.
 
 | risk | mitigation |
 |---|---|
+| Raster edge and lattice differ per map | per-variant `EDGE_KM`, a 600 m water pad, edge-cell clamp (2.3) |
 | Fetch raster misses a thin breakwater | dilated edges + the 24 m max-pooled mask for long rays; a test places probes behind each breakwater and expects `F` small |
 | First-use cost (raster + sector) hitches a phone | lazy, built at the 3D attach / first bind off the first frame; sectors time-sliced; physics only warms visited cells; the numbers in 2.3 are a test with a generous bound |
 | Shader cost (10 sines + 8 texel fetches per vertex, 1 per fragment) | the vertex count is unchanged (48 k at high); the fetches are per vertex only; med / low unchanged in vertex count; `perftier` and the governor (`gov`) already step the preset down; measured in R3 |
@@ -523,9 +548,12 @@ All run headless. Slow suites one at a time.
 | Surf and loss make races "unfair" across classes | bounded to -20 % / -10 % / +6 %, all classes use the same function; every device and the AI get the same; `liverace` fingerprint test |
 | Par times / stars feel harder | measured in R6; `refFactor` if needed |
 | Skinned figures and the planar mirror (water reflection) | the mirror pass re-renders the scene: `onBeforeRender` runs there as well; the fallback material cache exists; a shot at high checks the reflection of the sailors |
-| Per-object uniforms break shared-program caching | `customProgramCacheKey` is constant; the uniform array is fixed size 8 |
+| Per-object uniforms break shared-program caching | one material per distinct palette (quantised NPC palettes, at most about 60 materials), same program through a constant `customProgramCacheKey`; the uniform array is fixed size 8; an R7 pixel read-back spike proves it |
+| `ghostTree` / `disposeTree` act on shared sailor parts | sailor meshes carry `userData.sailor`, both helpers skip them, `sailor.setGhost` / `sailor.dispose` do the work |
+| Live race server plausibility checks | at the server-v2 merge check kos-api for lower bounds on race times: the surf boost allows 6 % above polar, and the slow-down shifts leaderboard times by 3-8 % in the Sound, so old personal bests get harder to beat (noted in R9; applying `refFactor` to personal-best comparison is not planned) |
+| Per-boat sea queries cost | `waves.ampAt` last-cell memo (3.1) |
 | Anchors fixed, figure sizes vary | scale limited to +-12 % and IK tolerance 6 %, test: hand error <= 4 cm |
-| Old tests read `crewFigure` internals (`crewGroups`, material colours, `cockpitBody`) | `info.crewGroups` and `info.cockpitBody` stay (groups holding the skinned meshes); `wetLook` moves to `setWet`; the tests that traverse materials are updated in R8, listed by grepping `crewGroups`, `cockpitBody`, `vestColor`, `.vest`, `.parts` |
+| Old tests read `crewFigure` internals (`crewGroups`, material colours, `cockpitBody`) | `info.crewGroups` and `info.cockpitBody` stay (groups holding the skinned meshes); `wetLook` moves to `setWet`; the tests that traverse materials are migrated deliberately in R8 (list in section 9) |
 | Bundle size | budget raised to 3.5 MB in the step that adds the code; geometry is generated at runtime, not shipped |
 | Kids' privacy | no new data; the sailor reads the existing profile locally and never sends it; remote players are drawn from `colors / name / sailNo` only |
 | Flicker and photosensitivity | whitecaps are static-density foam modulated by wave height at wave speed (no flashing); reduced motion halves foam and motion |
@@ -542,131 +570,23 @@ All run headless. Slow suites one at a time.
 
 ---
 
-## 13. Implementation steps (ordered, each sized for ONE builder)
+## 13. Implementation steps
 
-Order: R1 -> R2 -> R3 -> R4 -> R5 -> R6 (sea first, the speed effect and the golden re-record together after the sea). R7 -> R8 (the sailors) touch different files from R3-R5 except `view3d/rig.js` (R4 edits `hullPose`, R8 `createCockpitBody`) and `kit.js`; they may run in parallel with R3-R5 by another builder, but merge R4 before R8. R9 closes. Suites named per step are the ones guarding what the step touches; slow suites (`smoke` ~11 min, `liverace` ~22 min) run one at a time in the background with long timeouts; a slow suite that fails once in a way unrelated to the change is rerun once and reported.
+The ordered steps, with files, data shapes, acceptance and test commands, are in `docs/superpowers/plans/2026-12-08-view3d-seastate-sailors-plan.md`. Order, strictly sequential with one builder (R3, R5, R7, R8 all edit `quality.js` and the two view3d test files; R4 and R8 both edit `rig.js`):
 
-### R1 - Sea core: `KOS.Sea` model, fetch, API, slot (no behaviour change anywhere)
+R1a (model, tables, `effect`, `bind`, uniform-fetch `at`) -> R1b (raster, lattice, sectors, exposure, tuning) -> R2 (bind eight modes, overrides, `--sea=0` in the tools, pinned baseline worktree and `base.txt`) -> R3a (waves.js, 10-component shader, parity) -> R3b (lattice textures, sector blend, continuity) -> R3c (foam per preset, spray, shots) -> R4 (boat motion) -> R5 (2D water, audio; runs `liverace` and `livestate`) -> R6a (physics, kill-switch proof, integration tests) -> R6b (golden re-record, explanations, `refFactor` decision; runs `livereconnect`, `liverace`, `smoke`) -> R7 (sailor core, palette spike, anchor contract) -> R8a (dinghy crews, helmHike, crewSide, crossing, test migration) -> R8b (trapeze, railSit, bowHoist, floating, wet) -> R8c (Opti body, RIB driver and seat, first-person layer split) -> R8d (LOD, wave coupling, shots) -> R9.
 
-**Goal.** `js/core/sea.js` with everything of section 2 except the mode binding; fully unit-tested; nothing consumes it yet.
+---
 
-**Files.** new `js/core/sea.js`; edit `tools/harness.js` (CORE list, after `world`), `index.html` (script after `world.js`), `sw.js` + `view3d/manifest.json` via `node tools/gen-precache.js`; new `tools/test-sea.js`; edit `tools/run-tests.js` (suite `sea`, header comment); `SPEC.md` (a short "Sea state" subsection under the world / physics chapter, pointing here).
+## Appendix A. Review resolution (2026-12-08)
 
-**Instructions.**
-1. Implement the model (2.2) with the tables literally as specified; `Sea.sample` is allocation-free with an `out` argument.
-2. Implement the solid raster (scanline fill + edge dilation, 8 m, plus 24 m max-pool), the 40 m lattice, lazy per-(variant, sector) fetch with the 5-ray cos^2 mean, `EDGE_KM`, the swell exposure lattice, the bilinear + sector blend (2.3, 2.4). Key caches by `KOS.World.variant`; clear on a variant change.
-3. Implement `bind` (stores the sea on `wind.sea` with `Object.defineProperty`, enumerable false; `wind.base` is read live), `at`, `setOverride`, `windKey`, `field()` (null until a sector is warm; `warm(sector, budgetMs)` for time-slicing), `effect` (section 6 formula; pure), `refFactor`, `fingerprint`, `setLive`, `enabled` (+ `#sea=0` parse when `location` exists). Venue swell defaults 2.7; the seed-varied swell 2.6.
-4. Tune `EDGE_KM` by eye against the 2.2 table so the Sound at 10 kn is about 0.5 m, the bay about 0.2-0.3, the basin about 0.06 (the numbers in the file's comment).
-5. Tests per section 9 items 1-5, 7, 8 (item 6's integration part waits for R6; the no-sea identity part runs now: run `node tools/test-core.js` unchanged).
+Verified against the code and applied to this document: B1 (live-race water spy; section 7), B2 (palette material design; 8.5), B3 (`ghostTree` / `disposeTree`; 8.5, R7), rowschool unbound (0, 2.6, 2.10; `rowschool.js` l.396, 413, 544, 858, 908 use `KOS.Wind.steady`; confirmed), no Node `KOS.Activities` test (section 9, headless Chrome), physics re-clamp (`1.05 / 1.0` at physics.js l.327; confirmed), `stepMotor` `e.f` (section 6), mass gains (4), venue ids and thresholds (2.7, 9 item 2), per-variant `EDGE_KM`, raster pad, edge clamp (2.3), `R.boomY` (8.7), MiB budget (0; measured 2 705 338 bytes = 2.58 MiB), poser anchors (8.7), build versus class (8.3), `waves.ampAt` (3.1), guarded fallback bind (2.10), "ghost" meaning (8.5), fragment fetch count (3.2), literal ray table and integer-grid stepping (2.3), bind from shared params (2.9), `--sea=0` in the tools and the pinned baseline (2.1, section 10), soslag case 0 (section 10), tests to migrate (section 9), `world` suite (section 9), grep scope (section 9 item 1), server-v2 plausibility note (section 11, R9), and the re-split into 16 sequential steps (section 13, plan).
 
-**Acceptance.** All of section 9 items 1-5, 7, 8 pass on both `KOS_WORLD=legacy` and `true`; the reference table of 2.2 holds within 5 %; `node tools/test-core.js` output identical to before; the file contains no network API; first-use timings within 2.3.
+## Appendix B. Review points not adopted as proposed
 
-**Test commands.** `node tools/run-tests.js sea core world precache i18n` and `KOS_WORLD=true node tools/test-sea.js`.
-
-### R2 - Bind the sea in every mode, mission overrides, feed and docs (still no visible or speed change)
-
-**Goal.** Every mode creates a bound sea from its own shared params; missions carry the recommended overrides; the 3D feed and 2D scene can reach it.
-
-**Files.** `js/modes/sail.js`, `race.js`, `school.js`, `nav.js`, `rib.js`, `dock.js`, `halloween.js`, `soslag.js`, `rowschool.js` (one line each after `KOS.Wind.create`, plus `params.sea` in the activity rows of 2.6); `docs/MODE-AUTHORING.md` (one paragraph: "bind the sea"); `SPEC.md` (activity param `sea`).
-
-**Instructions.**
-1. Add `KOS.Sea.bind(wind, Object.assign({ venue: P.venue || venue.id, seed: P.seed }, P.sea))` in each mode; `rowschool` binds `{ calm: true }`. In `race.js` bind from the shared params only and with `live: false`.
-2. Add the `sea` overrides of the table in 2.6 to the activity params (rib.storm, nav Sound lessons, school, sail.heavy, halloween, xmas).
-3. Make sure nothing reads the sea yet (physics, water, 3D unchanged), so behaviour is byte-identical.
-4. In `js/ui/view3d.js` / `view3d/index.js` nothing yet.
-
-**Acceptance.** Every activity of every mode has `wind.sea` after `create` (a test iterates `KOS.Activities.list()`); `rowschool`'s is calm; races' is not live; the existing suites pass unchanged.
-
-**Test commands.** `node tools/run-tests.js core sea racecourse view3d view3dmodes precache i18n`; then `node tools/run-tests.js smoke` (background, wait ~11 min).
-
-### R3 - 3D waves from the sea state
-
-**Goal.** Section 3 complete: `view3d/waves.js`, the shaders, smoothing, whitecaps per preset, parity tests, wave shots.
-
-**Files.** new `view3d/waves.js`; `view3d/ocean.js` (import/re-export `Waves`, shader chunks from `seaGLSL`, textures, uniforms, foam); `view3d/index.js` (l.128, l.309, binding fallback, per-frame `waves.update`); `view3d/quality.js` (`foam` per preset); `view3d/effects.js` (spray `white` term); `tools/test-view3d.js` (budget 3.5 MB, parity + continuity + storm pixel test); new `tools/view3d-sea-shots.js`; `docs/superpowers/specs/view3d-shots/r3-seas-*.jpg`; regenerate manifest.
-
-**Instructions.**
-1. Create `waves.js`: the table, `seaAmp(p)` pure function (the formula of 2.2), `Waves` with `setSea`, `update`, `height`, `sample`, the typed arrays for the uniforms (N = 10), and the `RGBA32F` `DataTexture`s from `sea.field()` (NEAREST, `texSubImage` updates; a 1x1 uniform-fetch fallback when `field()` is null; time-sliced `sea.warm`).
-2. Wire the reflect and shader waters to the new GLSL (vertex and fragment), keeping `fadeK`; add the foam term and the preset variants (3.5); keep `flat` unchanged apart from the tint.
-3. Keep `waves.height` signature; `index.js` rebuilds the sea binding fallback; `windKey` -> `sea.windKey`.
-4. Write the parity and continuity tests (3.4) and the sea shots tool; compare shots visually at high and med.
-
-**Acceptance.** Parity <= 2e-3 m on 64 points x 3 times (or a printed SKIP only when no float render target); continuity <= 0.01 m / 0.25 m step; the shot ordering assertion holds; all three presets render without GL errors; the water at the harbour looks calm and in the Sound visibly rolling with a crossing swell; no new network; `perftier` unchanged.
-
-**Test commands.** `node tools/run-tests.js view3d view3dmodes view3dbake precache perftier worldsea`; `node tools/view3d-sea-shots.js`.
-
-### R4 - Boat motion on the waves
-
-**Goal.** Section 4: plane-fit pitch / roll / heave scaled by hull and mass, size-scaled time constants, relative-bow slam with pitch kick, `ride()` consistent for layers and vessels.
-
-**Files.** `view3d/rig.js` (`hullPose`), `view3d/layers/common.js` (`ride`), `view3d/layers/vessels.js` and `view3d/boats/vessels.js` (pass real `hl, hw`), `view3d/effects.js` (spray from `slam`), `tools/test-view3d-modes.js` (new tests of section 9), `view3d/boats/classes.json` untouched (mass comes from `cls.mass`).
-
-**Instructions.** Implement the nine-sample plane fit; the gain `g(mass)`; `tau_heave`, `tau_angle`; `heaveAcc`; the slam of section 4; reduced-motion halving; keep every returned field the callers use (`pose.heave/pitch/roll/prevPitch/slam`).
-
-**Acceptance.** Section 9 hullPose tests pass; every class's existing M2-M4 pose tests pass unchanged; no NaN at `dt` 0.001 and 0.1; shot comparison of an Opti and an H-boat on the same swell shows the Opti riding and the H-boat steady.
-
-**Test commands.** `node tools/run-tests.js view3dmodes view3d perftier`; `node tools/view3d-sea-shots.js` (re-shoot).
-
-### R5 - 2D water shows the sea state; sea-driven ambient sound
-
-**Goal.** Section 7 and the audio hook.
-
-**Files.** `js/render/water.js` (layers, whitecap rule, swell layer, easing), `js/render/effects.js` (bow spray in chop uses `sea.hs`), the modes' `KOS.Audio.ambient({ waves })` calls (`waves` from the sea), `tools/tilt-golden.js` unchanged; `tools/view3d-sea-shots.js` (the 2D shots).
-
-**Instructions.** Read `wind.sea` (absent = today's path); implement the layer parameters of section 7; keep tier gating; keep `#sea=0` byte-identical (assert by running `tilt-golden` with the sea off against the pre-step baseline).
-
-**Acceptance.** With `#sea=0` `tilt-golden` equals the baseline; with the sea on the changed hashes are explained in the commit message (only the water layers differ); 2D shots show harbour (almost smooth), Sound (long crests plus swell pattern), storm (whitecaps); `mobile` and `perftier` pass.
-
-**Test commands.** `node tools/run-tests.js core mobile perftier view3d view3dmodes`; `node tools/tilt-golden.js > head.txt` against the base worktree output (section 10, step 1-2 for the method).
-
-### R6 - Speed effect in physics + golden and AI re-record (one step)
-
-**Goal.** Section 6 in `KOS.Physics`, then the whole of section 10.
-
-**Files.** `js/core/physics.js` (`stepSail`, `stepMotor`), `js/core/sea.js` (`effect`, `refFactor` finished), `js/modes/sail.js` / `race.js` / `nav.js` (`refFactor` on par times only if the measurement says so), `tools/fixtures/soslag-streamend-golden.json`, `tools/fixtures/dock-target-golden.json` (and only those if the procedure confirms), `tools/test-sea.js` (item 6), `tools/test-live-race.js` (fingerprint equality between the two pages).
-
-**Instructions.** Follow section 10 steps 1-6 in order. Add the integration tests (item 6). Add the live-race fingerprint assertion: both pages compute `KOS.Sea.fingerprint()` and 20 `sea.at` samples at the same points and they are equal; and the two boats' recorded speeds stay within the existing tolerances.
-
-**Acceptance.** Kill-switch run byte-identical (every capture, `test-core`, `tilt-golden`); with the sea on the "must be identical" fixtures are still byte-equal; the two changed fixtures are explained as in section 10 step 4 and committed in one commit with the explanation; stars unchanged for the autopilot (or `refFactor` applied and shown); `liverace` and `smoke` pass.
-
-**Test commands.** `node tools/run-tests.js core sea racecourse livestate livefoul liveclient livereconnect liveserver` then, one at a time in the background, `node tools/run-tests.js smoke` and `node tools/run-tests.js liverace`; the capture tools of section 10.
-
-### R7 - Sailor core: skeleton, body meshes, looks, IK, LOD (standalone, not yet in the boats)
-
-**Goal.** `view3d/sailors/*` (8.2-8.5, 8.8 numbers) producing a posable friendly figure; a harness to show it; unit tests; stand-alone shots.
-
-**Files.** new `view3d/sailors/index.js, skeleton.js, body.js, looks.js, ik.js, poses.js` (poses.js has the data structure and the `helmHike` and `railSit` poses only); `view3d/quality.js` (`sailors` thresholds); `tools/test-view3d-modes.js` (sailor core tests: geometry budgets, bone lengths, IK, looks, material sharing, dispose); new `tools/view3d-sailor-shots.js` (a turntable of the three builds in rest pose and the hiking pose; shot `r3-sailor-builds.jpg`).
-
-**Instructions.** Implement the lofts, the skinning weights, the shared material with `onBeforeRender` colours (and the palette-keyed fallback behind a flag), the five hair styles, three headgear, LOD0-2 geometries, `createSailor({ look, quality })` returning `{ group, mesh, handsMesh, setPose(targets, dt), setLod(n), setGhost(on), setWet(k), dispose() }`. `looksFor` pure (8.6). No download, no image: all vertex data from code. Keep the old `crewFigure` untouched (so the build stays green).
-
-**Acceptance.** Triangle budgets of 8.4 hold; IK reaches targets within 6 % stretch, tested on a grid of reachable and unreachable targets; one draw call per figure; looks deterministic; no network, no assets; the turntable shot shows a smooth friendly figure from behind, side and front with no gaps at joints; `view3d` size budget respected.
-
-**Test commands.** `node tools/run-tests.js view3dmodes view3d precache`; `node tools/view3d-sailor-shots.js`.
-
-### R8 - Sailors in the boats: poses, profile, wave coupling, first person, wet look
-
-**Goal.** Replace `crewFigure`, `createCockpitBody`, the RIB's and Optimist's own bodies with the new sailors on every class, with the full pose library and the player's profile look.
-
-**Files.** `view3d/sailors/poses.js` (all poses of 8.7), `view3d/boats/kit.js` (crew creation and `update`; remove `crewFigure` and the `buildPerson` standing kinds' cylinders only if reused), `view3d/rig.js` (`createCockpitBody` -> sailor wrapper with the layer split), `view3d/boats/opti.js`, `view3d/boats/rib.js` (driver, `ribStand` / `ribSit`, a small bolster seat), `view3d/boats/hboat.js` (`wetLook` -> `setWet`), `view3d/boats/vessels.js` (optional `outboardSit`), `view3d/index.js` (pass `profile` and `isPlayer` into the model build options: `opts.sailor = { profile }` read from `KOS.Storage.profile()` guarded), `tools/test-view3d-modes.js` (update the tests that read figure internals, add the pose tests of section 9), `tools/view3d-sailor-shots.js` (all `r3-*` shots), shots in `docs/superpowers/specs/view3d-shots/`.
-
-**Instructions.**
-1. Hook the poser output (`crewPose` etc. stay) to `sailor.setPose` through the pose layers: select the pose by the class's crew kind and the boat state (8.7); implement the wave coupling and `crossing`; manage LOD by `ctx.dist` and the preset (8.8), hiding figures beyond LOD2.
-2. The player: age / avatar / boatColor mapping (8.6), the layer split (body on layer 1, hands on layer 0), `view.head` unchanged. AI / remote: seeded looks.
-3. Keep `crewOf(i)`, `info.figures`, `info.crew`, `info.crewGroups`, `info.cockpitBody`; reimplement `setCrewMood('wet')`.
-4. Shoot every class behind and side (and the extra shots of section 9), look at them, fix pose errors (hands off the tiller, feet through the deck, head under the boom).
-
-**Acceptance.** Section 9 sailor tests pass including hand error <= 4 cm, all `crewOf` tests of the modes spec unchanged, draw calls of the 11-boat fleet scenes at or below the old numbers, crew triangles within 8.8; the 18 `r3-<class>-behind/side.jpg` shots exist and show the player's sailor with the avatar's colours, kids in opti / tera / feva / zest, adults in hboat / j70 / rib, trapeze, crossing, standing and sitting RIB driver.
-
-**Test commands.** `node tools/run-tests.js view3dmodes view3d view3dbake perftier precache`; then, in the background one at a time, `node tools/run-tests.js smoke`; `node tools/view3d-sailor-shots.js`.
-
-### R9 - Integration, docs, budgets and the full run
-
-**Goal.** Everything together, docs honest, every suite green.
-
-**Files.** `SPEC.md` (3D view: waves and sailors; the speed effect; profile use), `README.md` (3D section), `docs/MODE-AUTHORING.md` (done in R2; check), `docs/superpowers/specs/2026-12-08-view3d-seastate-sailors-design.md` (status: implemented, deviations), `view3d/CREDITS.md` (no third-party assets added: say so; formulas from the standard fetch-limited wave relations are cited), `tools/view3d-final-shots.js` (regenerate the final contact sheets with the new waves and sailors), `view3d/manifest.json` / `sw.js` via `gen-precache`.
-
-**Instructions.** Re-run the shot tools; fix integration bugs (a sailor in the planar reflection, foam at the shoreline, a figure left in the scene after a stage change in `dock`); confirm the open points of section 12 are noted for the user; confirm no `fetch(` in new code, no downloaded asset (git diff stat), no secrets; verify the Hard rules list; update `docs` status lines.
-
-**Acceptance.** `node tools/run-tests.js all` passes (run in the background with a long timeout; `smoke` and `liverace` are the long ones; a one-off unrelated failure is rerun once and reported); every shot of section 9 exists; `git log` shows small logical commits each ending with the two required lines; nothing pushed, no tag.
-
-**Test commands.** `node tools/run-tests.js all`.
+- **"Keep the 30 m crest layer's scale and vary only alpha and speed" versus "update the spy to a tagged layer".** Both were offered; the plan adopts the first (no change to `test-live-race.js` needed) and keeps the tagged-layer spy as the documented alternative. The swell floor is 36 (the review said "36 or more").
+- **Raising the view3d budget to 3.5.** Not adopted as a fixed change: the budget stays 3.25 MiB unless a step measures an overrun (the review itself said it is not needed below about +0.6 MiB).
+- **Applying `refFactor` to personal-best comparison** ("optional" in the review). Not adopted this round: the effect on old personal bests is documented for the server-v2 merge (R9) instead.
+- **`ROW.boomY` (nit).** Accepted as a wording fix only; the spec's `ROW.boomY` mention now says `R.boomY`.
+- **Exact-equality claim for soslag case 0.** Not defended as a promise; replaced by "checked, and explained whatever the result" (section 10), because the review's reasoning (loss depends on `Hs`, not speed) is correct and the claim cannot be guaranteed in advance.
+- **"The test thresholds are guesses until `EDGE_KM` is tuned".** Adopted in substance: thresholds are produced by R1b's tuning; the 2.2 Hs reference table stays as the hand-written check. Nothing was rejected outright.
