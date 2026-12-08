@@ -161,7 +161,7 @@
     for (const p of PUMPKINS) {
       let x = sp.x + p[0], y = sp.y + p[1];
       for (let i = 0; i < 8 && KOS.World.hit(venue, x, y, 6); i++) { x += (sp.x - x) * 0.2; y += (sp.y - y) * 0.2; } // nudge towards open water
-      S.pumpkins.push({ x, y, taken: false, ph: (x * 0.31 + y * 0.17) % TAU, pop: 0 });
+      S.pumpkins.push({ kind: lucia ? 'candle' : 'pumpkin', x, y, taken: false, ph: (x * 0.31 + y * 0.17) % TAU, pop: 0 });
     }
     S.ghosts = (lucia ? [] : GHOSTS).map(g => ({ cx: sp.x + g.cx, cy: sp.y + g.cy, rx: g.rx, ry: g.ry, w: g.w, a: g.ph, x: 0, y: 0, h: 0, cool: 0, ox: 0, oy: 0, hunt: 0, rest: 0 }));
     const CH = GHOST_CHASE[assist] || GHOST_CHASE.normal;
@@ -199,10 +199,16 @@
     const onWheel = e => { e.preventDefault(); userZoom = U.clamp(userZoom * (e.deltaY > 0 ? 0.9 : 1.1), 0.6, 2); applyZoom(); };
     host.layer.addEventListener('wheel', onWheel, { passive: false });
 
+    // ---- 3D view: the offer (button, portrait-menu item, binding) comes from KOS.View3D.offer(); on only where the family table says so (both themes, the Optimist)
+    const o3d = KOS.View3D ? KOS.View3D.offer(host, activity, 'halloween') : null;
+    const v3d = !!(o3d && o3d.on);
+
     // ---- controls + HUD
     const ctrl = KOS.Input.attach(host.layer, Object.assign({
       layout: 'sail', spinnaker: false, hike: !easy, hikeKeel: false, autoTrim: controls.autoTrim, pauseButton: false,
+      extraButtons: v3d ? [o3d.extraButton] : [],
     }, KOS.SailAids.inputOpts(cls, assist)));
+    if (v3d) { o3d.bind(ctrl); host.menuItems = (host.menuItems || []).concat(o3d.menuItem); }
     const aids = KOS.SailAids.create({ ctrl, boat, assist, coach: txt => { S.tipT = S.time; KOS.UI.coach(txt, { ms: 5600 }); } });
     const hud = KOS.UI.hud(host.layer, ['speed', 'timer'].concat(lucia
       ? [{ id: 'pk', icon: 'star', labelKey: 'lucia.hud.lights' }]
@@ -217,7 +223,7 @@
 
     // ==================================================================== helpers
     function sfx(name, o) { try { KOS.Audio && KOS.Audio.play(name, o); } catch (e) { /* audio optional */ } }
-    function floatText(str, color, x, y, size) { if (scene.effects) scene.effects.text(x, y, str, { color, size: size || 24 }); }
+    function floatText(str, color, x, y, size) { if (scene.effects) scene.effects.text(x, y, str, { color, size: size || 24 }); if (KOS.View3D && KOS.View3D.active) KOS.View3D.text(str, color, x, y); }
     function tip(key, force) {
       if (S.tips[key] && !force) return;
       if (S.time - S.tipT < 5 && !force) return;
@@ -452,8 +458,36 @@
     function ambient() {
       try { KOS.Audio.ambient({ wind: boat.tws || P.windKn, waves: U.clamp(0.2 + (boat.tws || P.windKn) / 24, 0, 1), harbor: 0.3 }); } catch (e) { /* optional */ }
     }
-    function render(alpha) { scene.render(alpha); }
+    function render(alpha) { if (!KOS.View3D || !KOS.View3D.frame(alpha)) scene.render(alpha); }
+
+    // ==================================================================== the 3D view's feed (view-3d modes spec 9.9)
+    // Read-only, live references, nothing allocated per call. The night preset replaces the 2D darkness (night: 1, a lantern of 24 m that follows the boat: orange, or warm gold for Lucia).
+    //   pickups  the mode's own S.pumpkins (kind 'pumpkin', or 'candle' for Lucia; taken and pop as the 2D draw reads them)
+    //   ghosts   S.ghosts (x y h, cool); opts.boo is S.booT: the 3D view ramps its own purple burst from it (view3d/flash.js, the photosensitivity rule). Empty for Lucia
+    //   fog      S.fog, drifting downwind exactly like the 2D banks (0.9 m/s, repeated every 360 m round the boat), still under reduced motion
+    const wv3d = U.vec(U.rad(P.windDeg) + Math.PI);
+    const layers3d = [
+      { key: 'pumpkins', type: 'pickups', list: S.pumpkins },
+      { key: 'ghosts', type: 'ghosts', list: S.ghosts, opts: { get boo() { return S.booT; } } },
+      { key: 'fog', type: 'fog', list: S.fog, opts: { dx: wv3d.x * 0.9, dy: wv3d.y * 0.9, wrap: 360, color: lucia ? 0xd2dcff : 0xcdc3ff } },
+    ];
+    const next3d = { x: 0, y: 0, kind: 'pickup', label: null, color: null };
+    function nextMark3d() {
+      if (S.phase === 'done') return null;
+      const tg = nearest(); if (!tg) return null;
+      next3d.x = tg.x; next3d.y = tg.y; next3d.color = lucia ? '#ffd56b' : '#ff9a3c';
+      return next3d;
+    }
+    const feed3d = {
+      venue, wind, boats: [boat], me: boat, course: null, marks: [], layers: layers3d, state: S, assist, clsId, family: 'halloween', classes: [clsId],
+      cam: { default: 'cockpit' }, night: () => 1, lantern: { r: 24, color: lucia ? 0xffd27a : 0xff9a3a },
+      get t() { return env.t; },
+      hud: { nextMark: nextMark3d, place() { return 0; }, raceT() { return S.time; }, noGo() { return false; }, laylines() { return null; } },
+    };
+    function view3dFeed() { return feed3d; }
+
     function destroy() {
+      if (KOS.View3D) KOS.View3D.detach();
       for (const k in handlers) KOS.Events.off(k, handlers[k]);
       host.layer.removeEventListener('wheel', onWheel);
       if (introCd) introCd.cancel();
@@ -464,7 +498,7 @@
     }
     function pause() { try { KOS.Audio.ambient(null); } catch (e) { /* optional */ } }
     function resume() { ambient(); }
-    function onResize() { scene.resize(); applyZoom(); }
+    function onResize() { scene.resize(); applyZoom(); if (KOS.View3D) KOS.View3D.resize(); }
 
     // ---- test hooks
     let autopilot = null, autoKey = -2;
@@ -474,6 +508,8 @@
       if (S.phase === 'intro') S.phase = 'go';
     }
 
-    return { start, update, render, destroy, pause, resume, onResize, boat, scene, state: S, ctrl, setAutopilot, skipIntro, get controls() { return controls; } };
+    const inst = { start, update, render, destroy, pause, resume, onResize, boat, scene, state: S, ctrl, setAutopilot, skipIntro, view3dFeed, get controls() { return controls; } };
+    if (v3d) KOS.View3D.attach(inst, host);
+    return inst;
   }
 })(typeof window !== 'undefined' ? window : globalThis);
