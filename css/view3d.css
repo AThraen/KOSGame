@@ -69,3 +69,15 @@ body[data-v3d="suspended"] .v3d-credit { display: none !important; }
 }
 .v3d-map.v3d-map-portrait { bottom: auto; top: calc(var(--safe-t, 0px) + 168px); }
 .v3d-map-big { z-index: 33; }
+
+/* rowschool has no .kc controls (layout 'none'): its 3D button is a small round chip in the top-right corner of the play layer (modes spec 4.2). View3D.syncButton keeps the label (3D / 2D);
+   portrait phones use the portrait-menu item instead, like every other mode */
+.v3d-chip-btn {
+  position: absolute; z-index: 39; right: calc(var(--safe-r, 0px) + 10px); top: calc(var(--safe-t, 0px) + 10px); width: 46px; height: 46px; padding: 0; border-radius: 50%;
+  display: grid; place-items: center; color: #fff; font: 900 .86rem/1 system-ui, sans-serif; letter-spacing: .02em; cursor: pointer; touch-action: manipulation;
+  background: rgba(13, 19, 33, .66); border: 2px solid rgba(255, 255, 255, .3); box-shadow: 0 4px 12px rgba(0, 0, 0, .35);
+}
+.v3d-chip-btn:active { transform: scale(.94); }
+@media (orientation: portrait) and (max-width: 520px) {
+  body.phone-ui .v3d-chip-btn { display: none; }
+}

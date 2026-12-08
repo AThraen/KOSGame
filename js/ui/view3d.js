@@ -36,6 +36,7 @@
       credits: { title: '3D-visning', body: 'Tegnet med three.js (MIT). Kort og bygninger: © OpenStreetMap-bidragydere (ODbL).' },
       compass: { n: 'N', e: 'Ø', s: 'S', w: 'V', aria: 'Kompas', sector: 'sejl i det grønne felt', turn: 'drej mod det gule mærke' },
       trim: { aria: 'Skødetrim' },
+      suspend: { rowschool: 'Spørgsmålet vises i 2D. 3D kommer tilbage, når du har svaret.' },
     },
   });
   KOS.I18n.add('en', {
@@ -52,6 +53,7 @@
       credits: { title: '3D view', body: 'Drawn with three.js (MIT). Map and buildings: © OpenStreetMap contributors (ODbL).' },
       compass: { n: 'N', e: 'E', s: 'S', w: 'W', aria: 'Compass', sector: 'sail in the green sector', turn: 'turn towards the gold marker' },
       trim: { aria: 'Sail trim' },
+      suspend: { rowschool: 'The question is shown in 2D. 3D comes back when you have answered.' },
     },
   });
 
@@ -151,7 +153,7 @@
   // The whole eligibility table (view3d modes spec 10), pure: per family AND kind. A family is false until the step that draws its items; live is false
   // until M12. hasModel is static (a build-time list, never the lazy registry whose has() means "loaded"): every class step adds its id here with its model file (M2a: tera, ilca; M2b: zest, feva; M3: 29er, hboat, j70; M4: rib).
   const MODELS = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70', 'rib'];
-  const FAMILY = { sail: { modes: ['sail'], kinds: ['free', 'rings', 'cleanup', 'timetrial'] }, race: { modes: ['race'] }, school: { modes: ['school'] }, dock: { modes: ['dock'] }, rib: { modes: ['rib'] }, halloween: { modes: ['halloween'] }, nav: { modes: ['nav'] }, soslag: { modes: ['soslag'] } };
+  const FAMILY = { sail: { modes: ['sail'], kinds: ['free', 'rings', 'cleanup', 'timetrial'] }, race: { modes: ['race'] }, school: { modes: ['school'] }, dock: { modes: ['dock'] }, rib: { modes: ['rib'] }, halloween: { modes: ['halloween'] }, nav: { modes: ['nav'] }, soslag: { modes: ['soslag'] }, rowschool: { modes: ['rowschool'] } };
   V.hasModel = id => MODELS.indexOf(id) >= 0;
   V.eligible = function (host, activity, family) {
     const a = activity || (host && host.activity) || {};
@@ -160,6 +162,7 @@
     if (!f || f.modes.indexOf(a.mode) < 0) return false;
     if (f.kinds && f.kinds.indexOf((a.params || {}).kind) < 0) return false;
     let id = key === 'rib' ? 'rib' : (a.boat || host.boat); // the RIB missions are always the RIB (their feed adds the dinghies)
+    if (key === 'rowschool') id = 'zest'; // any scenario: the player sails a dinghy (a Zest unless the player's own class fits) or the RIB, whatever the player's own boat is (rowschool.js prepare)
     if (key === 'soslag') id = 'hboat'; // the duel is always sailed in two H-boats, whatever the player's own boat is (soslag.js clsId)
     if (key === 'nav' && id === 'rib') id = 'opti'; // nav is a sailing lesson: the mode sails an Optimist (the H-boat on depth) when the player's own boat is the RIB (nav.js)
     if (id === 'rib' && key !== 'sail' && key !== 'dock' && key !== 'rib') return false; // M4: the RIB model is shown in sail free-sail; M6 opens it for dock; M7 for the RIB missions
@@ -228,7 +231,7 @@
   function syncButton() {
     const on = V.active;
     try { cur && cur.inst && cur.inst.ctrl && cur.inst.ctrl.highlight('view3d', on); } catch (e) { /* ignore */ }
-    const btn = doc && doc.querySelector('.kc [data-btn="view3d"]');
+    const btn = doc && doc.querySelector('#play-layer [data-btn="view3d"]'); // the .kc button, or rowschool's round chip
     if (btn) btn.style.display = on || V.available() ? '' : 'none'; // given up on or switched off mid-session: the button goes away
     const b = btn && btn.querySelector('b');
     if (b && doc.body) b.textContent = t(doc.body.hasAttribute('data-v3d') ? 'view3d.btn.off' : 'view3d.btn.on'); // the button names where a tap takes you (reads body[data-v3d], set while a 3D session is up, also while it is suspended)
@@ -419,6 +422,7 @@
   }
   // feed.suspend (spec 4.4): 3D hands the frame to 2D without closing. The v3d class goes (so #game-canvas shows), body[data-v3d] says 'suspended' (css hides
   // the WebGL canvas and every 3D overlay: ribbon, minimap, camera chip, credit), and the 2D scene gets a valid camera. Resume re-adds the class, no reload.
+  const suspendTold = {};
   function suspend(on) {
     if (!cur || cur.suspended === on) return;
     cur.suspended = on;
@@ -426,6 +430,8 @@
     if (on) {
       if (sp) sp.classList.remove('v3d');
       doc.body.setAttribute('data-v3d', 'suspended');
+      const sk = 'view3d.suspend.' + cur.family;
+      if (!suspendTold[cur.family] && KOS.I18n && KOS.I18n.has && KOS.I18n.has(sk)) { suspendTold[cur.family] = true; toast(sk, 'info'); } // once per session: why the button reads 2D for a moment
       back2d();
     } else {
       if (sp) sp.classList.add('v3d');

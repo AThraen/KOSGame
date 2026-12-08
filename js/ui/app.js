@@ -500,7 +500,7 @@
     listen(root, 'keydown', e => {
       if (run.paused || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'm' || e.key === 'M') { if (!e.repeat) toggle(); } // toggles ignore key auto-repeat (holding M or V would flicker); zoom keys repeat
-      else if (e.key === 'v' || e.key === 'V') { if (!e.repeat && !document.querySelector('.kc [data-btn="view3d"]')) tiltToggle(); } // V belongs to the 3D button where the mode has one
+      else if (e.key === 'v' || e.key === 'V') { if (!e.repeat && !document.querySelector('#play-layer [data-btn="view3d"]')) tiltToggle(); } // V belongs to the 3D button (the .kc button or rowschool's round chip, both in the play layer) where the mode has one
       else if (e.key === '-' || e.key === '_') zoomBy(0.8);
       else if (e.key === '+' || e.key === '=') zoomBy(1.25);
     });
