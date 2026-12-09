@@ -1,4 +1,4 @@
-// KØS SEJL 3D - sailors/poses.js: the pose library data structure (design spec 8.7), the anchor contract and two finished poses (helmHike, railSit).
+// KØS SEJL 3D - sailors/poses.js: the pose library data structure (design spec 8.7), the anchor contract and the finished poses (helmHike, railSit, crewSide, crossing, trapeze, bowHoist, floating).
 //
 // ANCHOR CONTRACT (R7 delivers it, R8 consumes it). poseAnchors(b, view, R, out) fills `out` (newAnchors(), allocation-free per call) with every target a pose may ask for, all boat-local metres:
 //   tillerEnd   end of the tiller from the rudder angle b.rudder (rudder turns 0.55 x b.rudder about the rudder post, as boats/kit.js does) and the class tiller length
@@ -26,8 +26,8 @@ const cp = (d, s) => { d.x = s.x; d.y = s.y; d.z = s.z; return d; };
 
 export function newAnchors() {
   return {
-    tillerEnd: V(), tillerGrip: V(), sheetHand: V(), tillerHand: V(), jibClew: V(), jibClew2: V(), jibHand: V(), jibHand2: V(), boomHand: V(), trapGrip: V(), trapHook: V(), lifeline: V(), wheelL: V(), wheelR: V(), throttle: V(), halyard: V(),
-    foot: [V(), V()], knee: [V(), V()], hipA: [V(), V()], hip: V(), head: V(), shF: V(), shA: V(), side: 1, sg: 1, hike: 0, has: {},
+    tillerEnd: V(), tillerGrip: V(), sheetHand: V(), tillerHand: V(), jibClew: V(), jibClew2: V(), jibHand: V(), jibHand2: V(), boomHand: V(), trapGrip: V(), trapHook: V(), trapDir: V(), lifeline: V(), mastFoot: V(), wheelL: V(), wheelR: V(), throttle: V(), halyard: V(),
+    foot: [V(), V()], knee: [V(), V()], hipA: [V(), V()], hip: V(), head: V(), shF: V(), shA: V(), side: 1, sg: 1, hike: 0, trapW: 0, floatW: 0, hoist: 0, has: {},
   };
 }
 
@@ -72,8 +72,9 @@ export function poseAnchors(b, view, R, out) {
   has.trap = !!TR;
   if (TR) { // the grip sits 0.5 m along the wire from the hook towards the hounds
     const dx = TR.hounds.x - TR.hook.x, dy = TR.hounds.y - TR.hook.y, dz = TR.hounds.z - TR.hook.z, l = Math.hypot(dx, dy, dz) || 1;
-    cp(out.trapHook, TR.hook); set(out.trapGrip, TR.hook.x + dx / l * 0.5, TR.hook.y + dy / l * 0.5, TR.hook.z + dz / l * 0.5);
+    cp(out.trapHook, TR.hook); set(out.trapDir, dx / l, dy / l, dz / l); set(out.trapGrip, TR.hook.x + dx / l * 0.5, TR.hook.y + dy / l * 0.5, TR.hook.z + dz / l * 0.5);
   }
+  out.trapW = TR && TR.w ? TR.w : 0; out.floatW = view.floatW || 0; out.hoist = view.hoist || 0; // the weights: trapeze (0 = clipped off, in the boat), floating layer, hoist travel
   const RL = view.rail;
   has.lifeline = !!RL;
   if (RL) set(out.lifeline, RL.x * out.sg, RL.y, out.hip.z);
@@ -87,7 +88,7 @@ export function poseAnchors(b, view, R, out) {
   }
   const MF = view.mastFoot;
   has.halyard = !!MF;
-  if (MF) set(out.halyard, MF[0], MF[1] + 1.1 + 0.35 * (view.hoist || 0), MF[2]);
+  if (MF) { set(out.halyard, MF[0], MF[1] + 1.1 + 0.35 * (view.hoist || 0), MF[2]); set(out.mastFoot, MF[0], MF[1], MF[2]); }
   return out;
 }
 
@@ -216,10 +217,105 @@ export function railSit(T, A, b, look, st, dt) {
   else if (A.has.lifeline) { set(PUMP, A.lifeline.x, A.lifeline.y, A.lifeline.z + 0.18); twoHands(T, A.lifeline, PUMP); }
   else twoHands(T, A.sheetHand, A.tillerHand);
   legs(T, A);
+  if (role !== 'helm') limitReach(T, look); // the jib sheet a hiking trimmer holds can lie further than an arm (the hand then holds it as near as the arm allows); the helm's tiller and sheet are within the IK's reach
   glance(T, st, s * 0.12, role === 'jib' ? -s * 0.5 : -s * 0.3, role === 'jib' ? 5 : 9);
   T.ponyDrive = clamp((b.heel || 0) * 1.5, -1, 1);
   T.elbowOut = 0.5; T.footYaw = 0;
   return T;
+}
+
+// ------------------------------------------------------------------ trapeze, bowHoist, floating (R8b)
+const TB = newTargets(), SH2 = V();
+const mix = (a, c, w) => { a.x += (c.x - a.x) * w; a.y += (c.y - a.y) * w; a.z += (c.z - a.z) * w; };
+const BO = { bd: BUILDS.youth, sc: 1 };
+const bodyOf = look => { BO.bd = (look && BUILDS[look.build]) || BUILDS.youth; BO.sc = look && look.H ? look.H / BO.bd.Hreal : 1; return BO; }; // a shared record: allocation-free
+/**
+ * trapeze: 29er crew. A.trapW (0 .. 1, from the kit's trapezePose weight) blends from crewSide (clipped off, in the boat) to the figure standing on the rail and hanging from the wire: the poser has already put the
+ * hip, head, knees and feet (feet on the gunwale, the body out 1.3 m x hike, counter-leaned against the hull's roll by the kit). Both hands are on the wire: the upper (inboard) hand at the grip (the point of the wire above the hook at 0.8 of the arm's reach from the neck),
+ * the lower hand just above the harness hook (the lower shoulder cannot reach higher); the chest faces forward and a little inboard, the head looks ahead.
+ */
+export function trapeze(T, A, b, look, st, dt) {
+  crewSide(T, A, b, look, st, dt);
+  const w = A.has.trap ? clamp(A.trapW, 0, 1) : 0;
+  if (w <= 1e-4) return T;
+  const s = A.sg, { bd, sc } = bodyOf(look), R = (bd.upper + bd.fore + bd.hand * 0.5) * sc * 1.06 * REACH_K;
+  const ny = A.head.y - (bd.neck + bd.head * 0.5) * sc - 0.03 * sc, hk = A.trapHook, dr = A.trapDir;
+  let best = 0.1, bd2 = 1e9;
+  for (let k = 0; k <= 20; k++) { // the point of the wire (0.1 .. 0.9 m above the hook) at 0.8 of the arm's reach from the neck base
+    const q = 0.1 + 0.04 * k, dx = hk.x + dr.x * q - A.head.x, dy = hk.y + dr.y * q - ny, dz = hk.z + dr.z * q - A.head.z, e = Math.abs(Math.hypot(dx, dy, dz) - 0.8 * R);
+    if (e < bd2) { bd2 = e; best = q; }
+  }
+  const inb = s > 0 ? 0 : 1; // the figure's left hand is the inboard one on a starboard crew (the body hangs out to +x)
+  // the body hangs with the chest forward: the inboard shoulder is the upper one and holds the wire at the grip, the lower (outboard) shoulder is too far from the wire there, so that hand holds the wire at the harness hook
+  set(PUMP, hk.x + dr.x * 0.04, hk.y + dr.y * 0.04, hk.z + dr.z * 0.04);
+  set(SH2, hk.x + dr.x * best, hk.y + dr.y * best, hk.z + dr.z * best);
+  T.yaw += (-s * 0.3 - T.yaw) * w; T.arch += (0.15 - T.arch) * w; T.elbowOut += (0.9 - T.elbowOut) * w;
+  T.lookYaw += (0 - T.lookYaw) * w; T.lookPitch += (0.1 - T.lookPitch) * w; T.ponyDrive += (0 - T.ponyDrive) * w;
+  for (let i = 0; i < 2; i++) {
+    const t = i === inb ? SH2 : PUMP, h = T.hand[i];
+    if (!T.handOn[i]) { cp(h, t); T.handOn[i] = true; continue; }
+    h.x += (t.x - h.x) * w; h.y += (t.y - h.y) * w; h.z += (t.z - h.z) * w;
+  }
+  // no limitReach here: it assumes an upright chest (shoulders side by side), the body on the wire is nearly horizontal with the shoulders one above the other; the IK reaches the wire itself
+  return T;
+}
+
+/**
+ * bowHoist: j70 bow person and feva crew while the kite goes up (A.hoist = the kit's forward travel st.fwd, 0 .. 1; the poser has already moved the hip and head forward to the mast). Blends from the class's own pose
+ * (st.base 'crewSide' for the dinghy crew, else railSit) to kneeling on the foredeck just forward of the mast, turned to it: both knees on the deck, shins aft, the torso upright, both hands up at the halyard (A.halyard, raised by the hoist
+ * travel), pulling hand over hand while the hoist runs. st.base is set by the boat.
+ */
+export function bowHoist(T, A, b, look, st, dt) {
+  (st.base === 'crewSide' ? crewSide : railSit)(T, A, b, look, st, dt);
+  const w = A.has.halyard ? sstep(0.04, 0.75, A.hoist) : 0;
+  if (w <= 1e-4) return T;
+  const { bd, sc } = bodyOf(look), s = A.sg, deck = A.mastFoot.y, hx = A.hip.x, hz = A.hip.z;
+  const kneeY = deck + 0.035, hipY = kneeY + bd.thigh * sc * 0.93, headY = hipY + (bd.torso + bd.neck + bd.head * 0.5) * sc * 0.97;
+  const T2 = TB;
+  // faces aft: the crew kneel forward of the mast and turn to it (the figure's left is then +x)
+  T2.yaw = Math.PI; T2.arch = 0.35; T2.elbowOut = 0.7; T2.lookYaw = 0; T2.lookPitch = 0.55; T2.ponyDrive = 0;
+  set(T2.hip, hx, hipY, hz); set(T2.head, hx, headY, hz + 0.05);
+  const gap = 0.11 * sc;
+  for (let i = 0; i < 2; i++) {
+    const sg = i ? -1 : 1; // facing aft: the right hand / knee is at -x
+    set(T2.knee[i], hx + sg * gap, kneeY + 0.02, hz + 0.02);
+    set(T2.foot[i], hx + sg * gap, deck + 0.05 * sc, hz - (bd.shin + bd.ankle) * sc * 0.92);
+    const pull = 0.09 * Math.sin(st.t * 6 + i * Math.PI);
+    set(T2.hand[i], A.halyard.x + sg * 0.05, A.halyard.y - 0.3 + pull * Math.min(1, A.hoist * 2), A.halyard.z + 0.02);
+  }
+  st.t += dt;
+  T.yaw += (T2.yaw - T.yaw) * w; T.arch += (T2.arch - T.arch) * w; T.elbowOut += (T2.elbowOut - T.elbowOut) * w;
+  T.lookYaw += (T2.lookYaw - T.lookYaw) * w; T.lookPitch += (T2.lookPitch - T.lookPitch) * w; T.ponyDrive += (0 - T.ponyDrive) * w;
+  mix(T.hip, T2.hip, w); mix(T.head, T2.head, w);
+  for (let i = 0; i < 2; i++) {
+    mix(T.foot[i], T2.foot[i], w); mix(T.knee[i], T2.knee[i], w);
+    if (!T.handOn[i]) { cp(T.hand[i], T2.hand[i]); T.handOn[i] = true; } else mix(T.hand[i], T2.hand[i], w);
+  }
+  limitReach(T, look);
+  return T;
+}
+
+/**
+ * floating: a layer over any pose for a crew in the water beside a turtled hull (weight A.floatW, 0 .. 1). The kit has already moved the poser points (head, hip, knees, feet, the two hands) to the floating pose
+ * (upright in a lifejacket, the head above the surface, the legs hanging down); the layer takes the hands from those points (the arms out on the surface, a slow bob) and straightens the chest.
+ */
+export function floating(T, A, b, look, st, dt) {
+  const w = clamp(A.floatW, 0, 1);
+  if (w <= 1e-4) return 0;
+  st.t += dt;
+  const bob = 0.02 * Math.sin(st.t * 1.7 + (look && look.index ? look.index : 0));
+  T.yaw += (0 - T.yaw) * w; T.arch += (0.2 - T.arch) * w; T.elbowOut += (0.8 - T.elbowOut) * w;
+  T.lookYaw += (0 - T.lookYaw) * w; T.lookPitch += (0.1 - T.lookPitch) * w; T.ponyDrive += (0 - T.ponyDrive) * w;
+  const hs = [A.sheetHand, A.tillerHand], rx = Math.cos(T.yaw), rz = Math.sin(T.yaw);
+  const d0 = (hs[0].x - T.hip.x) * rx + (hs[0].z - T.hip.z) * rz, d1 = (hs[1].x - T.hip.x) * rx + (hs[1].z - T.hip.z) * rz, a = d0 <= d1 ? 0 : 1; // a = the left hand
+  for (let i = 0; i < 2; i++) {
+    const t = hs[i ? 1 - a : a], h = T.hand[i];
+    set(PUMP, t.x, t.y + bob * (i ? 1 : -1), t.z);
+    if (!T.handOn[i]) { cp(h, PUMP); T.handOn[i] = true; continue; }
+    h.x += (PUMP.x - h.x) * w; h.y += (PUMP.y - h.y) * w; h.z += (PUMP.z - h.z) * w;
+  }
+  limitReach(T, look);
+  return w;
 }
 
 /** The library: name -> what it needs and where it is built. `status` 'ready' poses have a solver here; the others come with R8 (spec 8.7). */
@@ -227,10 +323,10 @@ export const POSES = {
   helmHike: { status: 'ready', classes: ['opti', 'tera', 'zest', 'feva', 'ilca'], targets: ['tillerGrip', 'sheetHand', 'foot', 'knee', 'hip', 'head'], solve: helmHike },
   railSit: { status: 'ready', classes: ['hboat', 'j70'], targets: ['tillerGrip', 'sheetHand', 'jibHand', 'jibHand2', 'lifeline', 'foot', 'knee', 'hip', 'head'], solve: railSit },
   crewSide: { status: 'ready', classes: ['feva', 'zest', '29er'], targets: ['jibHand', 'jibHand2', 'sheetHand', 'foot', 'knee', 'hip', 'head'], solve: crewSide },
-  trapeze: { status: 'planned', classes: ['29er'], targets: ['trapGrip', 'trapHook', 'foot', 'knee', 'hip', 'head'] },
-  bowHoist: { status: 'planned', classes: ['j70', 'feva'], targets: ['halyard', 'foot', 'knee', 'hip', 'head'] },
+  trapeze: { status: 'ready', classes: ['29er'], targets: ['trapGrip', 'trapHook', 'foot', 'knee', 'hip', 'head'], solve: trapeze },
+  bowHoist: { status: 'ready', classes: ['j70', 'feva'], targets: ['halyard', 'foot', 'knee', 'hip', 'head'], solve: bowHoist },
   crossing: { status: 'ready', layer: true, classes: ['*'], targets: ['boomHand', 'foot', 'knee', 'hip', 'head'], solve: crossing },
-  floating: { status: 'planned', classes: ['*'], targets: ['hip', 'head', 'foot'] },
+  floating: { status: 'ready', layer: true, classes: ['29er', 'feva'], targets: ['hip', 'head', 'foot', 'sheetHand', 'tillerHand'], solve: floating },
   ribStand: { status: 'planned', classes: ['rib'], targets: ['wheelL', 'throttle', 'foot', 'hip', 'head'] },
   ribSit: { status: 'planned', classes: ['rib'], targets: ['wheelL', 'wheelR', 'throttle', 'foot', 'hip', 'head'] },
   outboardSit: { status: 'planned', classes: ['vessel'], targets: ['tillerEnd', 'foot', 'hip', 'head'] },
