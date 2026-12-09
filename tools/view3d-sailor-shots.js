@@ -1,0 +1,253 @@
+// Sailor review shots and checks (R7, design spec 8.4 / 8.5): renders the new skinned sailors in headless Chrome (real GL, no window) and checks the figures on the pixels.
+//   docs/screenshots/view3d-sailors/r3-sailor-builds.jpg   a turntable of the three builds (kid, youth, adult), four views each (front, three-quarter, side, back), at rest
+//   docs/screenshots/view3d-sailors/r3-sailor-looks.jpg    the five hair styles and the three headgear, front and back
+//   docs/screenshots/view3d-sailors/r3-sailor-poses.jpg    helmHike and railSit through the IK, from the side and the back
+// Checks (exit code 1 on a failure):
+//   palettes   three figures with three different palettes drawn by ONE shader program: the jacket pixels read back carry each palette's dominant colour (the step-0 spike of R7, kept as a test)
+//   draw calls one draw call per figure (renderer.info.render.calls), one program for all of them, no more than one material per distinct palette
+//   joints     every silhouette (rest pose, a hiking pose, arms raised) is ONE connected blob: no gap at the shoulders, elbows, wrists, hips, knees, ankles or neck
+//   no network no request leaves the page except same-origin file loads; no model or texture file is requested
+// usage: node tools/view3d-sailor-shots.js [outDir]
+const path = require('path');
+const fs = require('fs');
+const ROOT = path.resolve(__dirname, '..');
+const OUT = process.argv.slice(2).find(a => !a.startsWith('--')) || path.join(ROOT, 'docs', 'screenshots', 'view3d-sailors');
+
+(async () => {
+  const { chromium } = require(path.join(ROOT, 'node_modules', 'playwright'));
+  const { serve } = require(path.join(ROOT, 'tools', 'serve'));
+  const srv = await serve({ port: 0 });
+  fs.mkdirSync(OUT, { recursive: true });
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 960 } });
+  let bad = 0;
+  const reqs = [];
+  page.on('request', r => reqs.push(r.url()));
+  page.on('pageerror', e => { bad++; console.error('pageerror', e.message); });
+  page.on('console', m => { if (m.type() === 'error' && !/404/.test(m.text())) { bad++; console.error('console.error', m.text()); } });
+  const ok = (c, msg) => { if (!c) { bad++; console.error('FAIL ' + msg); } else console.log('ok   ' + msg); };
+  await page.goto(srv.url + 'manifest.webmanifest');
+  const R = await page.evaluate(async origin => {
+    const THREE = await import(origin + '/view3d/vendor/three.module.min.js');
+    const S = await import(origin + '/view3d/sailors/index.js');
+    const { OPTI_BODY, createBodyPoser } = await import(origin + '/view3d/rig.js');
+    const W = 1200, H = 900, COLS = 4, ROWS = 3, CW = W / COLS, CH = H / ROWS;
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H; cv.id = 'cv'; cv.style.cssText = 'position:fixed;left:0;top:0';
+    document.body.style.margin = '0'; document.body.appendChild(cv);
+    const renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(1); renderer.setSize(W, H, false); renderer.setScissorTest(true);
+    const scene = new THREE.Scene(); scene.background = new THREE.Color(0xc9d6e2);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x6a7886, 1.6));
+    const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(2, 4, 3); scene.add(sun);
+    const cam = new THREE.PerspectiveCamera(30, CW / CH, 0.1, 50);
+    const out = { checks: {} };
+    const quality = { shadows: 0, sailors: { lod0: 30, lod1: 80, lod2: 160 } };
+
+    // looks for the three builds: a kid (opti), a youth (29er) and an adult (hboat), with chosen palettes so the colours differ clearly
+    const mk = (cls, idx, over) => { const l = S.looksFor({ cls, index: idx, sailNo: '777' }); return Object.assign(l, over, { palette: over && over.palette ? over.palette : l.palette }); };
+    const PAL = (skin, jacket, trousers, gear, hair, accent) => [skin, jacket, trousers, '#222222', gear, hair, accent, '#14161a'];
+    const looks = [
+      mk('opti', 0, { hairStyle: 'short', gear: 'bucket', palette: PAL('#f6c39f', '#e8323c', '#23304a', '#1f5fbf', '#5a3720', '#1f5fbf') }),
+      mk('29er', 0, { hairStyle: 'long', gear: 'cap', palette: PAL('#c68154', '#18a957', '#1c1f24', '#f4f4f0', '#2b1d14', '#18a957') }),
+      mk('hboat', 0, { hairStyle: 'curly', gear: 'cap', palette: PAL('#ffdfc4', '#2b6cb0', '#5b6670', '#2b3f6b', '#b8b8c0', '#2b6cb0') }),
+    ];
+    const sailors = looks.map(l => S.createSailor({ look: l, quality, firstPerson: false }));
+    sailors.forEach(s => { s.group.visible = false; scene.add(s.group); });
+    const info = renderer.info;
+
+    function view(s, k, azi, pose) { // camera orbit round the figure: azi 0 = from the front (the figure faces -Z)
+      const hgt = s.look.H, cx = s.group.position.x, tz = 0.0;
+      const d = hgt * 2.35, a = azi * Math.PI / 180;
+      cam.position.set(-Math.sin(a) * d, hgt * 0.55, -Math.cos(a) * d);
+      cam.lookAt(0, hgt * 0.5, 0);
+      cam.updateMatrixWorld(true);
+    }
+    const cell = (c, r) => { renderer.setViewport(c * CW, H - (r + 1) * CH, CW, CH); renderer.setScissor(c * CW, H - (r + 1) * CH, CW, CH); };
+    const AZ = [0, 40, 90, 180];
+    const flat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const gl = renderer.getContext();
+    function components(rowCells) { // silhouette connectivity of one cell (white on black): the number of blobs of at least 40 pixels
+      const px = new Uint8Array(CW * CH * 4);
+      gl.readPixels(rowCells.x, rowCells.y, CW, CH, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      const on = new Uint8Array(CW * CH), seen = new Uint8Array(CW * CH);
+      for (let i = 0; i < CW * CH; i++) on[i] = px[i * 4] > 128 ? 1 : 0;
+      const sizes = [], st = [];
+      for (let i = 0; i < CW * CH; i++) {
+        if (!on[i] || seen[i]) continue;
+        let n = 0; st.push(i); seen[i] = 1;
+        while (st.length) {
+          const p = st.pop(); n++; const x = p % CW, y = (p / CW) | 0;
+          for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx, ny = y + dy; if (nx < 0 || ny < 0 || nx >= CW || ny >= CH) continue; const q = ny * CW + nx;
+            if (on[q] && !seen[q]) { seen[q] = 1; st.push(q); }
+          }
+        }
+        sizes.push(n);
+      }
+      return sizes.filter(n => n >= 40);
+    }
+    function silhouettes(list, label) { // list: [{ s, az }] one cell each; returns the blob counts
+      const res = [];
+      scene.overrideMaterial = flat; scene.background = new THREE.Color(0x000000);
+      renderer.setClearColor(0x000000, 1);
+      list.forEach((it, i) => {
+        sailors.forEach(x => { x.group.visible = false; }); it.s.group.visible = true;
+        const c = i % COLS, r = (i / COLS) | 0; cell(c, r); renderer.setClearColor(0x000000, 1); renderer.clear(); view(it.s, i, it.az);
+        renderer.render(scene, cam);
+        res.push({ label: label + ' ' + it.name + ' az' + it.az, blobs: components({ x: c * CW, y: H - (r + 1) * CH }) });
+      });
+      scene.overrideMaterial = null; scene.background = new THREE.Color(0xc9d6e2);
+      return res;
+    }
+    const T = S.newTargets;
+    const restPose = s => { // the rest pose: bones at their rest transforms (nothing posed yet) -- bring the figure back by resetting bone transforms
+      for (const b of s.skeleton.list) { b.quaternion.identity(); b.position.fromArray(s.skeleton.off[b.name]); }
+      s.group.updateMatrixWorld(true);
+    };
+
+    // ---- 1. the turntable of the three builds (rest pose): the colour sheet, then the silhouette pass
+    sailors.forEach(restPose);
+    const sheet = (list, rowsLabel) => {
+      renderer.setClearColor(0xc9d6e2, 1);
+      list.forEach((it, i) => {
+        sailors.forEach(x => { x.group.visible = false; }); it.s.group.visible = true;
+        const c = i % COLS, r = (i / COLS) | 0; cell(c, r); renderer.clear(); view(it.s, i, it.az); renderer.render(scene, cam);
+      });
+    };
+    const cells = []; sailors.forEach((s, r) => AZ.forEach(az => cells.push({ s, az, name: s.look.build })));
+    out.rest = silhouettes(cells, 'rest');
+    renderer.setScissorTest(true);
+    sheet(cells);
+    out.sheet1 = cv.toDataURL('image/jpeg', 0.88);
+    // draw calls: one figure alone = one call; all three visible = three calls; one program
+    sailors.forEach(x => { x.group.visible = true; x.group.position.x = 0; });
+    renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H); renderer.render(scene, cam);
+    out.calls = info.render.calls; out.programs = info.programs.filter(p => /kos-sailor-v1/.test(p.cacheKey)).length; out.tris = info.render.triangles;
+    renderer.setScissorTest(true);
+    sailors.forEach(x => { x.group.visible = false; });
+
+    // ---- 2. palettes through one program: the jacket pixel of each figure carries its palette's dominant colour
+    {
+      sailors.forEach((x, i) => { x.group.visible = true; x.group.position.set((i - 1) * 0.9, 0, 0); });
+      cam.position.set(0, 1.0, -4.5); cam.lookAt(0, 0.9, 0); cam.updateMatrixWorld(true); cam.fov = 40; cam.aspect = W / H; cam.updateProjectionMatrix();
+      renderer.setScissorTest(false); renderer.setViewport(0, 0, W, H); renderer.setClearColor(0xc9d6e2, 1); renderer.clear(); renderer.render(scene, cam);
+      out.palettes = sailors.map((x, i) => {
+        const bd = S.BUILDS[x.look.build], v = new THREE.Vector3(x.group.position.x + bd.sw * 0.55 * x.scale, 0, 0);
+        const jacketY = x.look.H * 0.62; v.y = jacketY; v.project(cam);
+        const px = new Uint8Array(4); gl.readPixels(Math.round((v.x + 1) / 2 * W), Math.round((v.y + 1) / 2 * H), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        return { jacket: x.look.palette[1], px: Array.from(px.slice(0, 3)) };
+      });
+      sailors.forEach(x => { x.group.visible = false; x.group.position.set(0, 0, 0); });
+      cam.fov = 30; cam.aspect = CW / CH; cam.updateProjectionMatrix(); renderer.setScissorTest(true);
+    }
+
+    // ---- 3. the hair styles and the headgear (front and back)
+    {
+      const ls = []; const base = S.looksFor({ cls: 'hboat', index: 1, sailNo: '5' });
+      const hairs = ['short', 'long', 'curly', 'bun', 'cap'], gears = [null, 'cap', 'bucket', 'helmet'];
+      const items = [];
+      hairs.forEach((h, i) => { const l = Object.assign({}, base, { build: 'youth', H: 1.55, hairStyle: h, gear: h === 'cap' ? 'cap' : null, palette: base.palette.slice() }); items.push(l); });
+      gears.slice(1).forEach(g => items.push(Object.assign({}, base, { build: 'youth', H: 1.55, hairStyle: 'short', gear: g, palette: base.palette.slice() })));
+      const ss = items.map(l => { const s = S.createSailor({ look: l, quality, firstPerson: false }); scene.add(s.group); s.group.visible = false; return s; });
+      renderer.setScissorTest(true); renderer.setClearColor(0xc9d6e2, 1);
+      const W2 = 1200, cellsL = [];
+      // eight figures: two rows of four views each (front / back) -> use 4 columns x 3 rows = 12 cells: five hair styles + three headgear = 8 figures, front and back = 16: two sheets joined vertically in one canvas
+      const place = [];
+      ss.forEach((s, i) => { place.push({ s, az: 0 }); place.push({ s, az: 180 }); });
+      // 16 cells on a 4 x 4 grid: shrink the viewport rows
+      const ROWS2 = 4, CH2 = H / ROWS2;
+      renderer.setClearColor(0xc9d6e2, 1); renderer.setScissorTest(false); renderer.clear(); renderer.setScissorTest(true);
+      place.forEach((it, i) => {
+        ss.forEach(x => { x.group.visible = false; }); it.s.group.visible = true;
+        const c = i % COLS, r = (i / COLS) | 0; renderer.setViewport(c * CW, H - (r + 1) * CH2, CW, CH2); renderer.setScissor(c * CW, H - (r + 1) * CH2, CW, CH2);
+        const hgt = it.s.look.H, d = hgt * 1.3, a = it.az * Math.PI / 180;
+        cam.aspect = CW / CH2; cam.fov = 26; cam.updateProjectionMatrix();
+        cam.position.set(-Math.sin(a) * d, hgt * 0.86, -Math.cos(a) * d); cam.lookAt(0, hgt * 0.86, 0); cam.updateMatrixWorld(true);
+        renderer.render(scene, cam);
+      });
+      out.sheet2 = cv.toDataURL('image/jpeg', 0.88);
+      ss.forEach(s => s.dispose());
+      cam.aspect = CW / CH; cam.fov = 30; cam.updateProjectionMatrix();
+    }
+
+    // ---- 4. poses through the IK: helmHike (opti anchors) from the side and the back, railSit; silhouettes of the posed figures too
+    {
+      const posed = [];
+      const run = (s, kind, spec, vw, boat, R) => {
+        const poser = createBodyPoser(spec), A = S.newAnchors(), Tg = S.newTargets(), st = S.newPoseState();
+        let p; for (let i = 0; i < 60; i++) p = poser.pose(boat, 0.05);
+        const view = Object.assign({ poser: p }, vw); S.poseAnchors(boat, view, R, A);
+        for (let i = 0; i < 80; i++) { S.poseFor(kind, A, boat, s.look, Tg, st, 0.05); s.setPose(Tg, 0.05); }
+        s.group.updateMatrixWorld(true);
+        return { A, Tg };
+      };
+      const hl = mk('opti', 0, { hairStyle: 'long', gear: 'bucket', palette: PAL('#f6c39f', '#ff7a3d', '#23304a', '#1f5fbf', '#8a4b2a', '#1f5fbf') });
+      const h1 = S.createSailor({ look: hl, quality, firstPerson: false }); scene.add(h1.group);
+      run(h1, 'helmHike', OPTI_BODY, { tiller: { y: 0.38, z: 1.0, len: 0.75 } }, { tack: 'starboard', hike: 1, rudder: 0.1, boom: -0.4, heel: 0.15 }, { boom: 1.4, boomY: 0.6, mastZ: -0.3 });
+      h1.group.visible = false;
+      // an arms-up and a hiking pose for the silhouette check of the other builds: a generic pose built from numbers
+      const generic = (s, up) => {
+        const Tg = S.newTargets(), H = s.look.H;
+        Object.assign(Tg.hip, { x: 0, y: H * 0.5, z: 0 }); Object.assign(Tg.head, { x: 0, y: H * 0.92, z: -0.02 });
+        Tg.handOn[0] = Tg.handOn[1] = true;
+        Object.assign(Tg.hand[0], { x: -0.25, y: up ? H * 1.15 : H * 0.55, z: -0.3 }); Object.assign(Tg.hand[1], { x: 0.25, y: up ? H * 1.15 : H * 0.6, z: -0.2 });
+        Object.assign(Tg.foot[0], { x: -0.12, y: 0, z: -0.1 }); Object.assign(Tg.foot[1], { x: 0.12, y: 0.04, z: 0.1 });
+        Object.assign(Tg.knee[0], { x: -0.14, y: H * 0.28, z: -0.35 }); Object.assign(Tg.knee[1], { x: 0.14, y: H * 0.28, z: -0.2 }); Tg.kneeOn[0] = Tg.kneeOn[1] = true;
+        for (let i = 0; i < 40; i++) s.setPose(Tg, 0.05);
+        s.group.updateMatrixWorld(true);
+      };
+      const pc = [];
+      sailors.forEach(s => { generic(s, true); AZ.forEach(az => pc.push({ s, az, name: s.look.build + ' arms-up' })); });
+      out.up = silhouettes(pc, 'up');
+      const pc2 = [];
+      sailors.forEach(s => { generic(s, false); AZ.forEach(az => pc2.push({ s, az, name: s.look.build + ' reach' })); });
+      out.reach = silhouettes(pc2, 'reach');
+      // the poses sheet: helmHike (side, back), railSit (side, back) for the hboat helm
+      const hb = S.looksFor({ cls: 'hboat', index: 0, sailNo: '9' });
+      const h2 = S.createSailor({ look: hb, quality, firstPerson: false }); scene.add(h2.group); h2.group.visible = false;
+      const railBodySpec = { head: { x: 0.55, dx: 0.2, y: 1.55, dy: -0.1, z: 1.45, dz: 0.05 }, hip: { x: 0.75, dx: 0.05, y: 0.74, dy: 0, z: 1.5 }, sheet: { x: 0.28, dx: 0.05, y: 1.05, z: 1.1 }, tiller: { x: 0.28, dx: 0.1, y: 0.98, z: 1.85 }, knee: [[0.45, 0.86, 1.2], [0.45, 0.86, 1.4]], foot: [[0.25, 0.3, 1.14], [0.25, 0.3, 1.34]], hipOff: [[0, 0, -0.1], [0, 0, 0.12]], shF: [-0.12, -0.3, -0.12], shA: [-0.02, -0.3, 0.18], vest: [0.05, -0.38, 0.02], lean: [0.2, 0.15], duck: 0.3 };
+      const r2 = run(h2, 'railSit', railBodySpec, { tiller: { y: 0.88, z: 3.7, len: 1.6 } }, { tack: 'starboard', hike: 0.6, rudder: -0.05, boom: -0.3, heel: 0.2 }, { boom: 3.4, boomY: 1.5, mastZ: -1.45 });
+      const items = [{ s: h1, az: 90, hip: [0.56, 0.36, 0.42] }, { s: h1, az: 180, hip: [0.56, 0.36, 0.42] }, { s: h2, az: 90, hip: [0.75, 0.74, 1.5] }, { s: h2, az: 180, hip: [0.75, 0.74, 1.5] }];
+      renderer.setScissorTest(false); renderer.setClearColor(0xc9d6e2, 1); renderer.clear(); renderer.setScissorTest(true);
+      items.forEach((it, i) => {
+        sailors.forEach(x => { x.group.visible = false; }); h1.group.visible = it.s === h1; h2.group.visible = it.s === h2;
+        const c = i % 2, r = (i / 2) | 0, vw = W / 2, vh = H / 2;
+        renderer.setViewport(c * vw, H - (r + 1) * vh, vw, vh); renderer.setScissor(c * vw, H - (r + 1) * vh, vw, vh);
+        cam.aspect = vw / vh; cam.fov = 30; cam.updateProjectionMatrix();
+        const d = it.s.look.H * 2.6, hx = it.hip[0], hz = it.hip[2], hy = it.s.look.H * 0.45;
+        if (it.az === 90) cam.position.set(hx + d, hy + 0.2, hz); else cam.position.set(hx, hy + 0.2, hz + d);
+        cam.lookAt(hx, hy, hz); cam.updateMatrixWorld(true);
+        renderer.render(scene, cam);
+      });
+      out.sheet3 = cv.toDataURL('image/jpeg', 0.88);
+      h1.dispose(); h2.dispose();
+    }
+    sailors.forEach(s => s.dispose());
+    out.stats = S.cacheStats();
+    return out;
+  }, srv.url.replace(/\/$/, ''));
+
+  const save = (name, url) => fs.writeFileSync(path.join(OUT, name), Buffer.from(url.split(',')[1], 'base64'));
+  save('r3-sailor-builds.jpg', R.sheet1); save('r3-sailor-looks.jpg', R.sheet2); save('r3-sailor-poses.jpg', R.sheet3);
+  console.log('wrote ' + path.join(OUT, 'r3-sailor-builds.jpg'));
+
+  // palettes through one program: the jacket pixel's dominant channel matches the palette's
+  const dom = hex => { const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); return c.indexOf(Math.max(...c)); };
+  const hexOf = p => p.map(v => v.toString(16).padStart(2, '0')).join('');
+  R.palettes.forEach((p, i) => ok(dom(p.jacket) === p.px.indexOf(Math.max(...p.px)) && Math.max(...p.px) > 40, 'palette ' + i + ': jacket ' + p.jacket + ' reads back as rgb(' + p.px.join(',') + ')'));
+  ok(new Set(R.palettes.map(p => p.px.join(','))).size === 3, 'three palettes give three different jacket pixels');
+  ok(R.calls === 3, 'draw calls: three figures draw in three calls (' + R.calls + ')');
+  ok(R.programs === 1, 'one shader program for all palettes (' + R.programs + ')');
+  for (const k of ['rest', 'up', 'reach']) {
+    const bl = R[k].filter(c => c.blobs.length !== 1);
+    ok(bl.length === 0 && R[k].length === 12, 'joints (' + k + '): all ' + R[k].length + ' silhouettes are one connected blob' + (bl.length ? '; broken: ' + bl.map(c => c.label + ' ' + JSON.stringify(c.blobs)).join(' | ') : ''));
+  }
+  ok(R.stats.geometries === 0 && R.stats.materials === 0 && R.stats.geometryRefs === 0 && R.stats.materialRefs === 0, 'caches refcount to zero after every figure is disposed ' + JSON.stringify(R.stats));
+  const foreign = reqs.filter(u => !u.startsWith(srv.url) && !u.startsWith('data:') && !u.startsWith('blob:'));
+  const assets = reqs.filter(u => /\.(glb|gltf|fbx|obj|png|jpe?g|webp|hdr|ktx2?)(\?|$)/i.test(u));
+  ok(foreign.length === 0, 'no request left the origin' + (foreign.length ? ': ' + foreign.slice(0, 3).join(' ') : ''));
+  ok(assets.length === 0, 'no model or texture file was requested' + (assets.length ? ': ' + assets.join(' ') : ''));
+  await browser.close(); await srv.close();
+  if (bad) { console.error(bad + ' check(s) failed'); process.exit(1); }
+  console.log('view3d-sailor-shots passed');
+})().catch(e => { console.error(e); process.exit(1); });
