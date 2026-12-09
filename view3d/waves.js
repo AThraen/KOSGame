@@ -19,6 +19,7 @@ const NW = 8;
 const NSEC = 16;
 const TWO_PI = 2 * Math.PI;
 const TAU_UP = 4, TAU_DOWN = 8; // visual easing time constants (s)
+const VIS_STEEP = 0.18; // W1: steepness cap a*k of the visually gained components (the spec cap, 0.28, stays for the real sea)
 const SHORT_LAM = 6; // reduced motion halves the components shorter than this (m)
 
 /** The numbers of spec 2.2. Wind sea: wavelength m, table amplitude m, direction offset deg from the travel direction, phase rad.
@@ -91,6 +92,7 @@ export function seaGLSL(n) {
   uniform sampler2D seaB;
   uniform float wTime;
   uniform vec3 camPos;
+  float seaSwellH = 0.0; // W1: the swell's own height at the last waveHSFE point (m, the water shader shades the long bands with it)
   // (fetch m, swell exposure) at a point: NEAREST texels, the bilinear and the sector blend done by hand (JS: Waves.ampAt, same order)
   vec2 seaFE(vec2 p) {
     ivec2 ts = textureSize(seaA, 0);
@@ -131,8 +133,8 @@ export function seaGLSL(n) {
     float sig = sqrt(0.5 * sum) + 1e-9;
     for (int i = 0; i < ${NW}; i++) A[i] = min(waveA[i].w * w[i] * hw / (4.0 * sig), 0.28 / waveA[i].z) * (waveB[i].w < ${SHORT_LAM}.0 ? seaS.x : 1.0);
     for (int i = ${NW}; i < ${n}; i++) A[i] = waveA[i].w * hsS;
-    // the view's visual gain (W1): seaS.z wind sea (full for wavelengths above 12 m, none below 3 m: the short chop keeps its real size), seaS.w swell, capped by a steepness of 0.4; 1 (the default) leaves the spec amplitudes alone
-    if (seaS.z != 1.0 || seaS.w != 1.0) for (int i = 0; i < ${n}; i++) A[i] = min(A[i] * (i < ${NW} ? 1.0 + (seaS.z - 1.0) * smoothstep(3.0, 12.0, waveB[i].w) : seaS.w), 0.4 / waveA[i].z);
+    // the view's visual gain (W1): seaS.z wind sea (full for wavelengths above 12 m, none below 3 m: the short chop keeps its real size), seaS.w swell, capped by a steepness of ${VIS_STEEP}; 1 (the default) leaves the spec amplitudes alone
+    if (seaS.z != 1.0 || seaS.w != 1.0) for (int i = 0; i < ${n}; i++) A[i] = min(A[i] * (i < ${NW} ? 1.0 + (seaS.z - 1.0) * smoothstep(3.0, 12.0, waveB[i].w) : seaS.w), ${VIS_STEEP} / waveA[i].z);
   }
   // whitecap amount and local significant height at a point (spec 2.2 / 3.5): white = smoothstep(11, 20, kn) * smoothstep(0.15, 0.6, HsW), scaled by seaS.y (reduced motion 0.5); the old uniform ocean has none
   vec2 seaWhite(vec2 fe) {
@@ -151,15 +153,19 @@ export function seaGLSL(n) {
     float A[${n}];
     seaAmps(fe, A);
     vec3 r = vec3(0.0);
+    float sw = 0.0;
     for (int i = 0; i < ${n}; i++) {
       vec4 a = waveA[i];
       float ph = a.z * dot(a.xy, p) - waveB[i].x * wTime + waveB[i].y;
       float amp = A[i] * fadeK;
-      r.x += amp * sin(ph);
+      float sh = amp * sin(ph);
+      r.x += sh;
+      if (i >= ${NW}) sw += sh;
       float c = amp * a.z * cos(ph);
       r.y += c * a.x;
       r.z += c * a.y;
     }
+    seaSwellH = sw;
     return r;
   }
   vec3 waveHS(vec2 p, float fadeK) { return waveHSFE(p, fadeK, seaFE(p)); }
@@ -225,7 +231,7 @@ export class Waves {
   /** The point whose fetch stands for the whole sea until the lattice has been computed: the player's start, say. */
   setReference(x, z) { this.rx = x; this.rz = z; if (this.sea && !this.lat.id) { this._fallback(); this._refresh(); } }
 
-  /** Visual gain (W1): the wind sea amplitudes are multiplied by gw and the swell's by gs (steepness capped at 0.4), in height() and in the shaders alike. The spec numbers
+  /** Visual gain (W1): the wind sea amplitudes are multiplied by gw and the swell's by gs (steepness a*k capped at 0.18), in height() and in the shaders alike. The spec numbers
    *  (Hs, KOS.Sea amplitudes) are real-sea values, a pleasant sailing sea at 14 kn is only 0.35 m high; the view exaggerates them. Not applied without a sea. */
   setVisualGain(gw, gs) { this.gainW = gw; this.gainS = gs; this._mV = -1; this._refresh(); }
 
@@ -443,7 +449,7 @@ export class Waves {
       pp.U = U[1]; pp.kGain = U[2]; pp.Fp = O[0] + (F - O[0]) * U[3]; pp.hsS = O[2] * (1 + (E - 1) * U[3]); pp.hsCap = O[1];
       seaAmp(pp, m);
       for (let i = 0; i < N; i++) m[i] *= sc[i];
-      if (this.gainW !== 1 || this.gainS !== 1) { const a = this.a; for (let i = 0; i < N; i++) m[i] = Math.min(m[i] * (i < NW ? 1 + (this.gainW - 1) * smooth(3, 12, this.b[i * 4 + 3]) : this.gainS), 0.4 / a[i * 4 + 2]); }
+      if (this.gainW !== 1 || this.gainS !== 1) { const a = this.a; for (let i = 0; i < N; i++) m[i] = Math.min(m[i] * (i < NW ? 1 + (this.gainW - 1) * smooth(3, 12, this.b[i * 4 + 3]) : this.gainS), VIS_STEEP / a[i * 4 + 2]); }
       this._mF = F; this._mE = E; this._mV = this.ver;
     }
     for (let i = 0; i < N; i++) o[i] = m[i];

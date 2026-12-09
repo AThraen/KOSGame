@@ -16,6 +16,7 @@ const SHEETS = [
   { name: 'seas', cols: 3, tile: 520, items: [
     ['calm harbour (8 kn)', 'r3-seas-harbour.jpg'], ['bay (12 kn)', 'r3-seas-bay.jpg'], ['Sound (14 kn)', 'r3-seas-sound.jpg'],
     ['Sound storm (22 kn)', 'r3-seas-storm.jpg'], ['cross swell', 'r3-seas-swell-cross.jpg'], ['2D water, Sound storm', 'r3-seas-2d-storm.png'],
+    ['chase: Sound (14 kn)', 'r3-seas-chase-sound.jpg'], ['chase: storm (22 kn)', 'r3-seas-chase-storm.jpg'], ['chase: cross swell', 'r3-seas-chase-swell-cross.jpg'],
   ] },
 ];
 

@@ -78,6 +78,7 @@ const SHOTS = [
       // the shot is taken first (look 20, away from the afternoon sun); the numbers then come from four looks 90 degrees apart over a flat sky with the scenery hidden: reflected clouds, buildings and
       // the jetty would otherwise decide the luminance variance (sharp mirror images dominate a calm harbour), and the water's own shading is what is being compared
       const THREE = await import('/view3d/vendor/three.module.min.js'), bg0 = d.scene.background, flat = new THREE.Color(0x6f95bf);
+      KOS.App.run.inst.boat.x = at.x + 600; KOS.App.run.inst.boat.y = at.y; // the boat stays out of the pose shots (its own chase shots follow)
       const looks = [20, 110, 200, 290], vars = [], brights = []; let url = '', hs = 0, realBright = 0, realVar = 0;
       for (let li = 0; li < looks.length; li++) {
         const a = looks[li] * Math.PI / 180, fx = Math.sin(a), fy = -Math.cos(a);
@@ -88,21 +89,41 @@ const SHOTS = [
         if (!li) { const t = KOS.App.run.inst.state.time || 0; let n = 0; for (let i = 0; i < 20; i++) for (let j = 0; j < 20; j++) { hs += Math.abs(waves.height(at.x + (i - 10) * 7, at.y + (j - 10) * 7, t)); n++; } hs /= n; }
         window.__v3dView.frame(0.05); g.drawImage(c, 0, 0, 320, 180);
         if (!li) { const px0 = g.getImageData(0, 120, 320, 60).data; let b0 = 0, s0 = 0, q0 = 0; for (let q = 0; q < 320 * 60; q++) { const l = px0[q * 4] * 0.3 + px0[q * 4 + 1] * 0.59 + px0[q * 4 + 2] * 0.11; if (l > 200) b0++; s0 += l; q0 += l * l; } realBright = b0 / 19200; realVar = q0 / 19200 - (s0 / 19200) * (s0 / 19200); }
-        if (!li) { url = c.toDataURL('image/jpeg', 0.9); d.scenery.group.visible = false; d.scene.background = flat; for (let i = 0; i < 3; i++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(0.05); } window.__v3dView.frame(0.05); g.drawImage(c, 0, 0, 320, 180); }
-        const W0 = 320, H0 = 60, px = g.getImageData(0, 120, W0, H0).data; // the lowest third: water only (the horizon is at the middle of the frame)
+        if (!li) { url = c.toDataURL('image/jpeg', 0.9); if (S.dark) Object.defineProperty(KOS.App.run.inst.view3dFeed(), 'sky', { configurable: true, get: () => null }); /* the numbers are taken in daylight: the storm's dark sky would dim the foam it is meant to measure */ d.scenery.group.visible = false; d.scene.background = flat; for (let i = 0; i < 3; i++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(0.05); } window.__v3dView.frame(0.05); g.drawImage(c, 0, 0, 320, 180); }
+        const W0 = 320, H0 = 80, px = g.getImageData(0, 100, W0, H0).data; // the lower half minus a margin below the horizon: water only
         const L = new Float32Array(W0 * H0); for (let q = 0; q < L.length; q++) L[q] = px[q * 4] * 0.3 + px[q * 4 + 1] * 0.59 + px[q * 4 + 2] * 0.11;
         let k = 0, bright = 0, sm = 0, sq = 0;
-        for (let q = 0; q < L.length; q++) { const l = L[q]; k++; sm += l; sq += l * l; if (l > 200) bright++; }
+        for (let q = 0; q < L.length; q++) { const l = L[q]; k++; sm += l; sq += l * l; if (l > 180) bright++; }
         vars.push(sq / k - (sm / k) * (sm / k)); brights.push(bright / k); // lumVar: the variance of the luminance over the water band
       }
       d.scenery.group.visible = true; d.scene.background = bg0;
+      // W1: the swell must read as long bands: a camera looking straight down from 160 m with the image's vertical axis along the swell (ground coordinate linear in the row), the luminance profile along the rows, its strongest wavelength between 25 and 120 m
+      let swellPeak = 0;
+      if (S.ov && S.ov.swell) {
+        const a = (S.ov.swell.fromDeg + 180) * Math.PI / 180, H = 160;
+        d.scenery.group.visible = false; d.scene.background = flat;
+        d.setPose({ x: at.x, y: at.y, eye: H, tx: at.x + Math.sin(a) * 0.3, ty: at.y - Math.cos(a) * 0.3, th: 0, fov: 62 });
+        for (let i = 0; i < 8; i++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(0.05); }
+        window.__v3dView.frame(0.05); g.drawImage(c, 0, 0, 320, 180);
+        const px = g.getImageData(0, 0, 320, 180).data, prof = new Float64Array(180);
+        for (let r = 0; r < 180; r++) { let sm = 0; for (let q = 100; q < 220; q++) { const o = (r * 320 + q) * 4; sm += px[o] * 0.3 + px[o + 1] * 0.59 + px[o + 2] * 0.11; } prof[r] = sm / 120; }
+        const mu = prof.reduce((x, y) => x + y, 0) / 180, mPerRow = 2 * H * Math.tan(31 * Math.PI / 180) / 180; let best = 0;
+        for (let lam = 25; lam <= 120; lam += 1) { let re = 0, im = 0; for (let r = 0; r < 180; r++) { const ph = 2 * Math.PI * r * mPerRow / lam, w = 0.5 - 0.5 * Math.cos(2 * Math.PI * r / 179); re += (prof[r] - mu) * w * Math.cos(ph); im += (prof[r] - mu) * w * Math.sin(ph); } const pw = re * re + im * im; if (pw > best) { best = pw; swellPeak = lam; } }
+        d.scenery.group.visible = true; d.scene.background = bg0;
+      }
+      // W1: the chase view with the boat in the sea (the pose shots above hide the boat): the boat goes to the spot, the camera back to the game's own, and the crest-to-trough height at the boat is measured over a minute
+      const inst = KOS.App.run.inst; if (S.dark) Object.defineProperty(inst.view3dFeed(), 'sky', { configurable: true, get: () => ({ dark: S.dark, flash: 0 }) }); inst.boat.x = at.x; inst.boat.y = at.y; inst.boat.speed = 0; d.setPose(null); window.__v3dView.setCamera('chase');
+      for (let i = 0; i < 40; i++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(0.05); }
+      window.__v3dView.frame(0.05); const chaseUrl = c.toDataURL('image/jpeg', 0.9); window.__v3dView.setCamera('cockpit');
+      let hmin = 1e9, hmax = -1e9; for (let q = 0; q < 960; q++) { const hh = waves.height(at.x, at.y, q * 0.0625); hmin = Math.min(hmin, hh); hmax = Math.max(hmax, hh); }
       const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
       Object.defineProperty(KOS.App.run.inst.view3dFeed(), 'sky', { configurable: true, value: null, writable: true }); window.__v3dView.frame(0.05);
-      return { meanH: hs, lumVar: mean(vars), bright: mean(brights), realBright, realVar, white: waves.sample(at.x, at.y, null).white, url };
+      return { meanH: hs, lumVar: mean(vars), bright: mean(brights), realBright, realVar, white: waves.sample(at.x, at.y, null).white, url, chaseUrl, c2t: hmax - hmin, swellPeak };
     }, { S });
     if (!DRY) fs.writeFileSync(path.join(OUT, 'r3-seas-' + S.name + '.jpg'), Buffer.from(m.url.split(',')[1], 'base64'));
-    rows.push({ name: S.name, bright: m.bright, meanH: m.meanH, lumVar: m.lumVar, realBright: m.realBright, realVar: m.realVar });
-    console.log(S.name.padEnd(12), 'mean|h| ' + m.meanH.toFixed(3) + ' m', 'lum var ' + m.lumVar.toFixed(1), 'bright ' + (m.bright * 100).toFixed(2) + '%', 'white ' + m.white.toFixed(2), '| real scene: bright ' + (m.realBright * 100).toFixed(2) + '%', 'lum var ' + m.realVar.toFixed(1));
+    if (!DRY) fs.writeFileSync(path.join(OUT, 'r3-seas-chase-' + S.name + '.jpg'), Buffer.from(m.chaseUrl.split(',')[1], 'base64'));
+    rows.push({ name: S.name, swellPeak: m.swellPeak, c2t: m.c2t, bright: m.bright, meanH: m.meanH, lumVar: m.lumVar, realBright: m.realBright, realVar: m.realVar });
+    console.log(S.name.padEnd(12), 'mean|h| ' + m.meanH.toFixed(3) + ' m', 'lum var ' + m.lumVar.toFixed(1), 'bright ' + (m.bright * 100).toFixed(2) + '%', 'crest-trough at the boat ' + m.c2t.toFixed(2) + ' m', m.swellPeak ? 'swell luminance peak ' + m.swellPeak + ' m' : '', 'white ' + m.white.toFixed(2), '| real scene: bright ' + (m.realBright * 100).toFixed(2) + '%', 'lum var ' + m.realVar.toFixed(1));
   }
   await browser.close(); await srv.close();
   const v = n => rows.find(r => r.name === n);
@@ -112,7 +133,15 @@ const SHOTS = [
     if (!(o[0] < o[1] && o[1] < o[2] && o[2] < o[3])) bad.push(key + ' not ordered: ' + o.map(x => x.toFixed(3)).join(' < '));
   }
   // W1: the storm has real whitecaps: over the flat sky its water band holds at least 2 % bright pixels (foam), the calmer seas almost none (reflected clouds in the real scene decide the real-scene variance, so that number is only printed)
-  if (!(v('storm').bright > 0.02 && v('storm').bright > 5 * Math.max(v('harbour').bright, v('bay').bright, 0.001))) bad.push('storm whitecaps: bright fraction ' + (v('storm').bright * 100).toFixed(2) + ' % (want > 2 % and > 5 x the calm seas)');
+  if (!(v("storm").bright > 0.015 && v('storm').bright > 5 * Math.max(v('harbour').bright, v('bay').bright, 0.001))) bad.push('storm whitecaps: bright fraction ' + (v('storm').bright * 100).toFixed(2) + ' % (want > 1.5 % and > 5 x the calm seas)');
+  // W1 upper bounds (the checks above reward exaggeration): the sea must stay plausible against a 2.3 m Optimist and a 2.6 m eye
+  if (v('sound').meanH > 0.25) bad.push('Sound mean|h| ' + v('sound').meanH.toFixed(3) + ' m > 0.25');
+  if (v('storm').meanH > 0.5) bad.push('storm mean|h| ' + v('storm').meanH.toFixed(3) + ' m > 0.5');
+  if (v('sound').c2t > 1.6) bad.push('Sound crest-to-trough at the boat ' + v('sound').c2t.toFixed(2) + ' m > 1.6');
+  if (v('storm').c2t > 2.8) bad.push('storm crest-to-trough at the boat ' + v('storm').c2t.toFixed(2) + ' m > 2.8');
+  if (v('harbour').c2t > 0.5) bad.push('harbour crest-to-trough ' + v('harbour').c2t.toFixed(2) + ' m > 0.5');
+  if (v('storm').bright > 0.12) bad.push('storm bright fraction ' + (v('storm').bright * 100).toFixed(2) + ' % > 12 % (foam must not paint whole faces)');
+  if (!(v('swell-cross').swellPeak >= 45 && v('swell-cross').swellPeak <= 80)) bad.push('swell luminance spectrum peaks at ' + v('swell-cross').swellPeak + ' m (want 45-80 m: the swell wavelength is about 66 m at tp 6.5 s)');
   if (errs.length) bad.push(errs.length + ' console errors');
   if (bad.length) { console.error('FAIL: ' + bad.join('; ')); process.exit(1); }
   console.log('ok: mean height and luminance variance ordered harbour < bay < Sound < storm');

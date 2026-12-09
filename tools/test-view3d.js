@@ -442,6 +442,20 @@ async function wavesLatticeNodeTests(W) {
     const o = w.sample(sound.x, sound.y, { hs: 0, white: 0, dir: 0 }); ok(o.white <= 0.5, 'reducedMotion: sample().white <= 0.5 (' + o.white.toFixed(2) + ')');
     red = false; w.update(0.01); ok(Math.abs(w.ampAt(sound.x, sound.y)[5] - A1[5]) < 1e-12, 'reducedMotion off restores the amplitudes'); }
 
+  // W1: the view's visual gain (1.3 wind sea, 1.3 swell, as view3d/index.js sets it) keeps the sea plausible against a 2.3 m Optimist: steepness a*k <= 0.18 on every component,
+  // visual Hs (4 sigma of the component sum, swell included: 0.75 m in the Sound before the gain) <= 0.3 m harbour, <= 1.0 m Sound at 14 kn, <= 1.7 m storm at 22 kn, and ordered
+  { const hsOf = (w, at) => { const A = w.ampAt(at.x, at.y); let q = 0; for (let i = 0; i < A.length; i++) q += A[i] * A[i] / 2; return 4 * Math.sqrt(q); };
+    const steep = w => { const A = w.ampAt(sound.x, sound.y); let m = 0; for (let i = 0; i < A.length; i++) m = Math.max(m, A[i] * w.a[i * 4 + 2]); return m; };
+    const mk = (deg, kn, extra, at) => { const { w } = mkWaves(mkWind(deg, kn), extra); w.setVisualGain(1.3, 1.3); w.update(0.001); return { w, at }; };
+    const H = mk(0, 8, { venue: 'harbor' }, basin), B = mk(0, 12, { venue: 'bay' }, bay), So = mk(0, 14, { venue: 'sound' }, sound), St = mk(0, 22, { venue: 'sound', k: 1.25 }, sound);
+    const hs = [H, B, So, St].map(x => hsOf(x.w, x.at));
+    ok(hs[0] < hs[1] && hs[1] < hs[2] && hs[2] < hs[3], 'W1: visual Hs ordered harbour < bay < Sound < storm (' + hs.map(v => v.toFixed(2)).join(' < ') + ' m)');
+    ok(hs[0] <= 0.3 && hs[2] <= 1.0 && hs[2] >= 0.45 && hs[3] <= 1.7 && hs[3] >= 0.9, 'W1: visual Hs bounded: harbour <= 0.3, Sound 0.45-1.0, storm 0.9-1.7 m (' + hs.map(v => v.toFixed(2)).join(', ') + ')');
+    ok([H, B, So, St].every(x => steep(x.w) <= 0.18 + 1e-9), 'W1: steepness a*k of every component <= 0.18 (' + [H, B, So, St].map(x => steep(x.w).toFixed(3)).join(', ') + ')');
+    // the visual gain is the one factor between the spec amplitudes and the drawn ones: unit gain returns the spec numbers
+    const u = mk(0, 14, { venue: 'sound' }, sound); u.w.setVisualGain(1, 1); u.w.update(0.001);
+    ok(hsOf(So.w, sound) > hsOf(u.w, sound) && hsOf(So.w, sound) < 2 * hsOf(u.w, sound), 'W1: the gain raises the Sound Hs, but by less than a factor 2 (' + hsOf(u.w, sound).toFixed(2) + ' -> ' + hsOf(So.w, sound).toFixed(2) + ' m)'); }
+
   // before the lattice is warm: a 1 x 1 uniform lattice; then the real one arrives through the time-sliced warm (a clock that ticks 0.5 ms per read)
   { S.reset(); const wind = mkWind(120, 14), sea = S.bind(wind, { venue: 'sound', seed: 5 }), w = new W.Waves(sea, wind); w.setReference(sound.x, sound.y);
     ok(w.lat.nx === 1 && w.lat.ny === 1 && !w.lat.id, 'before the sea is warm the lattice is 1 x 1 (uniform fetch fallback)');
