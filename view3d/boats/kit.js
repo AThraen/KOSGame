@@ -14,6 +14,10 @@
 // Boat-local frame: origin mid-hull on the waterline, -Z = bow, +X = starboard, +Y = up.
 import * as THREE from '../vendor/three.module.min.js';
 import { stretch, hullPose, sailState, createCockpitBody, createBodyPoser } from '../rig.js';
+import { createSailor, looksFor, poseAnchors, newAnchors, newTargets, newPoseState, helmHike, crewSide, crossing, lodFor } from '../sailors/index.js';
+
+// The classes whose crews are skinned sailors (R8a); the others keep crewFigure until R8b / R8c.
+const SAILOR_CLASSES = { tera: 1, ilca: 1, zest: 1, feva: 1 };
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
@@ -605,13 +609,33 @@ export function buildDinghy(opts, M) {
   const spec = Object.assign({}, M.body, { vestColor: col.trim, showHead: true });
   const poser = isPlayer ? null : createBodyPoser(spec);
   const cockpit = isPlayer ? createCockpitBody(boat, spec) : null;
-  const fig = isPlayer ? null : crewFigure({ vest: col.trim, cap: col.trim });
-  if (fig) boat.add(fig.group);
+  const useSailors = !!SAILOR_CLASSES[M.id];
+  const tillerInfo = { y: (M.tillerY || 0.36) + 0.02, z: rudderPivot.position.z, len: tl };
+  const jibA = { boom: 0 }, aview = { poser: null, tiller: tillerInfo, jibSt: jibA, hoist: 0 };
+  /** A sailor-backed crew member with the crewFigure interface: group, setPose(p, b, dt, hoist), dispose; role 'helm' -> helmHike, 'crew' -> crewSide; crossing is a layer over both. */
+  function sailorFig(index, role) {
+    const look = looksFor({ cls: M.id, index, isPlayer: false, sailNo: b0.sailNo, trim: col.trim });
+    const sailor = createSailor({ look, firstPerson: false }), A = newAnchors(), T = newTargets(), st = newPoseState(), solve = role === 'helm' ? helmHike : crewSide;
+    boat.add(sailor.group);
+    return {
+      group: sailor.group, sailor, look, T, A, st, err: 0,
+      setPose(p, b, dt, hoist) {
+        if (!sailor.group.visible) return;
+        aview.poser = p; aview.hoist = hoist || 0;
+        poseAnchors(b, aview, R, A); solve(T, A, b, look, st, dt); crossing(T, A, b, look, st, dt);
+        this.err = sailor.setPose(T, dt);
+      },
+      dispose() { sailor.dispose(); },
+    };
+  }
+  const fig = isPlayer ? null : (useSailors ? sailorFig(0, 'helm') : crewFigure({ vest: col.trim, cap: col.trim }));
+  if (fig && !fig.sailor) boat.add(fig.group);
+  const playerLook = isPlayer && useSailors ? looksFor({ cls: M.id, index: 0, isPlayer: true, profile: opts.sailor && opts.sailor.profile, sailNo: b0.sailNo, trim: col.trim }) : null; // the player's own look (drawn by the first-person body in R8c)
   const CAPS = [0xf4f4f0, 0x2b3f6b, 0xd2d6da], SKINS = [0xd9a58a, 0xe2b48f, 0xb98563];
   const crewSpecs = M.crews || (M.crew2 ? [Object.assign({ kind: KR ? 'hoist' : 'deck' }, M.crew2)] : []);
   const extras = crewSpecs.map((cs, i) => {
-    const e = { spec: cs, poser: createBodyPoser(cs), fig: crewFigure({ vest: col.trim, cap: CAPS[i % 3], skin: SKINS[i % 3] }), st: { crouch: 0, fwd: 0, hoistT: 0, spi: false, trap: 1 }, pose: null };
-    boat.add(e.fig.group);
+    const e = { spec: cs, poser: createBodyPoser(cs), fig: useSailors ? sailorFig(i + 1, 'crew') : crewFigure({ vest: col.trim, cap: CAPS[i % 3], skin: SKINS[i % 3] }), st: { crouch: 0, fwd: 0, hoistT: 0, spi: false, trap: 1 }, pose: null };
+    if (!e.fig.sailor) boat.add(e.fig.group);
     return e;
   });
   const shiftPose = (p, k, dy, dz) => {
@@ -698,11 +722,12 @@ export function buildDinghy(opts, M) {
   function updateCrew2(b, st, t, dt) {
     let h2 = null, wireOn = false;
     trapW = 0;
+    if (JIB) { const sd = Math.abs(b.jibAng || 0) > 0.03 ? Math.sign(b.jibAng) : st.side; jibA.boom = b.jibLuffing ? -sd * 0.1 : (b.jibAng || 0); } // the jib angle the crew's hands follow (this frame's, as updateSloop sets it)
     for (let i = 0; i < extras.length; i++) {
       const e = extras[i];
       e.pose = crewPose(e, b, dt);
       if (turtleK > 0.02) floatCrew(e.pose, i + 1, smooth01(0.2, 0.9, turtleK));
-      e.fig.setPose(e.pose);
+      e.fig.setPose(e.pose, b, dt, e.st.fwd);
       if (i === 0) h2 = e.pose.sheetHand;
       if (TRAP && e.spec.kind === 'trap' && turtleK < 0.02 && trapW > 0.04) wireOn = true;
     }
@@ -752,12 +777,14 @@ export function buildDinghy(opts, M) {
       if (kiteState !== 'packed') { stretch(kiteSheet, kClew, p1.set(0, 0.3, 0.55)); kiteSheet.visible = true; } else kiteSheet.visible = false;
     }
   }
+  const sailors = [fig, ...extras.map(e => e.fig)].filter(f => f && f.sailor).map(f => f.sailor);
   const view = {
     root, pose: null, head, tiller: tillerEnd, isPlayer, lod: false, ghost: false, slam: 0, info: null,
     setHull(c) { mats.hull.color.set(c); lod.children[0].material.color.set(c); },
     setSailNo(text) { SAIL.setNumber(text); },
-    setGhost(on) { if (on === ghostOn) return; ghostOn = on; view.ghost = on; ghostTree(root, on); },
-    setCrewMood() { /* the shared kit boats have no swamped look (the RIB missions use the Optimist) */ },
+    setGhost(on) { if (on === ghostOn) return; ghostOn = on; view.ghost = on; ghostTree(root, on); sailors.forEach(sl => sl.setGhost(on)); },
+    /** 'wet' (the Soslag wet meter 0..100) darkens the sailors' clothes through sailor.setWet; every other mood is dry. The sailor-less kit boats have no swamped look. */
+    setCrewMood(mood, w) { const k = mood === 'wet' ? clamp((w || 0) / 100, 0, 1) : 0; view.wet = k * 100; sailors.forEach(sl => sl.setWet(k)); },
     /** The pose points of the last frame: 0 = the helm, 1.. = the other crew; null before the first frame. */
     crewOf(i) { return i === 0 ? lastPose : (extras[i - 1] && extras[i - 1].pose) || null; },
     update(b, dt, ctx) {
@@ -774,6 +801,7 @@ export function buildDinghy(opts, M) {
       if (low !== view.lod) { view.lod = low; lod.visible = low; boat.visible = !low; }
       if (low) { lod.userData.pivot.rotation.y = b.boom || 0; return; }
       const t = ctx.t;
+      if (sailors.length) { const lv = lodFor(ctx.dist || 0, ctx.quality, false), sh = !!(ctx.quality && ctx.quality.shadows); for (const sl of sailors) { sl.setLod(lv); sl.mesh.castShadow = sh; } }
       if (cockpit) {
         const sp = cockpit.pose(b, dt); head.copy(sp.head); lastPose = sp;
         const st = updateRig(b, t, { sheet: sp.sheetHand });
@@ -782,7 +810,7 @@ export function buildDinghy(opts, M) {
       } else {
         const sp = poser.pose(b, dt); lastPose = sp;
         if (turtleK > 0.02) floatCrew(sp, 0, smooth01(0.2, 0.9, turtleK));
-        fig.setPose(sp);
+        fig.setPose(sp, b, dt, 0);
         const st = updateRig(b, t, { sheet: sp.sheetHand });
         updateHelm(b.rudder || 0, { tiller: sp.tillerHand }, sp.sg);
         updateCrew2(b, st, t, dt);
@@ -795,7 +823,7 @@ export function buildDinghy(opts, M) {
   hullOut.geometry.computeBoundingBox();
   const bb = hullOut.geometry.boundingBox;
   view.info = { id: M.id, length: bb.max.z - bb.min.z, beam: bb.max.x - bb.min.x, mainArea: SAIL.area, jibArea: JIB ? JIB.area : 0, meshArea: () => { SAIL.update(Object.assign(sailState0(), {}), 0); return SAIL.meshArea(); }, jibMeshArea: () => { if (!JIB) return 0; JIB.update(sailState0(), 0); return JIB.meshArea(); }, mastTop, boomLen, sail: SAIL, jib: JIB, board: boardMesh,
-    crew: R.crew.length, figures: (fig ? 1 : 0) + extras.length, kite: KITE, kiteArea: KR ? KR.area : 0, kiteKind: KR ? KR.kind : null, kiteState: () => kiteState, kiteFlatArea: () => kiteArea, kiteBag: bag, sprit, jibMesh: JIB ? JIB.meshes[0] : null,
+    crew: R.crew.length, figures: (fig ? 1 : 0) + extras.length, sailors, playerLook, sailorFigs: () => [fig, ...extras.map(e => e.fig)].filter(f => f && f.sailor), kite: KITE, kiteArea: KR ? KR.area : 0, kiteKind: KR ? KR.kind : null, kiteState: () => kiteState, kiteFlatArea: () => kiteArea, kiteBag: bag, sprit, jibMesh: JIB ? JIB.meshes[0] : null,
     trapeze: TRAP, trapWire, crewGroups: [fig && fig.group, ...extras.map(e => e.fig.group)].filter(Boolean), cockpitBody: cockpit ? cockpit.body : null, mats, keel: keelFin, rudder: blade, coachroof: !!M.coachroof, turtle: () => turtleK, heelLimit, rootGroup: boat, maxHeelFlog: () => maxHeelFlog };
   return view;
 }

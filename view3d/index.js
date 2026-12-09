@@ -36,6 +36,8 @@ let mapOn = true; // the minimap's M toggle, kept for the rest of the session
 const HAZE = 0xb7c9d6, STORM_FOG = 0x56606c;
 const STORM_COL = new THREE.Color(STORM_FOG), WHITE_COL = new THREE.Color(0xffffff);
 const clamp01 = v => (v < 0 ? 0 : v > 1 ? 1 : v);
+// The player's profile for the sailor look (age and avatar), read locally only; a missing or throwing KOS.Storage.profile() gives null and the seeded look.
+const guardedProfile = () => { try { const K = globalThis.KOS; return K && K.Storage && K.Storage.profile ? K.Storage.profile() : null; } catch (e) { return null; } };
 const SUN_AZ = 245, SUN_EL = 33;
 // the night preset (spec 7.3, M8a): sun 8 degrees down (the sky is baked for it the first time it is needed), sun x0.05, hemisphere x0.25 and blue, dark denser fog, a moon
 // directional light x0.18 so hulls keep their shape, 800 stars (high only), a moon streak on the water, the lantern (feed.lantern { r, color }: one PointLight at high and med, a glow sprite + vignette at low)
@@ -202,7 +204,7 @@ export function create(host, feed, opts) {
   function boatView(b, isMe) {
     let v = views.get(b);
     if (!v) {
-      v = { model: makeBoat(b, { isPlayer: isMe, index: views.size }), wake: null, spray: null };
+      v = { model: makeBoat(b, { isPlayer: isMe, index: views.size, sailor: isMe ? { profile: guardedProfile } : null }), wake: null, spray: null };
       if (renderer.shadowMap.enabled) v.model.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
       scene.add(v.model.root);
       views.set(b, v);
