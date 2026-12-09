@@ -5,6 +5,7 @@
 // palette order = the vertex `part` of body.js: skin, jacket, trousers, shoes and gloves, headgear, hair, accent, dark.
 
 export const SKIN = ['#ffdfc4', '#f6c39f', '#e0a37a', '#c68154', '#8d5a36', '#5c3a24']; // = KOS.UI.AVATAR.skin
+export const SKIN_NPC = ['#f7d2b1', '#efbf98', '#dba577', '#be8456', '#8d5a36', '#5c3a24']; // the AI crews' tones: the same six, the two palest a touch warmer so a face never reads as a white oval in the sun
 export const HAIR = ['#2b1d14', '#5a3720', '#8a4b2a', '#c9772f', '#e8c170', '#f3e3b0', '#b8b8c0', '#ff6f91', '#4fa3ff']; // = AVATAR.hair
 export const JACKET = ['#ff7a3d', '#ffb547', '#e8323c', '#18a957', '#49c6f2', '#2b6cb0', '#7b5cff', '#ff6f91', '#1d2433', '#f5f5f5']; // = AVATAR.jacket (kids)
 export const JACKET_ADULT = ['#1d2a44', '#b02a2e', '#1c1f24', '#6b7480', '#e8741c']; // navy, red, black, grey, orange
@@ -18,10 +19,10 @@ export const HAIR_STYLES = ['short', 'long', 'curly', 'bun', 'cap'];
 
 /** Per class: the builds it accepts (the first is the default), the figure height per crew number (the anchor height H_anchor, spec 8.3) and the clothing. */
 export const CLASSES = {
-  opti: { builds: ['kid', 'youth'], H: [1.30], gear: 'bucket' },
-  tera: { builds: ['kid', 'youth'], H: [1.45], gear: 'cap' },
-  feva: { builds: ['youth'], H: [1.50, 1.55], gear: 'cap' },
-  zest: { builds: ['youth'], H: [1.50, 1.50], gear: 'cap' },
+  opti: { builds: ['kid', 'youth'], H: [1.30], gear: 'cap|helmet' },
+  tera: { builds: ['kid', 'youth'], H: [1.45], gear: 'cap|helmet' },
+  feva: { builds: ['youth'], H: [1.50, 1.55], gear: 'cap|helmet' },
+  zest: { builds: ['youth'], H: [1.50, 1.50], gear: 'cap|helmet' },
   ilca: { builds: ['youth'], H: [1.70], gear: 'cap?', shorts: true },
   '29er': { builds: ['youth'], H: [1.70, 1.75], gear: 'helmet', wetsuit: true },
   hboat: { builds: ['adult', 'youth'], H: [1.75, 1.75, 1.75], gear: 'cap', grey: [0] },
@@ -44,7 +45,7 @@ const hex = c => (typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c) ? c.toLow
 export const NPC_PALETTES = 48;
 export function npcPalette(id, adult) {
   const i = ((id % NPC_PALETTES) + NPC_PALETTES) % NPC_PALETTES, a = i % 6, b = (i / 6) | 0, J = adult ? JACKET_ADULT : JACKET;
-  return { skin: SKIN[a], jacket: J[(a * 3 + b * 7) % J.length], trousers: TROUSERS[(a + b) % TROUSERS.length], hair: HAIR[(a * 5 + b * 3 + 1) % 7], shoes: SHOES[(a + b) % 2] };
+  return { skin: SKIN_NPC[a], jacket: J[(a * 3 + b * 7) % J.length], trousers: TROUSERS[(a + b) % TROUSERS.length], hair: HAIR[(a * 5 + b * 3 + 1) % 7], shoes: SHOES[(a + b) % 2] };
 }
 
 // ------------------------------------------------------------------ the profile reader
