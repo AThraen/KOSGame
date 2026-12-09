@@ -20,10 +20,11 @@ function foamTexture() {
 
 // opts.big (M4: the RIB and other power craft): wider arms, a longer trail (life 4.6 s, 64 samples) and a prop-wash patch behind the stern (kind 2, shown while boatState.wash > 0).
 // opts.scale multiplies every width (a 60 m ferry draws a bigger wake than a dinghy). boatState.size (default 1) widens the arms and the centre trail of that moment's samples (a planing RIB).
+const sstep = (e0, e1, x) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
 export function createWake(scene, waves, opts) {
   opts = opts || {};
   const big = !!opts.big, scale = opts.scale || 1;
-  const N = big ? 64 : 48, NW = 14, LIFE = big ? 4.6 : 3.2;
+  const dk = big ? 2.5 : 1, N = big ? 64 : 48, NW = 14, LIFE = big ? 4.6 : 3.2;
   const hist = []; // {x, z, h (heading), v (speed m/s), age, s (size)}
   const tex = foamTexture();
   const ribbons = (big ? [0, -1, 1, 2] : [0, -1, 1]).map(kind => {
@@ -70,9 +71,10 @@ export function createWake(scene, waves, opts) {
         const strength = Math.min(1, p.v / 1.8);
         const sz = scale * (big ? 1.5 * p.s : 1);
         let a;
-        if (r.kind === 0) { w = (0.32 + p.age * 0.16) * sz; a = 0.3 * life * strength; }
+        const fadeTrail = 1 - sstep(14 * dk, 30 * dk, dist), fadeArm = 1 - sstep(10 * dk, 24 * dk, dist); // W1: the wake dies out over 15-25 m behind the transom instead of running to the bottom of the frame as two ruled lines
+        if (r.kind === 0) { w = (0.32 + p.age * 0.16) * sz; a = 0.3 * life * strength * fadeTrail; }
         else if (r.kind === 2) { w = (0.3 + i * 0.05) * scale * (0.7 + 0.3 * size); a = 0.6 * wash * Math.max(0, 1 - i / NW); } // churned water right behind the transom
-        else { const off = r.kind * (0.45 * sz + dist * ARM * (big ? 1.1 + 0.4 * (p.s - 1) : 1)); cx += rx * off; cz += rz * off; w = (0.08 + p.age * 0.1) * sz; a = 0.25 * life * life * strength; if (hist[i] && i < r.n - 1 && a > 0.004) spread = Math.max(spread, Math.abs(off) + w); }
+        else { const off = r.kind * (0.45 * sz + dist * ARM * (big ? 1.1 + 0.4 * (p.s - 1) : 1)); cx += rx * off; cz += rz * off; w = (0.08 + p.age * 0.1) * sz; a = 0.25 * life * life * strength * fadeArm; if (hist[i] && i < r.n - 1 && a > 0.004) spread = Math.max(spread, Math.abs(off) + w); }
         if (i === r.n - 1 || !hist[i]) a = 0;
         const y = waves.height(cx, cz, t) + 0.02;
         pos.setXYZ(i * 2, cx - rx * w, y, cz - rz * w);

@@ -302,6 +302,7 @@ async function cameraNodeTests() {
 // R3a: the pure formula seaAmp(p) against a literal table (spec 2.2), and the Waves wrapper's height as the plain sum of those amplitudes
 async function wavesNodeTests() {
   const W = await loadEsm('view3d/waves.js');
+  { const g = W.seaGLSL(10); ok(g.includes('float seaFoot = 0.0;') && g.includes('seaFoot / waveB[i].w') && g.includes('vec2 seaSwellG'), 'W1: seaGLSL fades components by seaFoot (default 0: the JS height() is unchanged) and exposes the swell slope'); }
   ok(W.WAVE_TABLE.wind.lam.length === 8 && W.WAVE_TABLE.swell.a.length === 2 && W.SEA_UNIFORM_NAMES.includes('waveA') && /waveHS/.test(W.seaGLSL(10)) && /waveA\[10\]/.test(W.seaGLSL(10)), 'waves.js exports WAVE_TABLE (8 + 2), SEA_UNIFORM_NAMES and seaGLSL(10)');
   const LIT = [ // [params, amplitudes]: Sound 10 kn, harbour basin 10 kn, Sound 22 kn (hand-run of spec 2.2, rounded to 1e-5)
     [{ U: 5.144, kGain: 1.5, Fp: 18000, hsS: 0.35, hsCap: 2.5 }, [0, 0, 0.13644, 0.09985, 0.06344, 0.03994, 0.0235, 0.0141, 0.10605, 0.0637]],
@@ -452,6 +453,12 @@ async function wavesLatticeNodeTests(W) {
     ok(hs[0] < hs[1] && hs[1] < hs[2] && hs[2] < hs[3], 'W1: visual Hs ordered harbour < bay < Sound < storm (' + hs.map(v => v.toFixed(2)).join(' < ') + ' m)');
     ok(hs[0] <= 0.3 && hs[2] <= 1.0 && hs[2] >= 0.45 && hs[3] <= 1.7 && hs[3] >= 0.9, 'W1: visual Hs bounded: harbour <= 0.3, Sound 0.45-1.0, storm 0.9-1.7 m (' + hs.map(v => v.toFixed(2)).join(', ') + ')');
     ok([H, B, So, St].every(x => steep(x.w) <= 0.18 + 1e-9), 'W1: steepness a*k of every component <= 0.18 (' + [H, B, So, St].map(x => steep(x.w).toFixed(3)).join(', ') + ')');
+    // W1: the hull sits on the drawn surface: the nine hull samples of layers/common.js ride() (an Optimist-sized hull, 2.3 x 1.1 m, heading north) over a minute, in the four gained seas: the water never stands more than 22 cm
+    // above the least-squares hull plane at a sample point (the Optimist's draught is of that order; chop shorter than the hull cannot be followed by any plane), and the plane's own heave stays within the sea's crest-to-trough
+    { const SZ = [-1, -0.5, 0, 0.5, 1, -0.5, -0.5, 0.5, 0.5], SX = [0, 0, 0, 0, 0, -1, 1, -1, 1], hl = 1.15, hw = 0.55; let szz = 0, sxx = 0; for (let i = 0; i < 9; i++) { szz += (SZ[i] * hl) ** 2; sxx += (SX[i] * hw) ** 2; }
+      const misfit = x => { let worst = 0, lo = 1e9, hi = -1e9, plo = 1e9, phi = -1e9; for (let q = 0; q < 240; q++) { const t = q * 0.25, hh = []; let sh = 0, sz = 0, sx = 0; for (let i = 0; i < 9; i++) { const z = SZ[i] * hl, a = SX[i] * hw, h = x.w.height(x.at.x + a, x.at.y + z, t); hh.push(h); sh += h; sz += z * h; sx += a * h; } const m = sh / 9; plo = Math.min(plo, m); phi = Math.max(phi, m); lo = Math.min(lo, hh[2]); hi = Math.max(hi, hh[2]); for (let i = 0; i < 9; i++) worst = Math.max(worst, hh[i] - (m + sz / szz * SZ[i] * hl + sx / sxx * SX[i] * hw)); } return { worst, c2t: hi - lo, heave: phi - plo }; };
+      const ms = [H, B, So, St].map(misfit);
+      ok(ms.every(m => m.worst <= 0.22) && ms.every(m => m.heave <= m.c2t + 1e-9), 'W1: the hull plane follows the drawn surface in the four seas: worst misfit ' + ms.map(m => (m.worst * 100).toFixed(1)).join(', ') + ' cm (<= 22), heave within the crest-to-trough ' + ms.map(m => m.c2t.toFixed(2)).join(', ') + ' m'); }
     // the visual gain is the one factor between the spec amplitudes and the drawn ones: unit gain returns the spec numbers
     const u = mk(0, 14, { venue: 'sound' }, sound); u.w.setVisualGain(1, 1); u.w.update(0.001);
     ok(hsOf(So.w, sound) > hsOf(u.w, sound) && hsOf(So.w, sound) < 2 * hsOf(u.w, sound), 'W1: the gain raises the Sound Hs, but by less than a factor 2 (' + hsOf(u.w, sound).toFixed(2) + ' -> ' + hsOf(So.w, sound).toFixed(2) + ' m)'); }
@@ -846,6 +853,7 @@ async function partB() {
         waves.warmMs = 1e9; waves.attach(THREE); waves.update(0.016);
         if (!waves.lat.id) return { fail: 'the lattice did not arrive for ' + dirDeg };
         latDims = waves.lat.nx + 'x' + waves.lat.ny;
+        if (kn === 18) { waves.setVisualGain(1.3, 1.3); waves.update(0.001); } // W1: one wind with the view's visual gain (steepness cap and the 3..12 m ramp) in both paths
         bindU(waves);
         const ds = [];
         for (const t of [0, 3.7, 41.3]) ds.push(compare(waves, t).toFixed(5));

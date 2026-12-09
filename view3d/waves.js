@@ -92,6 +92,8 @@ export function seaGLSL(n) {
   uniform sampler2D seaB;
   uniform float wTime;
   uniform vec3 camPos;
+  float seaFoot = 0.0; // W1: the size (m) of one pixel (fragment) or one grid cell (vertex) here: components shorter than about 3 of these are faded out, they only alias into moire rings (0 = none faded: the JS height())
+  vec2 seaSwellG = vec2(0.0); // W1: and its slope (dh/dx, dh/dz): the shader tilts the shading normal a little extra with it so the long bands show at grazing angles
   float seaSwellH = 0.0; // W1: the swell's own height at the last waveHSFE point (m, the water shader shades the long bands with it)
   // (fetch m, swell exposure) at a point: NEAREST texels, the bilinear and the sector blend done by hand (JS: Waves.ampAt, same order)
   vec2 seaFE(vec2 p) {
@@ -154,18 +156,21 @@ export function seaGLSL(n) {
     seaAmps(fe, A);
     vec3 r = vec3(0.0);
     float sw = 0.0;
+    vec2 sg = vec2(0.0);
     for (int i = 0; i < ${n}; i++) {
       vec4 a = waveA[i];
       float ph = a.z * dot(a.xy, p) - waveB[i].x * wTime + waveB[i].y;
-      float amp = A[i] * fadeK;
+      float amp = A[i] * fadeK * (1.0 - smoothstep(0.12, 0.45, seaFoot / waveB[i].w));
       float sh = amp * sin(ph);
       r.x += sh;
       if (i >= ${NW}) sw += sh;
       float c = amp * a.z * cos(ph);
       r.y += c * a.x;
       r.z += c * a.y;
+      if (i >= ${NW}) sg += vec2(c * a.x, c * a.y);
     }
     seaSwellH = sw;
+    seaSwellG = sg;
     return r;
   }
   vec3 waveHS(vec2 p, float fadeK) { return waveHSFE(p, fadeK, seaFE(p)); }
