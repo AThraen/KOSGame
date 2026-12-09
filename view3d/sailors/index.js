@@ -13,7 +13,7 @@ import { geometryKey } from './looks.js';
 import { solveFigure, newIkState } from './ik.js';
 
 export { looksFor, geometryKey, hash, CLASSES, NPC_PALETTES } from './looks.js';
-export { poseAnchors, newAnchors, newTargets, newPoseState, poseFor, POSES, helmHike, railSit } from './poses.js';
+export { poseAnchors, newAnchors, newTargets, newPoseState, poseFor, POSES, helmHike, railSit, crewSide, crossing } from './poses.js';
 export { solveTwoBone, solveFigure, STRETCH } from './ik.js';
 export { BUILDS } from './skeleton.js';
 
@@ -133,7 +133,7 @@ export function createSailor(o) {
     get lod() { return lod; },
     /** Solve the figure to the targets (poses.newTargets()); at LOD 1 / 2 only 30 / 15 times a second. Returns the largest end-effector error in figure metres (0 when skipped or reached). */
     setPose(T, dt) {
-      if (disposed) return 0;
+      if (disposed || !group.visible) return 0;
       acc += dt;
       const hz = LOD_HZ[Math.min(lod, 2)];
       if (solved && hz > 0 && acc < 1 / hz) return 0;

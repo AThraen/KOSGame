@@ -15,6 +15,8 @@
 // mastFoot: [x, y, z], hoist }. Every part is optional: a pose only reads what it lists in POSES[name].targets. R is the class row (R.boomY, R.boom, R.mastZ, R.jib).
 // Each pose fills the IK targets (newTargets): the hand and foot targets are the anchors; the tests assert that they are finite and reached within 4 cm.
 
+import { BUILDS } from './skeleton.js';
+
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const V = () => ({ x: 0, y: 0, z: 0 });
@@ -38,7 +40,7 @@ export function newTargets() {
 }
 
 /** A fresh per-figure pose state (a clock, the role). */
-export function newPoseState() { return { t: 0, role: null }; }
+export function newPoseState() { return { t: 0, role: null, cw: 0 }; }
 
 /** Fill `out` (newAnchors()) from the physics boat b, the anchor source `view` and the class row R. Allocation-free. */
 export function poseAnchors(b, view, R, out) {
@@ -128,6 +130,79 @@ export function helmHike(T, A, b, look, st, dt) {
   return T;
 }
 
+/**
+ * Pull every hand target that lies beyond the arm's reach back to `REACH_K` of the reach from the (estimated) shoulder, along the line to the shoulder: the hand then holds the sheet or the boom as near as the
+ * arm allows and the IK reaches the target exactly (a hiking crew at full hike sits further from the sheet block than a real arm is long; the old cylinders just stretched). The shoulder is the neck base
+ * (the head anchor less the neck and half a head) one shoulder half-width to the side.
+ */
+export const REACH_K = 0.9;
+const SHO = V();
+export function limitReach(T, look) {
+  const bd = (look && BUILDS[look.build]) || BUILDS.youth, sc = look && look.H ? look.H / bd.Hreal : 1, rx = Math.cos(T.yaw), rz = Math.sin(T.yaw);
+  const R = (bd.upper + bd.fore + bd.hand * 0.5) * sc * 1.06 * REACH_K, ny = T.head.y - (bd.neck + bd.head * 0.5) * sc - 0.03 * sc;
+  for (let i = 0; i < 2; i++) {
+    if (!T.handOn[i]) continue;
+    const sg = i ? 1 : -1, h = T.hand[i];
+    set(SHO, T.head.x + rx * sg * bd.sw * sc, ny, T.head.z + rz * sg * bd.sw * sc);
+    const dx = h.x - SHO.x, dy = h.y - SHO.y, dz = h.z - SHO.z, d = Math.hypot(dx, dy, dz);
+    if (d > R) { const k = R / d; h.x = SHO.x + dx * k; h.y = SHO.y + dy * k; h.z = SHO.z + dz * k; }
+  }
+}
+
+/** crewSide: feva / zest crew (29er crew in the boat, R8b). Seated on the side deck and leaning out with the hike, both hands on the jib sheet (held a hand's breadth apart, 0.2 and 0.45 m
+ *  from the crew's own sheet point towards the clew, which follows b.jibAng), legs inside with the feet on the sole; the head looks at the jib, then ahead. */
+export function crewSide(T, A, b, look, st, dt) {
+  const s = A.sg, hike = clamp(A.hike || 0, 0, 1);
+  st.t += dt;
+  T.yaw = -s * 0.2;
+  cp(T.hip, A.hip); cp(T.head, A.head);
+  T.arch = 0.35 + 0.45 * hike;
+  if (A.has.jibClew) twoHands(T, A.jibHand, A.jibHand2); else twoHands(T, A.sheetHand, A.tillerHand);
+  legs(T, A);
+  limitReach(T, look);
+  glance(T, st, s * 0.15, -s * 0.5, 6);
+  T.ponyDrive = clamp((b.heel || 0) * 2, -1, 1);
+  T.elbowOut = 0.5; T.footYaw = 0;
+  return T;
+}
+
+// ------------------------------------------------------------------ crossing (a layer over any pose)
+export const CROSS_BEND = 35 * Math.PI / 180, CROSS_KNEE = 40 * Math.PI / 180, CROSS_IN = 0.2, CROSS_OUT = 0.3, CROSS_SIDE = 0.9;
+const TC = newTargets();
+/**
+ * crossing: a layer applied AFTER the base pose of every class. While the poser's |side| < 0.9 (mid tack or gybe; A.side is its sideF) the weight st.cw rises in 0.2 s and falls in 0.3 s
+ * (smoothstepped). At full weight: the torso is bent forward 35 degrees about the hip (the head anchor goes to a point 35 degrees forward of the vertical at the figure's own hip-to-eye length, so the head ducks under the boom), the knees are
+ * flexed 40 degrees (the hip sinks towards the feet by the chord 1 - cos(20 deg) of the leg, the knees go forward), the hand on the boom side holds the boom (boomHand: 0.45 along the boom at R.boomY)
+ * and the other hand is on the gunwale. Returns the weight.
+ */
+export function crossing(T, A, b, look, st, dt) {
+  const act = !b.capsized && A.has.boomHand && Math.abs(A.side) < CROSS_SIDE ? 1 : 0;
+  st.cw = clamp(st.cw + clamp(act - st.cw, -dt / CROSS_OUT, dt / CROSS_IN), 0, 1);
+  if (Math.abs(act - st.cw) < 1e-9) st.cw = act;
+  const w = st.cw;
+  if (w <= 1e-4) return 0;
+  const e = sstep(0, 1, w), bd = (look && BUILDS[look.build]) || BUILDS.youth, sc = look && look.H ? look.H / bd.Hreal : 1;
+  const fx = Math.sin(T.yaw), fz = -Math.cos(T.yaw);
+  const D = (bd.torso + bd.neck + bd.head * 0.5) * sc * 0.97; // the real hip-to-eye length of the figure (the poser's own duck already shortened the anchor distance: the bend replaces it)
+  const sn = Math.sin(CROSS_BEND), cs = Math.cos(CROSS_BEND);
+  T.head.x += (T.hip.x + fx * sn * D - T.head.x) * e; T.head.y += (T.hip.y + cs * D - T.head.y) * e; T.head.z += (T.hip.z + fz * sn * D - T.head.z) * e;
+  const leg = (bd.thigh + bd.shin) * sc, drop = leg * (1 - Math.cos(CROSS_KNEE / 2)) * e;
+  T.hip.y -= drop; T.head.y -= drop;
+  for (let i = 0; i < 2; i++) if (T.kneeOn[i]) { T.knee[i].x += fx * 0.1 * e; T.knee[i].z += fz * 0.1 * e; T.knee[i].y -= drop * 0.5; }
+  set(PUMP, A.hip.x + A.sg * 0.25, A.hip.y + 0.05, A.hip.z - 0.2); // the gunwale
+  const rx = Math.cos(T.yaw), rz = Math.sin(T.yaw);
+  const dB = (A.boomHand.x - T.hip.x) * rx + (A.boomHand.z - T.hip.z) * rz, dG = (PUMP.x - T.hip.x) * rx + (PUMP.z - T.hip.z) * rz;
+  const bi = dB <= dG ? 0 : 1; // the boom hand is the left one when the boom lies left of the gunwale
+  cp(TC.hand[bi], A.boomHand); cp(TC.hand[1 - bi], PUMP);
+  for (let i = 0; i < 2; i++) {
+    const h = T.hand[i], t = TC.hand[i];
+    if (!T.handOn[i]) { cp(h, t); T.handOn[i] = true; continue; }
+    h.x += (t.x - h.x) * e; h.y += (t.y - h.y) * e; h.z += (t.z - h.z) * e;
+  }
+  limitReach(T, look);
+  return w;
+}
+
 /** railSit: hboat helm / jibman / third and j70 crew. Seated on the windward side deck, torso upright and leaning out with the hike, legs inside with the feet on the sole, hands on the tiller extension and
  *  sheet (the helm), the jib sheet (the jibman) or the lifeline (the third). st.role = 'helm' | 'jib' | 'third' (default from look.index). */
 export function railSit(T, A, b, look, st, dt) {
@@ -151,10 +226,10 @@ export function railSit(T, A, b, look, st, dt) {
 export const POSES = {
   helmHike: { status: 'ready', classes: ['opti', 'tera', 'zest', 'feva', 'ilca'], targets: ['tillerGrip', 'sheetHand', 'foot', 'knee', 'hip', 'head'], solve: helmHike },
   railSit: { status: 'ready', classes: ['hboat', 'j70'], targets: ['tillerGrip', 'sheetHand', 'jibHand', 'jibHand2', 'lifeline', 'foot', 'knee', 'hip', 'head'], solve: railSit },
-  crewSide: { status: 'planned', classes: ['feva', 'zest', '29er'], targets: ['jibClew', 'jibClew2', 'foot', 'knee', 'hip', 'head'] },
+  crewSide: { status: 'ready', classes: ['feva', 'zest', '29er'], targets: ['jibHand', 'jibHand2', 'sheetHand', 'foot', 'knee', 'hip', 'head'], solve: crewSide },
   trapeze: { status: 'planned', classes: ['29er'], targets: ['trapGrip', 'trapHook', 'foot', 'knee', 'hip', 'head'] },
   bowHoist: { status: 'planned', classes: ['j70', 'feva'], targets: ['halyard', 'foot', 'knee', 'hip', 'head'] },
-  crossing: { status: 'planned', classes: ['*'], targets: ['boomHand', 'foot', 'knee', 'hip', 'head'] },
+  crossing: { status: 'ready', layer: true, classes: ['*'], targets: ['boomHand', 'foot', 'knee', 'hip', 'head'], solve: crossing },
   floating: { status: 'planned', classes: ['*'], targets: ['hip', 'head', 'foot'] },
   ribStand: { status: 'planned', classes: ['rib'], targets: ['wheelL', 'throttle', 'foot', 'hip', 'head'] },
   ribSit: { status: 'planned', classes: ['rib'], targets: ['wheelL', 'wheelR', 'throttle', 'foot', 'hip', 'head'] },
