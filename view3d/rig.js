@@ -103,7 +103,7 @@ export function hikeBody(o) {
   return {
     head: { x: hx + D * Math.sin(l0), dx: D * (Math.sin(l1) - Math.sin(l0)) + hdx, y: hy + D * Math.cos(l0), dy: D * (Math.cos(l1) - Math.cos(l0)) + hdy, z, dz: o.headDz == null ? 0.05 : o.headDz },
     hip: { x: hx, dx: hdx, y: hy, dy: hdy, z },
-    sheet: o.sheet || hand(0.75, 0.1, -0.3, 0), tiller: o.tiller || hand(1.0, 0.06, -0.1, 0),
+    sheet: o.sheet || hand(0.65, 0.1, -0.2, 0), tiller: o.tiller || hand(0.55, 0.05, -0.1, 0),
     knee: o.knee0, foot: o.foot0, kneeD: d(o.knee0, knee1), footD: d(o.foot0, foot1),
     hipOff: [[0, 0, -0.1], [0, 0, 0.12]],
     shF: [-0.12, -0.3, -0.12], shA: [-0.02, -0.3, 0.18], vest: [0.05, -0.38, 0.02], lean: o.lean || [0.3, 0.6], duck: o.duck == null ? 0.3 : o.duck, dip: o.dip == null ? 0.2 : o.dip,

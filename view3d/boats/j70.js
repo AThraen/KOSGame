@@ -22,8 +22,8 @@ export const ROW = {
 const BODY = railSitBody({
   hb: 1.11, sy: 0.54, z: 1.95, D: 0.7, l1: 28, sole: 0.2,
 });
-const JIBMAN = railSitBody({ hb: 1.1, sy: 0.55, z: 0.4, D: 0.7, l1: 30, sole: 0.2 });
-const MAINMAN = railSitBody({ hb: 1.12, sy: 0.55, z: 1.2, D: 0.7, l1: 30, sole: 0.2 });
+const JIBMAN = railSitBody({ hb: 1.1, sy: 0.55, z: 0.4, D: 0.7, l1: 35, sole: 0.2 });
+const MAINMAN = railSitBody({ hb: 1.12, sy: 0.55, z: 1.2, D: 0.7, l1: 35, sole: 0.2 });
 const BOW = railSitBody({ hb: 0.9, sy: 0.56, z: -1.75, D: 0.7, l1: 24, sole: 0.45, kind: 'hoist', hoistZ: -0.55 });
 
 const M = {

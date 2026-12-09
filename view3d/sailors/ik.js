@@ -128,7 +128,12 @@ export function solveFigure(rig, T, dt) {
     let tx, ty, tz;
     if (T.handOn[i]) { tx = T.hand[i].x * inv; ty = T.hand[i].y * inv; tz = T.hand[i].z * inv; }
     else { const r = (bd.upper + bd.fore) * 0.82; tx = shx + rxv * sgn * 0.05; ty = shy - r; tz = shz + fz * 0.05 - 0.02; }
-    const g = bd.hand * 0.5, pdx = -fx * 0.6 + rxv * sgn * elbowOut, pdy = -0.6, pdz = -fz * 0.6 + rzv * sgn * elbowOut;
+    const g = bd.hand * 0.5, pk = T.poleK || 0;
+    let pdx = -fx * 0.6 + rxv * sgn * elbowOut, pdy = -0.6, pdz = -fz * 0.6 + rzv * sgn * elbowOut;
+    if (pk > 0) { // S1: the elbow bends towards the chest frame's down, back and out (a leaned torso then never throws the elbow up beside the head), blended with the world pole by poleK
+      E1.set(sgn * elbowOut, -0.6, 0.6).applyQuaternion(QCH);
+      pdx += (E1.x - pdx) * pk; pdy += (E1.y - pdy) * pk; pdz += (E1.z - pdz) * pk;
+    }
     // the grip point is the end of a forearm lengthened by half a mitten: solve to it exactly, the wrist is where the forearm itself ends
     solveTwoBone(shx, shy, shz, tx, ty, tz, pdx, pdy, pdz, bd.upper, bd.fore + g, STRETCH, S2);
     if (T.handOn[i]) worst = Math.max(worst, S2.err);

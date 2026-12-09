@@ -566,6 +566,62 @@ async function partA() {
       }
       ok(bad.length === 0, 'Opti body: seat on the deck edge, lean 0 / 30 / 50 degrees at hike 0 / 0.5 / 1 with the head outboard of the gunwale, feet near the centreline with the legs nearly straight, hands in front of the body' + (bad.length ? ' (' + bad.join('; ') + ')' : ''));
     }
+    // S1 review round: arms, cap peak, trapeze hands, keelboat hike. Behaviour on the built boats (the real IK), not a copy of a formula.
+    {
+      const T3 = await loadEsm('view3d/vendor/three.module.min.js'), Body = await loadEsm('view3d/sailors/body.js'), Sk = await loadEsm('view3d/sailors/skeleton.js');
+      const prevDocS1 = globalThis.document, gS1 = new Proxy({}, { get: (t, k) => (k in t ? t[k] : k === 'measureText' ? () => ({ width: 10 }) : k === 'getImageData' ? (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
+      globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => gS1 }) };
+      const optiMod = await loadEsm('view3d/boats/opti.js');
+      const mods = Object.assign({ opti: optiMod }, modules);
+      const arm = [], tr = [], kb = [], tz = [];
+      const P3 = (f, nm, inv) => f.bones[nm].getWorldPosition(new T3.Vector3()).applyMatrix4(inv);
+      for (const id of ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70']) for (const hike of [0, 0.5, 1]) {
+        const bb = Object.assign(mkBoat(id), { hike }), vv = mods[id].build(null, { boat: bb, isPlayer: id !== 'opti' });
+        for (let i = 0; i < 60; i++) vv.update(bb, 0.05, ctx());
+        vv.root.updateMatrixWorld(true);
+        const inv = vv.root.matrixWorld.clone().invert(), figs = (vv.info.sailorFigs ? vv.info.sailorFigs().map(f => f.sailor) : []);
+        if (vv.info.cockpitSailor) figs.unshift(vv.info.cockpitSailor); else if (!figs.length && vv.info.sailor) figs.push(vv.info.sailor);
+        const pts = figs.map(f => { const o = {}; for (const n of ['pelvis', 'neck', 'head', 'upperArmL', 'foreArmL', 'handL', 'upperArmR', 'foreArmR', 'handR']) o[n] = P3(f, n, inv); return o; });
+        pts.forEach((q, n) => {
+          const up = q.neck.clone().sub(q.pelvis).normalize(), lat = q.upperArmR.clone().sub(q.upperArmL).normalize();
+          for (const S of ['L', 'R']) {
+            const d = q['foreArm' + S].clone().sub(q['upperArm' + S]);
+            arm.push({ tag: id + ' ' + hike + ' #' + n + S, below: -d.dot(up), lat: Math.abs(d.dot(lat)), bow: id === 'j70' && n === pts.length - 1 });
+            if (id === '29er' && n === pts.length - 1 && hike === 1) tr.push({ tag: S, head: q.head.distanceTo(q['hand' + S]), dy: d.y, below: -d.dot(up) });
+          }
+        });
+        if (id === '29er' && hike === 1) tz.push(pts[pts.length - 1].neck.x - pts[pts.length - 1].pelvis.x);
+        if (id === 'hboat' || id === 'j70') {
+          const crew = pts.slice(0, id === 'j70' ? 3 : pts.length); // the bow person of the J/70 kneels at the mast
+          if (hike === 1) crew.forEach((q, n) => { const lean = Math.atan2(Math.hypot(q.neck.x - q.pelvis.x, q.neck.z - q.pelvis.z), q.neck.y - q.pelvis.y) * 180 / Math.PI; kb.push({ tag: id + ' #' + n, lean }); });
+          let minHead = 9, minHand = 9;
+          for (let i = 0; i < pts.length; i++) for (let j = 0; j < pts.length; j++) if (i !== j) {
+            minHead = Math.min(minHead, pts[i].head.distanceTo(pts[j].head));
+            const seg = new T3.Line3(pts[j].pelvis, pts[j].head), tmp = new T3.Vector3();
+            for (const S of ['L', 'R']) { seg.closestPointToPoint(pts[i]['hand' + S], true, tmp); minHand = Math.min(minHand, tmp.distanceTo(pts[i]['hand' + S])); }
+          }
+          kb.push({ tag: id + ' ' + hike + ' spacing', minHead, minHand });
+        }
+        vv.dispose();
+      }
+      const badArm = arm.filter(a => !(a.below >= 0.08 && a.lat <= (a.bow ? 0.25 : 0.2)));
+      ok(arm.length >= 90 && badArm.length === 0, 'S1 arms: at hikes 0 / 0.5 / 1 every elbow of every sailor of every class (' + arm.length + ' arms) hangs at least 0.08 m below its shoulder along the torso and within 0.2 m of the shoulder-hip sagittal plane: no chicken wing (worst ' + (badArm[0] ? badArm[0].tag + ' below ' + badArm[0].below.toFixed(2) + ' lateral ' + badArm[0].lat.toFixed(2) : 'none') + ')');
+      ok(Math.min(...arm.map(a => a.below)) >= 0.1 && Math.max(...arm.filter(a => !a.bow).map(a => a.lat)) <= 0.18, 'S1 arms: tightest elbow ' + Math.min(...arm.map(a => a.below)).toFixed(2) + ' m below the shoulder, widest ' + Math.max(...arm.filter(a => !a.bow).map(a => a.lat)).toFixed(2) + ' m off the plane');
+      ok(tr.length === 2 && tr.every(a => a.head >= 0.25 && a.dy <= 0.03 && a.below > 0.1), '29er trapeze (S1): the crew\'s hands are at least 0.25 m from the head and both elbows hang below the shoulder (' + tr.map(a => a.tag + ' hand-head ' + a.head.toFixed(2) + ' elbow dy ' + a.dy.toFixed(2)).join(', ') + ')');
+      ok(tz.length === 1 && tz[0] > 0.3, '29er trapeze (S1): the crew stands out from the side (neck ' + tz[0].toFixed(2) + ' m outboard of the hip)');
+      const leans = kb.filter(k => k.lean != null), sp = kb.filter(k => k.minHead != null);
+      ok(leans.length === 6 && leans.every(k => k.lean >= 20), 'S1 keelboats: at hike 1 the rail crew lean out at least 20 degrees (' + leans.map(k => k.tag + ' ' + k.lean.toFixed(0)).join(', ') + ')');
+      ok(sp.length === 6 && sp.every(k => k.minHead >= 0.55 && k.minHand >= 0.15), 'S1 keelboats: heads at least 0.55 m apart and no hand within 0.15 m of another sailor\'s torso-head line (' + sp.map(k => k.tag + ' ' + k.minHead.toFixed(2) + '/' + k.minHand.toFixed(2)).join(', ') + ')');
+      // the cap peak sits on the dome's lower rim: every inner-edge vertex is within 5 mm of a vertex of the real dome mesh, and tips down towards the front
+      for (const [bn, lod] of [['kid', 0], ['youth', 0], ['adult', 0], ['youth', 1]]) {
+        const g = Body.buildFigure(Sk.BUILDS[bn], { hair: 'short', gear: 'cap', lod }), rows = g.userData.capPeak, pos = g.attributes.position, part = g.attributes.part;
+        let worst = 0;
+        for (const pt of rows[0]) { let best = 9; for (let i = 0; i < pos.count; i++) { if (part.getX(i) !== Body.PART.gear) continue; best = Math.min(best, Math.hypot(pos.getX(i) - pt[0], pos.getY(i) - pt[1], pos.getZ(i) - pt[2])); } worst = Math.max(worst, best); }
+        const tip = rows[1].every((o, i) => o[1] < rows[0][i][1] - 0.003 && o[2] < rows[0][i][2] - 0.02);
+        ok(rows[0].length >= 2 && worst <= 0.005 && tip, 'S1 cap (' + bn + ' lod ' + lod + '): the peak\'s inner edge (' + rows[0].length + ' vertices) sits on the dome rim (worst ' + (worst * 1000).toFixed(2) + ' mm off a dome vertex) and the outer edge tips down and forward');
+      }
+      globalThis.document = prevDocS1; if (prevDocS1 === undefined) delete globalThis.document;
+    }
     {
       ok(Math.abs(rows.opti.eye.h0[0] - 0.440) < 1e-3 && Math.abs(rows.opti.eye.h0[1] - 0.970) < 1e-3 && Math.abs(rows.opti.eye.h1[0] - 0.999) < 1e-3 && Math.abs(rows.opti.eye.h1[1] - 0.750) < 1e-3, 'classes.json: the Opti row repeats the S1 eye constants (the head 0.45 m outboard of the gunwale at full hike)');
     }
@@ -1881,7 +1937,8 @@ async function partA() {
         step(160);
         const hk = f.A.trapHook, dr = f.A.trapDir, dist = (p) => { const dx = p.x - hk.x, dy = p.y - hk.y, dz = p.z - hk.z, t = dx * dr.x + dy * dr.y + dz * dr.z; return { t, d: Math.hypot(dx - dr.x * t, dy - dr.y * t, dz - dr.z * t) }; };
         const d0 = dist(f.T.hand[0]), d1 = dist(f.T.hand[1]);
-        ok(f.A.has.trap && f.A.trapW > 0.95 && d0.t > 0 && d1.t > 0 && d0.d < 0.2 && d1.d < 0.2 && handErr(f, root) <= 0.04, 'R8b trapeze: both hands on the wire above the harness hook (' + (d0.d * 100).toFixed(1) + ' / ' + (d1.d * 100).toFixed(1) + ' cm off the wire, ' + d0.t.toFixed(2) + ' / ' + d1.t.toFixed(2) + ' m above the hook)');
+        const dh0 = Math.hypot(f.T.hand[0].x - hk.x, f.T.hand[0].y - hk.y, f.T.hand[0].z - hk.z), dh1 = Math.hypot(f.T.hand[1].x - hk.x, f.T.hand[1].y - hk.y, f.T.hand[1].z - hk.z), onW = d0.d < 0.2 && d0.t > 0 ? [0, 1] : [1, 0]; // S1: one hand (the inboard one) holds the trapeze handle on the wire just above the hook, the other the jib sheet low at the hip
+        ok(f.A.has.trap && f.A.trapW > 0.95 && (onW[0] === 0 ? d0 : d1).d < 0.2 && (onW[0] === 0 ? d0 : d1).t > 0 && (onW[1] === 0 ? dh0 : dh1) < 0.45 && handErr(f, root) <= 0.04, 'R8b trapeze (S1): one hand on the wire just above the harness hook (' + ((onW[0] === 0 ? d0 : d1).d * 100).toFixed(1) + ' cm off the wire, ' + (onW[0] === 0 ? d0 : d1).t.toFixed(2) + ' m above the hook), the other holds the jib sheet low near the hip (' + ((onW[1] === 0 ? dh0 : dh1) * 100).toFixed(0) + ' cm from the hook)');
         const p0 = v.crewOf(1), hex = [p0.hip.x + (p0.head.x - p0.hip.x) * 0.4, p0.hip.y + (p0.head.y - p0.hip.y) * 0.4 + 0.04, p0.hip.z + (p0.head.z - p0.hip.z) * 0.4], hd = Math.hypot(hk.x - hex[0], hk.y - hex[1], hk.z - hex[2]);
         ok(hd < 1e-9 && Math.hypot(hk.x - p0.hip.x, hk.y - p0.hip.y) < 0.4 && hk.y > p0.hip.y, 'R8b trapeze: the harness hook sits on the belly, 0.4 of the way from the hip to the neck (' + hd.toExponential(1) + ' off)');
         const p1 = v.crewOf(1);

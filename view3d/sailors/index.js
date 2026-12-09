@@ -45,7 +45,7 @@ export function paletteArray(palette, wet) {
     if (w > 0) { tmpD.copy(tmpC).lerp(tint, w); if (lum(tmpD) <= lum(tmpC)) tmpC.copy(tmpD); }
     a[i * 3] = tmpC.r; a[i * 3 + 1] = tmpC.g; a[i * 3 + 2] = tmpC.b;
   }
-  { const k = 1 - 0.8 * Math.min(1, 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2]); a[0] *= k; a[1] *= k; a[2] *= k; } // the skin (part 0): the paler the tone the more it is darkened (to 0.2 of white), so that a pale face is not washed to a white oval in the sun; dark tones stay as they are
+  { const k = 1 - 0.8 * Math.min(1, 0.2126 * a[0] + 0.7152 * a[1] + 0.0722 * a[2]); a[0] *= k * 1.06; a[1] *= k * 0.97; a[2] *= k * 0.9; } // the skin (part 0, S1: a slight warm tint so that the default tone is not a grey-beige cream): the paler the tone the more it is darkened (to 0.2 of white), so that a pale face is not washed to a white oval in the sun; dark tones stay as they are
   return a;
 }
 

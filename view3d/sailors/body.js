@@ -85,6 +85,7 @@ export function builder() {
       g.setIndex(idx);
       g.computeBoundingSphere();
       g.userData.triangles = idx.length / 3;
+      if (this.capPeak) g.userData.capPeak = this.capPeak; // the peak's two rows (capPeakRows), for the tests
       return g;
     },
   };
@@ -199,6 +200,21 @@ export function buildFigure(bd, o) {
   return B.finish();
 }
 
+/**
+ * The peak of a cap (S1): rows[0] is its inner edge, the vertices of the dome's lower rim over the front arc (-60 .. +60 degrees of yaw: the same y and radii, the same azimuth steps as the dome's own ring, so there is no gap
+ * between the crown and the brim); rows[1] is the outer edge, 0.34 head heights further forward and tipped down 10 degrees. top = the dome's apex, r = the head radii; hi = lod 0 (12 segments, 4 rings), else 6 and 2.
+ */
+export function capPeakRows(hd, top, r, hi) {
+  const [rx, ry, rz] = r, n = hi ? 12 : 6, N = hi ? 4 : 2, ph = Math.PI * 0.38 * (N - 0.5) / N, y = top[1] + ry * 1.04 * Math.cos(ph), sp = Math.sin(ph), rows = [[], []], L = 0.34 * hd, drop = L * Math.sin(10 * Math.PI / 180);
+  for (let k = 0; k < n; k++) {
+    const t = 2 * Math.PI * k / n, a = ((t - 1.5 * Math.PI + 3 * Math.PI) % (2 * Math.PI)) - Math.PI; // yaw off the front (t = 270 degrees is straight ahead: z = -1)
+    if (Math.abs(a) > Math.PI / 3 + 1e-6) continue;
+    const x = Math.cos(t) * rx * 1.1 * sp, z = top[2] + Math.sin(t) * rz * 1.1 * sp;
+    rows[0].push([x, y, z]); rows[1].push([x * 1.08, y - drop, z - L * Math.cos(a)]);
+  }
+  return rows;
+}
+
 function hairAndGear(B, bd, W, o, hi, nH, Cy, HR) {
   const P = PART, hd = bd.head, gear = o.gear || null, hair = o.hair || 'short', hb = BI.head;
   const [rx, ry, rz] = HR, hairCol = P.hair, gp = P.gear;
@@ -206,8 +222,7 @@ function hairAndGear(B, bd, W, o, hi, nH, Cy, HR) {
     const top = [0, Cy + 0.04 * hd, 0.01 * hd];
     if (gear === 'cap') {
       ellipsoid(B, top, [rx * 1.1, ry * 1.04, rz * 1.1], { n: hi ? 12 : 6, rings: hi ? 4 : 2, phi0: 0, phi1: Math.PI * 0.38, bone: hb, part: gp, open: true });
-      const rows = [[], []]; // the peak: a bill that sticks 0.5 head widths out in front of the dome and tips down
-      for (let i = 0; i < 5; i++) { const a = (-58 + i * 29) * Math.PI / 180, bx = Math.sin(a) * rx * 1.08, bz = -Math.cos(a) * rz * 1.08; rows[0].push([bx, Cy + 0.23 * hd, bz]); rows[1].push([bx * 1.1, Cy + 0.13 * hd, bz - 0.46 * hd * Math.cos(a)]); }
+      const rows = B.capPeak = capPeakRows(hd, top, [rx, ry, rz], hi); // the peak starts ON the dome's lower rim over the front arc and tips down from there
       B.grid(rows, gp, hb, true); if (hi) B.grid(rows, gp, hb, false);
     } else if (gear === 'bucket') {
       ellipsoid(B, top, [rx * 1.1, ry * 1.04, rz * 1.1], { n: hi ? 10 : 6, rings: hi ? 4 : 2, phi0: 0, phi1: Math.PI * 0.42, bone: hb, part: gp, open: true });

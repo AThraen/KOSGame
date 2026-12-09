@@ -34,7 +34,7 @@ export function newAnchors() {
 /** The targets of the IK (sailors/ik.js solveFigure): positions in boat-local metres. hand[i] / foot[i] / knee[i]: i = 0 the figure's left, 1 its right. */
 export function newTargets() {
   return {
-    yaw: 0, hip: V(), head: V(), arch: 0.3, lookYaw: 0, lookPitch: 0, chestRoll: 0, headRoll: 0, headPitch: 0, ponyDrive: 0, elbowOut: 0.6, footYaw: 0,
+    yaw: 0, hip: V(), head: V(), arch: 0.3, lookYaw: 0, lookPitch: 0, chestRoll: 0, headRoll: 0, headPitch: 0, ponyDrive: 0, elbowOut: 0.6, poleK: 0, footYaw: 0,
     hand: [V(), V()], handOn: [false, false], foot: [V(), V()], knee: [V(), V()], kneeOn: [false, false],
   };
 }
@@ -126,7 +126,7 @@ function glance(T, st, ahead, sail, period) {
 export function helmHike(T, A, b, look, st, dt) {
   const s = A.sg, hike = clamp(A.hike || 0, 0, 1);
   st.t += dt;
-  T.yaw = -s * 0.5; // the seat faces forward and a little inboard
+  T.yaw = -s * (0.5 + 1.05 * hike); // the seat faces forward and a little inboard; hiking, the body turns inboard so the lean is a lean BACK (level shoulders), the head turns forward
   cp(T.hip, A.hip); cp(T.head, A.head);
   T.arch = 0.3 + 0.5 * hike;
   const pump = clamp(1 - (b.trim == null ? 1 : b.trim), 0, 1), ph = st.t * 9;
@@ -136,7 +136,7 @@ export function helmHike(T, A, b, look, st, dt) {
   legs(T, A);
   glance(T, st, s * 0.35, -s * 0.3, 9);
   T.ponyDrive = clamp((b.heel || 0) * 2 + (b.rudder || 0) * 0.5, -1, 1);
-  T.elbowOut = 0.3; T.footYaw = 0;
+  T.elbowOut = 0.2; T.poleK = 1; T.footYaw = 0;
   return T;
 }
 
@@ -147,9 +147,9 @@ export function helmHike(T, A, b, look, st, dt) {
  */
 export const REACH_K = 0.9;
 const SHO = V();
-export function limitReach(T, look) {
+export function limitReach(T, look, kReach) {
   const bd = (look && BUILDS[look.build]) || BUILDS.youth, sc = look && look.H ? look.H / bd.Hreal : 1, rx = Math.cos(T.yaw), rz = Math.sin(T.yaw);
-  const R = (bd.upper + bd.fore + bd.hand * 0.5) * sc * 1.06 * REACH_K, ny = T.head.y - (bd.neck + bd.head * 0.5) * sc - 0.03 * sc;
+  const R = (bd.upper + bd.fore + bd.hand * 0.5) * sc * 1.06 * (kReach || REACH_K), ny = T.head.y - (bd.neck + bd.head * 0.5) * sc - 0.03 * sc;
   for (let i = 0; i < 2; i++) {
     if (!T.handOn[i]) continue;
     const sg = i ? 1 : -1, h = T.hand[i];
@@ -172,7 +172,7 @@ export function crewSide(T, A, b, look, st, dt) {
   limitReach(T, look);
   glance(T, st, s * 0.15, -s * 0.5, 6);
   T.ponyDrive = clamp((b.heel || 0) * 2, -1, 1);
-  T.elbowOut = 0.5; T.footYaw = 0;
+  T.elbowOut = 0.25; T.poleK = 1; T.footYaw = 0;
   return T;
 }
 
@@ -218,7 +218,7 @@ export function crossing(T, A, b, look, st, dt) {
 export function railSit(T, A, b, look, st, dt) {
   const s = A.sg, hike = clamp(A.hike || 0, 0, 1), role = st.role || (look && look.index === 0 ? 'helm' : look && look.index === 1 ? 'jib' : 'third');
   st.t += dt;
-  T.yaw = s * (0.5 * hike - 0.12 * (1 - hike)); // light wind: facing forward and a little inboard; hiking: turned out over the side the legs hang over
+  T.yaw = -s * (0.12 + 0.7 * hike); // light wind: facing forward and a little inboard; hiking: turned inboard so the lean out is a lean back against the lifeline (level shoulders), not a lean forward over the side
   cp(T.hip, A.hip); cp(T.head, A.head);
   T.arch = 0.5 + 0.3 * hike;
   if (role === 'helm' && A.has.tillerEnd) twoHands(T, A.tillerGrip, A.sheetHand);
@@ -226,10 +226,10 @@ export function railSit(T, A, b, look, st, dt) {
   else if (A.has.lifeline) { set(PUMP, A.lifeline.x, A.lifeline.y, A.lifeline.z + 0.18); twoHands(T, A.lifeline, PUMP); }
   else twoHands(T, A.sheetHand, A.tillerHand);
   legs(T, A);
-  if (role !== 'helm') limitReach(T, look); // the jib sheet a hiking trimmer holds can lie further than an arm (the hand then holds it as near as the arm allows); the helm's tiller and sheet are within the IK's reach
+  if (role !== 'helm') limitReach(T, look, role === 'jib' ? 0.78 : REACH_K); // the jib sheet a hiking trimmer holds can lie further than an arm (the hand then holds it as near as the arm allows); the helm's tiller and sheet are within the IK's reach
   glance(T, st, s * 0.12, role === 'jib' ? -s * 0.5 : -s * 0.3, role === 'jib' ? 5 : 9);
   T.ponyDrive = clamp((b.heel || 0) * 1.5, -1, 1);
-  T.elbowOut = 0.5; T.footYaw = 0;
+  T.elbowOut = 0.25; T.poleK = 1; T.footYaw = 0;
   return T;
 }
 
@@ -247,18 +247,14 @@ export function trapeze(T, A, b, look, st, dt) {
   crewSide(T, A, b, look, st, dt);
   const w = A.has.trap ? clamp(A.trapW, 0, 1) : 0;
   if (w <= 1e-4) return T;
-  const s = A.sg, { bd, sc } = bodyOf(look), R = (bd.upper + bd.fore + bd.hand * 0.5) * sc * 1.06 * REACH_K;
-  const ny = A.head.y - (bd.neck + bd.head * 0.5) * sc - 0.03 * sc, hk = A.trapHook, dr = A.trapDir;
-  let best = 0.1, bd2 = 1e9;
-  for (let k = 0; k <= 20; k++) { // the point of the wire (0.1 .. 0.9 m above the hook) at 0.8 of the arm's reach from the neck base
-    const q = 0.1 + 0.04 * k, dx = hk.x + dr.x * q - A.head.x, dy = hk.y + dr.y * q - ny, dz = hk.z + dr.z * q - A.head.z, e = Math.abs(Math.hypot(dx, dy, dz) - 0.8 * R);
-    if (e < bd2) { bd2 = e; best = q; }
-  }
+  const s = A.sg, hk = A.trapHook, dr = A.trapDir;
   const inb = s > 0 ? 0 : 1; // the figure's left hand is the inboard one on a starboard crew (the body hangs out to +x)
-  // the body hangs with the chest forward: the inboard shoulder is the upper one and holds the wire at the grip, the lower (outboard) shoulder is too far from the wire there, so that hand holds the wire at the harness hook
-  set(PUMP, hk.x + dr.x * 0.04, hk.y + dr.y * 0.04, hk.z + dr.z * 0.04);
-  set(SH2, hk.x + dr.x * best, hk.y + dr.y * best, hk.z + dr.z * best);
-  T.yaw += (-s * 0.3 - T.yaw) * w; T.arch += (0.45 - T.arch) * w; T.elbowOut += (0.9 - T.elbowOut) * w;
+  // S1: neither hand is up at the face. The inboard (upper) hand holds the trapeze handle on the wire just above the harness hook (0.15 m up the wire); the outboard (lower) hand holds the jib sheet low, at the hip,
+  // pulled towards the jib clew / the hull: a straight arm towards the boat (0.3 m from the hook along the line to the sheet point, one hand's breadth lower than the hook).
+  set(SH2, hk.x + dr.x * 0.15, hk.y + dr.y * 0.15, hk.z + dr.z * 0.15);
+  const jx = A.has.jibClew ? A.jibHand.x - hk.x : -s, jz = A.has.jibClew ? A.jibHand.z - hk.z : -0.3, jl = Math.hypot(jx, jz) || 1;
+  set(PUMP, hk.x + jx / jl * 0.3, hk.y - 0.08, hk.z + jz / jl * 0.12);
+  T.yaw += (-s * 0.9 - T.yaw) * w; T.arch += (0.45 - T.arch) * w; T.elbowOut += (0.45 - T.elbowOut) * w; T.poleK += (0.7 - T.poleK) * w;
   T.lookYaw += (0 - T.lookYaw) * w; T.lookPitch += (0.1 - T.lookPitch) * w; T.ponyDrive += (0 - T.ponyDrive) * w;
   for (let i = 0; i < 2; i++) {
     const t = i === inb ? SH2 : PUMP, h = T.hand[i];
