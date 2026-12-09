@@ -1,14 +1,15 @@
 // KØS SEJL 3D - quality.js
 // The preset table (design spec 13.2) and the mapping from KOS.Perf.level. The FPS governor logic (spec 13.3) comes in step S5;
 // S4 defines the table, the hooks the rest of the bundle reads, and the "may only go down" rule.
+// sailors: the distances (m) up to which a figure has LOD 0 / 1 / 2 (design spec 8.8; sailors/index.js lodFor); at low only the player's own figure is drawn (LOD 1). Beyond lod2 the boat's own lod model has no crew.
 // Entries the S4 scene does not use yet (shadows, buildings, trees, wake, ai) are carried so later steps only fill in rendering.
 
 export const ORDER = ['high', 'med', 'low'];
 
 export const PRESETS = {
-  high: { id: 'high', dprCap: 2, water: 'reflect', foam: 'noise', reflectRes: 1, shadows: 1024, far: 12000, buildingsKm: 4, trees: 1500, skyline: 'animated', wake: 'ribbon+sprites', aiDetail: 'full', aiMax: 99, antialias: true, skyCube: 1024, fps: 60 },
-  med: { id: 'med', dprCap: 1.25, water: 'reflect', foam: 'plain', reflectRes: 0.25, shadows: 0, far: 6000, buildingsKm: 2.5, trees: 600, skyline: 'static', wake: 'ribbon', aiDetail: 'lod120', aiMax: 99, antialias: false, skyCube: 512, fps: 45 },
-  low: { id: 'low', dprCap: 1, water: 'flat', foam: 'tint', reflectRes: 0, shadows: 0, far: 2500, buildingsKm: 1, trees: 0, skyline: 'ring', wake: 'none', aiDetail: 'low', aiMax: 6, antialias: false, skyCube: 256, fps: 30 },
+  high: { id: 'high', dprCap: 2, water: 'reflect', foam: 'noise', reflectRes: 1, shadows: 1024, far: 12000, buildingsKm: 4, trees: 1500, skyline: 'animated', wake: 'ribbon+sprites', aiDetail: 'full', aiMax: 99, antialias: true, skyCube: 1024, fps: 60, sailors: { lod0: 30, lod1: 80, lod2: 160 } },
+  med: { id: 'med', dprCap: 1.25, water: 'reflect', foam: 'plain', reflectRes: 0.25, shadows: 0, far: 6000, buildingsKm: 2.5, trees: 600, skyline: 'static', wake: 'ribbon', aiDetail: 'lod120', aiMax: 99, antialias: false, skyCube: 512, fps: 45, sailors: { lod0: 15, lod1: 50, lod2: 120 } },
+  low: { id: 'low', dprCap: 1, water: 'flat', foam: 'tint', reflectRes: 0, shadows: 0, far: 2500, buildingsKm: 1, trees: 0, skyline: 'ring', wake: 'none', aiDetail: 'low', aiMax: 6, antialias: false, skyCube: 256, fps: 30, sailors: { lod0: 0, lod1: 0, lod2: 0 } },
 };
 
 /** KOS.Perf.level 3/2/1 -> high/med/low; 0 (and anything else) has no 3D. Since Q1 only phones use this as a cap (js/ui/view3d.js plan()); desktops are capped by level 0 and lowFx alone. */

@@ -31,18 +31,20 @@ export function makeMaterials(colors) {
   return m;
 }
 
-/** Dispose every geometry, map and material below `root` and detach it. */
+/** Dispose every geometry, map and material below `root` and detach it. Sailor meshes (userData.sailor, sailors/index.js) are skipped: their geometry and materials are shared and refcounted, freed only by sailor.dispose(). */
 export function disposeTree(root) {
   root.traverse(o => {
+    if (o.userData && o.userData.sailor) return;
     if (o.geometry) o.geometry.dispose();
     if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m.map) m.map.dispose(); m.dispose(); });
   });
   if (root.parent) root.parent.remove(root);
 }
 
-/** Ghost look: translucent, no depth write. The water mask (colorWrite false) is left alone. */
+/** Ghost look: translucent, no depth write. The water mask (colorWrite false) is left alone, and so are sailor meshes (userData.sailor): they share materials with other boats' crews and are ghosted only through sailor.setGhost. */
 export function ghostTree(root, on) {
   root.traverse(o => {
+    if (o.userData && o.userData.sailor) return;
     if (o.isMesh && o.material && o.material.colorWrite !== false) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.transparent = on; m.opacity = on ? 0.5 : 1; m.depthWrite = !on; m.needsUpdate = true; });
   });
 }
