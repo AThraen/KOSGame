@@ -9,7 +9,7 @@
 // Boat-local frame: origin mid-hull on the waterline, -Z = bow, +X = starboard, +Y = up. Game frame: x east, y south; 3D: X = x, Z = y.
 import * as THREE from './vendor/three.module.min.js';
 import { ride } from './layers/common.js';
-import { createSailor, poseAnchors, newAnchors, newTargets, newPoseState, crossing } from './sailors/index.js';
+import { createSailor, poseAnchors, newAnchors, newTargets, newPoseState, crossing, waveCoupling } from './sailors/index.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const rad = d => d * Math.PI / 180;
@@ -37,6 +37,7 @@ export function hullPose(waves, b, view, dt, t) {
   const g = (1.05 - 0.5 * clamp((mass - 75) / 1700, 0, 1)) * (waves.red ? 0.5 : 1); // reduced motion halves the gains
   const r = ride(rideTmp, waves, b.x, b.y, b.heading, t, hl, hw);
   const st = view.pose || (view.pose = { heave: r.y, pitch: 0, roll: 0, prevPitch: 0, slam: 0, kick: 0, heaveAcc: 0, heaveV: 0, bowRel: null });
+  st.g = g; // the mass gain (halved under reduced motion): the sailors scale their wave coupling by it
   const dts = Math.max(dt, 1e-3);
   const kH = 1 - Math.exp(-dts / (0.10 + 0.035 * L)), kA = 1 - Math.exp(-dts / (0.16 + 0.05 * L));
   const prevHeave = st.heave;
@@ -189,6 +190,7 @@ export function createSailorBody(group, spec, opt) {
       aview.poser = p; aview.wave = wave || null;
       poseAnchors(b, aview, R, A); opt.solve(T, A, b, look, st, dt);
       if (R && R.boom) crossing(T, A, b, look, st, dt);
+      waveCoupling(T, A, b, look, st, dt);
       api.err = sailor.setPose(T, dt);
       return p;
     },

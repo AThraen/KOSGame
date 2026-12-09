@@ -27,14 +27,14 @@ const cp = (d, s) => { d.x = s.x; d.y = s.y; d.z = s.z; return d; };
 export function newAnchors() {
   return {
     tillerEnd: V(), tillerGrip: V(), sheetHand: V(), tillerHand: V(), jibClew: V(), jibClew2: V(), jibHand: V(), jibHand2: V(), boomHand: V(), trapGrip: V(), trapHook: V(), trapDir: V(), lifeline: V(), mastFoot: V(), wheelL: V(), wheelR: V(), gripL: V(), gripR: V(), throttle: V(), halyard: V(), seat: V(),
-    foot: [V(), V()], knee: [V(), V()], hipA: [V(), V()], hip: V(), head: V(), shF: V(), shA: V(), side: 1, sg: 1, hike: 0, trapW: 0, floatW: 0, hoist: 0, heaveAcc: 0, slam: 0, floorY: 0.2, standZ: 0.6, has: {},
+    foot: [V(), V()], knee: [V(), V()], hipA: [V(), V()], hip: V(), head: V(), shF: V(), shA: V(), side: 1, sg: 1, hike: 0, trapW: 0, floatW: 0, hoist: 0, heaveAcc: 0, slam: 0, pitch: 0, roll: 0, waveG: 0, floorY: 0.2, standZ: 0.6, has: {},
   };
 }
 
 /** The targets of the IK (sailors/ik.js solveFigure): positions in boat-local metres. hand[i] / foot[i] / knee[i]: i = 0 the figure's left, 1 its right. */
 export function newTargets() {
   return {
-    yaw: 0, hip: V(), head: V(), arch: 0.3, lookYaw: 0, lookPitch: 0, ponyDrive: 0, elbowOut: 0.6, footYaw: 0,
+    yaw: 0, hip: V(), head: V(), arch: 0.3, lookYaw: 0, lookPitch: 0, chestRoll: 0, headRoll: 0, headPitch: 0, ponyDrive: 0, elbowOut: 0.6, footYaw: 0,
     hand: [V(), V()], handOn: [false, false], foot: [V(), V()], knee: [V(), V()], kneeOn: [false, false],
   };
 }
@@ -94,6 +94,7 @@ export function poseAnchors(b, view, R, out) {
   }
   const WV = view.wave; // the hull motion (rig.hullPose view.pose): heave acceleration and slam, for the RIB driver's knees and hips
   out.heaveAcc = WV ? WV.heaveAcc || 0 : 0; out.slam = WV ? WV.slam || 0 : 0;
+  out.pitch = WV ? WV.pitch || 0 : 0; out.roll = WV ? WV.roll || 0 : 0; out.waveG = WV && WV.g > 0 ? WV.g : 0; // waveCouple reads these (g = the mass gain of hullPose, halved under reduced motion)
   const MF = view.mastFoot;
   has.halyard = !!MF;
   if (MF) { set(out.halyard, MF[0], MF[1] + 1.1 + 0.35 * (view.hoist || 0), MF[2]); set(out.mastFoot, MF[0], MF[1], MF[2]); }
@@ -369,6 +370,21 @@ function sitPose(T, A, b, look, st) {
   T.yaw = -st.rv * RIB_TURN; T.lookYaw = -st.rv * RIB_LOOK; T.lookPitch = 0.08 + 0.1 * st.rv; T.footYaw = -T.yaw; T.arch = 0.25; T.elbowOut = 0.7; T.ponyDrive = 0;
   limitReach(T, look);
 }
+/**
+ * outboardSit (optional, vessels motor / fish): seated aft on the thwart (A.seat is its top), knees apart, feet on the sole (A.floorY), the right hand on the outboard's tiller (A.tillerEnd), the left resting on the thigh,
+ * head forward with a slow look to the side. The anchors come from the vessel (boats/vessels.js opts.sailor).
+ */
+export function outboardSit(T, A, b, look, st, dt) {
+  st.t += dt;
+  const { bd, sc } = bodyOf(look), D = (bd.torso + bd.neck + bd.head * 0.5) * sc * 0.97, sx = A.seat, hy = sx.y + 0.09 * sc, lean = 0.1;
+  set(T.hip, sx.x, hy, sx.z);
+  set(T.head, sx.x, hy + D * Math.cos(lean), sx.z - D * Math.sin(lean));
+  ribLegs(T, bd, sc, T.hip, 0.2, sx.z - 0.33, A.floorY);
+  T.handOn[0] = false; cp(T.hand[1], A.tillerEnd); T.handOn[1] = true;
+  T.yaw = 0; T.lookYaw = 0.35 * Math.sin(st.t * 0.4); T.lookPitch = 0.05; T.footYaw = 0; T.arch = 0.28; T.elbowOut = 0.6; T.ponyDrive = 0;
+  limitReach(T, look);
+  return T;
+}
 /** The reverse turn weight st.rv (0 .. 1), eased in 0.3 s. */
 function ribTurn(b, st, dt) { st.rv = clamp((st.rv || 0) + clamp(((b.throttle || 0) < RIB_REV_THR ? 1 : 0) - (st.rv || 0), -dt / 0.3, dt / 0.3), 0, 1); }
 export function ribStand(T, A, b, look, st, dt) { st.t += dt; ribTurn(b, st, dt); standPose(T, A, b, look, st); return T; }
@@ -393,6 +409,22 @@ export function ribDrive(T, A, b, look, st, dt) {
 }
 
 /** The library: name -> what it needs and where it is built. `status` 'ready' poses have a solver here; the others come with R8 (spec 8.7). */
+/**
+ * Wave coupling (design 8.7), a layer over every pose, applied last: the hull roll and pitch (already scaled by the mass gain g and halved under reduced motion in rig.hullPose) are partly given back so a sailor keeps looking
+ * at the horizon: the chest counter-rotates 0.35 x roll, the head 0.5 x (pitch, roll). The knees flex with the heave acceleration (the hips sink up to 5 cm at 1 g with the feet fixed) and a slam drops the shoulders 3 cm; both scaled
+ * by A.waveG (g, which is halved under reduced motion). The RIB stand pose has its own knee and slam response and takes only the chest and head. No-op without a wave source (A.waveG = 0).
+ */
+export function waveCoupling(T, A, b, look, st, dt) {
+  const g = A.waveG;
+  if (!(g > 0)) { T.chestRoll = T.headRoll = T.headPitch = 0; return; }
+  const bd = (look && BUILDS[look.build]) || BUILDS.youth, sc = look && look.H ? look.H / bd.Hreal : 1;
+  T.chestRoll = -0.35 * A.roll; T.headRoll = -0.5 * A.roll; T.headPitch = -0.5 * A.pitch;
+  if (A.has.rib || A.floatW > 0.05) return;
+  const flex = clamp(A.heaveAcc / 9.81, 0, 1), drop = 0.05 * sc * g * flex, sh = 0.03 * clamp(A.slam, 0, 1) * g;
+  T.hip.y -= drop; T.head.y -= drop + sh;
+  for (let i = 0; i < 2; i++) if (T.kneeOn[i]) T.knee[i].y -= drop * 0.4;
+}
+
 export const POSES = {
   helmHike: { status: 'ready', classes: ['opti', 'tera', 'zest', 'feva', 'ilca'], targets: ['tillerGrip', 'sheetHand', 'foot', 'knee', 'hip', 'head'], solve: helmHike },
   railSit: { status: 'ready', classes: ['hboat', 'j70'], targets: ['tillerGrip', 'sheetHand', 'jibHand', 'jibHand2', 'lifeline', 'foot', 'knee', 'hip', 'head'], solve: railSit },
@@ -403,7 +435,7 @@ export const POSES = {
   floating: { status: 'ready', layer: true, classes: ['29er', 'feva'], targets: ['hip', 'head', 'foot', 'sheetHand', 'tillerHand'], solve: floating },
   ribStand: { status: 'ready', classes: ['rib'], targets: ['wheelL', 'throttle', 'foot', 'hip', 'head'], solve: ribStand },
   ribSit: { status: 'ready', classes: ['rib'], targets: ['wheelL', 'wheelR', 'seat', 'foot', 'hip', 'head'], solve: ribSit },
-  outboardSit: { status: 'planned', classes: ['vessel'], targets: ['tillerEnd', 'foot', 'hip', 'head'] },
+  outboardSit: { status: 'ready', classes: ['vessel'], targets: ['tillerEnd', 'seat', 'foot', 'hip', 'head'], solve: outboardSit },
 };
 
 /** poseFor(kind, anchors, boatState, look, targets, state, dt) -> targets, or null when the pose is not built yet (planned) or unknown. */

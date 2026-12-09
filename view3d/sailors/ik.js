@@ -41,7 +41,7 @@ export function solveTwoBone(rx, ry, rz, tx, ty, tz, px, py, pz, l1, l2, stretch
 const E1 = new THREE.Vector3(), E2 = new THREE.Vector3(), E3 = new THREE.Vector3(), M4 = new THREE.Matrix4();
 const QA = new THREE.Quaternion(), QB = new THREE.Quaternion(), QC = new THREE.Quaternion(), QD = new THREE.Quaternion();
 const QP = new THREE.Quaternion(), QS = new THREE.Quaternion(), QCH = new THREE.Quaternion(), QH = new THREE.Quaternion();
-const VY = new THREE.Vector3(0, 1, 0), VX = new THREE.Vector3(1, 0, 0);
+const VY = new THREE.Vector3(0, 1, 0), VX = new THREE.Vector3(1, 0, 0), VZ = new THREE.Vector3(0, 0, 1), QW = new THREE.Quaternion();
 const S1 = {}, S2 = {};
 
 /** q = the rotation whose local Y axis is the unit (ux, uy, uz) and whose local Z axis is as near the hint (hx, hy, hz) as possible (X = Y x Z). */
@@ -95,6 +95,7 @@ export function solveFigure(rig, T, dt) {
     const sh = Math.hypot(nx - n0x, ny - n0y, nz - n0z); if (sh > maxShift) { const k = maxShift / sh; nx = n0x + (nx - n0x) * k; ny = n0y + (ny - n0y) * k; nz = n0z + (nz - n0z) * k; }
   }
   worst = Math.max(worst, S1.err);
+  if (T.chestRoll) { QW.setFromAxisAngle(VZ, T.chestRoll); QCH.premultiply(QW); } // wave coupling (8.7): the chest counter-rotates about the boat roll axis
   const cx = S1.mx, cy = S1.my, cz = S1.mz;
   B.spine.position.set(0, O.spine[1], 0); setLocal(B.spine, QP, QS);
   B.chest.position.set(0, O.chest[1] * S1.k, 0); setLocal(B.chest, QS, QCH);
@@ -107,6 +108,8 @@ export function solveFigure(rig, T, dt) {
   frameQuat(QH, E1.x, E1.y, E1.z, -fx, 0, -fz);
   QD.setFromAxisAngle(VY, -st.lookYaw); QH.premultiply(QD); // yaw about the world up
   QC.setFromAxisAngle(VX, st.lookPitch); QH.multiply(QC);
+  if (T.headRoll) { QW.setFromAxisAngle(VZ, T.headRoll); QH.premultiply(QW); } // wave coupling: the head keeps looking at the horizon (boat roll about Z, pitch about X)
+  if (T.headPitch) { QW.setFromAxisAngle(VX, T.headPitch); QH.premultiply(QW); }
   B.head.position.set(0, O.head[1] * S1.k, 0); setLocal(B.head, QCH, QH);
   // the ponytail swings (a damped spring driven by the pose's drive input, -1 .. 1)
   if (B.pony) {

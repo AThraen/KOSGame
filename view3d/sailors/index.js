@@ -13,7 +13,7 @@ import { geometryKey } from './looks.js';
 import { solveFigure, newIkState } from './ik.js';
 
 export { looksFor, geometryKey, hash, CLASSES, NPC_PALETTES } from './looks.js';
-export { poseAnchors, newAnchors, newTargets, newPoseState, poseFor, POSES, helmHike, railSit, crewSide, crossing, trapeze, bowHoist, floating, ribStand, ribSit, ribDrive } from './poses.js';
+export { poseAnchors, newAnchors, newTargets, newPoseState, poseFor, POSES, helmHike, railSit, crewSide, crossing, trapeze, bowHoist, floating, waveCoupling, ribStand, ribSit, ribDrive, outboardSit } from './poses.js';
 export { solveTwoBone, solveFigure, STRETCH } from './ik.js';
 export { BUILDS } from './skeleton.js';
 
@@ -94,6 +94,15 @@ export function lodFor(dist, quality, isPlayer) {
   if (dist <= q.lod1) return 1;
   if (dist <= q.lod2) return 2;
   return 3;
+}
+
+/**
+ * True when an AI boat with a skinned crew is beyond LOD 2 and shows its own low model instead (no crew, design 8.8): at the presets with sailors that is dist > lod2 (high 160 m, med 120 m, the old lod120 boundary),
+ * with a 5 percent hysteresis band so a boat at the edge does not flicker. Presets without sailors (lod2 = 0) keep the aiDetail rule alone.
+ */
+export function beyondCrew(dist, quality, wasLow) {
+  const l2 = quality && quality.sailors ? quality.sailors.lod2 : 0;
+  return l2 > 0 && (dist || 0) > (wasLow ? l2 * 0.95 : l2);
 }
 
 // ------------------------------------------------------------------ the figure
