@@ -198,7 +198,10 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg, foamMode) {
         float fineK = seaO.w > 0.5 ? 1.0 : mix( 1.7, 1.0, smoothstep( 0.04, 0.3, hwL ) ); // finer ripples in the shelter
         float grazing = smoothstep( 0.0, 0.5, 1.0 - clamp( normalize( camPos - worldPosition.xyz ).y, 0.0, 1.0 ) ); // W2 round 2: at a grazing view the ripple cells stretch along the view direction into sky-coloured streaks: a second, finer octave is blended in there (blended, not re-tiled: no rings) so the reflection breaks into cells again
         vec4 noise = getNoise( wxz * size * fineK );
-        noise = mix( noise, 0.5 * ( noise + getNoise( wxz * size * fineK * 2.3 + vec2( 0.37, 0.61 ) ) ) * 1.35, 0.7 * grazing );`
+        noise = mix( noise, 0.5 * ( noise + getNoise( wxz * size * fineK * 2.3 + vec2( 0.37, 0.61 ) ) ) * 1.35, ( 0.7 + 0.3 * smoothstep( 0.5, 1.0, grazing ) ) * grazing );
+        vec4 patchN = getNoise( wxz * size * 0.3 + vec2( 5.1, 2.7 ) ); // W2 round 3: broken-patch noise for foam and the far reflection (cells of a few metres)
+        float patchV = ( patchN.x + 0.8 * patchN.y ) * 9.0;
+        float distBoat = length( wxz - boatXZ );`
     )
     .replace(
       'vec3 surfaceNormal = normalize( noise.xzy * vec3( 1.5, 1.0, 1.5 ) );',
@@ -208,18 +211,29 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg, foamMode) {
         vec2 wh = seaWhite(feF);
         float nk = mix(1.0, 0.18, smoothstep(25.0, 700.0, dist0)); // bee1b23: the ripples fade out towards the horizon
         vec2 windG = hs.yz - seaSwellG;
-        vec2 tilt = ( windG * 1.6 + seaSwellG * 3.0 ) * ( seaO.w > 0.5 ? 1.0 : mix( 0.45, 1.0, smoothstep( 0.04, 0.3, hwL ) ) ); // the long swell tilts the shading a little extra: gentle undulation; a sheltered harbour keeps only a fraction of it (calm, finely glinting)
+        vec2 tilt = ( windG * 1.6 + seaSwellG * 3.0 ) * ( seaO.w > 0.5 ? 1.0 : mix( 0.3, 1.0, smoothstep( 0.04, 0.3, hwL ) ) ); // the long swell tilts the shading a little extra: gentle undulation; a sheltered harbour keeps only a fraction of it (calm, finely glinting)
         vec3 surfaceNormal = normalize( vec3( noise.x * 2.4 * nk * rk - tilt.x, 1.0, noise.y * 2.4 * nk * rk - tilt.y ) );`
     )
     .replace(
       'vec2 distortion = surfaceNormal.xz * ( 0.001 + 1.0 / distance ) * distortionScale;',
       `float nearBoatX = mix( 0.25, 1.0, smoothstep( 5.0, 26.0, length( wxz - boatXZ ) ) ); // W2 round 2: the boat rides the displaced wave but its mirror image comes from the flat plane: sideways the distortion stays small right around it (no loose fragments beside the hull), vertically it keeps breaking the reflection into ripple bands
-        vec2 distLim = vec2( 0.045 * nearBoatX, 0.045 ) * clamp( rk, 0.35, 1.4 ); // bee1b23 limit scaled by the local sea (a calm harbour distorts less, never a perfect mirror)
-        vec2 distortion = clamp( surfaceNormal.xz * ( 0.001 + 1.0 / distance ) * distortionScale, -distLim, distLim );`
+        float nearBoatV = 1.0 - smoothstep( 5.0, 40.0, distBoat );
+        vec2 distLim = vec2( 0.045 * nearBoatX, 0.045 + 0.04 * clamp( rk - 0.8, 0.0, 0.6 ) * nearBoatV ) * clamp( rk, 0.35, 1.4 ); // bee1b23 limit scaled by the local sea (a calm harbour distorts less, never a perfect mirror); round 3: the vertical limit grows with the chop near the boat, so a sail's mirror image is cut into bands
+        vec2 distortion = surfaceNormal.xz * ( 0.001 + 1.0 / distance ) * distortionScale;
+        float dmag = length( distortion ); // round 3: in the 20-120 m band the ripple distortion has a floor (0.06 x the local sea) and a higher limit, so a cloud's mirror image is cut into glints instead of a clean white puddle
+        float farBand = smoothstep( 1.5, 8.0, dist0 ) * ( 1.0 - smoothstep( 120.0, 300.0, dist0 ) );
+        float farFloor = 0.06 * clamp( rk, 0.5, 1.4 );
+        distortion *= mix( 1.0, max( dmag, farFloor ) / max( dmag, 1e-4 ), farBand );
+        distLim = mix( distLim, max( distLim, vec2( farFloor ) ), farBand );
+        distortion = clamp( distortion, -distLim, distLim );`
     )
     .replace(
       'vec3 reflectionSample = vec3( texture2D( mirrorSampler, mirrorCoord.xy / mirrorCoord.w + distortion ) );',
-      'vec3 reflectionSample = vec3( texture2D( mirrorSampler, clamp( mirrorCoord.xy / mirrorCoord.w + distortion, vec2( 0.002 ), vec2( 0.998 ) ) ) ) * ( 1.0 - 0.5 * smoothstep( 0.8, 1.4, rk ) * ( 1.0 - smoothstep( 5.0, 40.0, length( wxz - boatXZ ) ) ) ); // choppy water: around the boat its reflection is a dark broken patch, not a mirror image (the open sea keeps its full sky reflection)'
+      `vec3 reflectionSample = vec3( texture2D( mirrorSampler, clamp( mirrorCoord.xy / mirrorCoord.w + distortion, vec2( 0.002 ), vec2( 0.998 ) ) ) );
+        // choppy water: around the boat the planar reflection blends towards a plain sky tone (never a dark upside-down sail, never a clean mirror image); the open sea keeps its full reflection
+        reflectionSample = mix( reflectionSample, vec3( 0.34, 0.5, 0.74 ), smoothstep( 0.6, 1.1, rk ) * nearBoatV * 0.85 );
+        // far reflections get a high-frequency ripple mask: each cloud's mirror image is cut into glints and streaks
+        reflectionSample *= 1.0 - 0.6 * farBand * ( 1.0 - smoothstep( -0.35, 0.45, 3.0 * ( noise.x + 0.8 * noise.y ) ) ) * clamp( rk, 0.4, 1.2 ) * smoothstep( 0.3, 0.75, dot( reflectionSample, vec3( 0.3, 0.59, 0.11 ) ) ); // only the bright mirror images (clouds) are cut: the blue sky reflection keeps its glints`
     )
     .replace(
       'vec3 scatter = max( 0.0, dot( surfaceNormal, eyeDirection ) ) * waterColor;',
@@ -242,12 +256,16 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg, foamMode) {
         foam = foam * brk + smoothstep( 0.22, 0.55, wh.x ) * mix( 0.2, 0.3, smoothstep( 0.6, 1.0, wh.x ) ) * strk * nearFade * smoothstep( 0.4, 0.7, 3.0 * fn1.y + 0.55 ) * (1.0 - smoothstep(300.0, 1500.0, dist0));
         foam *= mix( 0.35, 1.0, nearFade );
         foam *= mix( 1.0, smoothstep( 0.2, 0.5, fn2.x + 0.5 ), smoothstep( 120.0, 260.0, dist0 ) ); // far crests break up into separate patches (no long pale band)` : ''}
-        foam = clamp(foam, 0.0, 1.0);`
+        // round 3: whitecaps are separate short breaking crests with dark water between them: a patch threshold on the crest foam (cells of a few metres, about 35 % coverage at storm level), the foam fading out along each patch
+        foam *= smoothstep( 0.2, 0.8, patchV + 0.95 ) * ( 0.65 + 0.35 * smoothstep( 0.0, 1.5, patchV ) );
+        // contact wash: choppy water breaks against the hull in a ragged ring of foam where it meets the surface
+        float wash = smoothstep( 0.9, 1.0, rk ) * ( 1.0 - smoothstep( 0.0, 0.3, abs( distBoat - 1.25 ) ) ) * smoothstep( 0.4, 1.4, patchV + 0.2 * sin( wTime * 3.0 + wxz.x * 5.0 ) );
+        foam = clamp( max( foam, wash * 0.4 ), 0.0, 1.0 );`
     )
     .replace('sunColor * diffuseLight * 0.3', 'sunColor * vec3( 0.7, 0.95, 1.1 ) * diffuseLight * 0.3') // the sun-lit face reads cool, not khaki
     .replace(
       'vec3 outgoingLight = albedo;',
-      `albedo = mix(albedo, vec3(1.75), foam * 0.8); // 1.75: the renderer exposure (about 0.5) brings the foam down to a soft white (never a pure white sheet)
+      `albedo = mix(albedo, vec3(1.7), foam * 0.8); // 1.75: the renderer exposure (about 0.5) brings the foam down to a soft white (never a pure white sheet)
         vec3 outgoingLight = albedo;`
     );
   m.needsUpdate = true;

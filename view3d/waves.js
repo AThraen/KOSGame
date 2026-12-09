@@ -59,6 +59,7 @@ export function seaAmp(p, out) {
   let hsS = p.hsS;
   const hs = Math.sqrt(hw * hw + hsS * hsS);
   if (hs > p.hsCap) { const c = p.hsCap / hs; hw *= c; hsS *= c; }
+  hsS *= 0.55 + 0.45 * smooth(0.04, 0.3, hw); // W2 round 3: a sheltered harbour (almost no wind sea of its own) keeps about half the swell: calm water, not a rolling sheen (the GLSL seaAmps does the same)
   const T = WAVE_TABLE.wind;
   let sum = 0;
   for (let i = 0; i < NW; i++) { const q = T.a[i] * (1 - smooth(1.0, 2.2, T.lam[i] / lp)); sum += q * q; }
@@ -129,6 +130,7 @@ export function seaGLSL(n) {
     float hsS = seaO.z * Es;
     float hs = sqrt(hw * hw + hsS * hsS);
     if (hs > seaO.y) { float c = seaO.y / hs; hw *= c; hsS *= c; }
+    hsS *= 0.55 + 0.45 * smoothstep(0.04, 0.3, hw); // W2 round 3: the harbour openness mask (same as seaAmp in JS)
     float w[${NW}];
     float sum = 0.0;
     for (int i = 0; i < ${NW}; i++) { w[i] = 1.0 - smoothstep(1.0, 2.2, waveB[i].w / lp); float q = waveA[i].w * w[i]; sum += q * q; }
