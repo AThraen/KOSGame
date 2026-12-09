@@ -12,7 +12,7 @@
 //   halyard     the mast foot (view.mastFoot) at hand height, raised by the hoist travel view.hoist (0..1, st.fwd of boats/kit.js)
 //   foot[2], knee[2], hipA[2], hip, head, shF, shA   the poser points, copied unchanged
 // `view` is the anchor source the boat model fills in R8: { poser (rig.createBodyPoser points), tiller: { y, z, len }, jibSt, trap: { hook, hounds }, rail: { x, y }, rib: { wheel: [x, y, z], lever: [x, y, z] },
-// mastFoot: [x, y, z], hoist }. Every part is optional: a pose only reads what it lists in POSES[name].targets. R is the class row (R.boomY, R.boom, R.mastZ, R.jib).
+// mastFoot: [x, y, z], hoist, wave: { heaveAcc, slam } }; rib may also carry seat: [x, y, z] (the bolster seat top), floorY and standZ. Every part is optional: a pose only reads what it lists in POSES[name].targets. R is the class row (R.boomY, R.boom, R.mastZ, R.jib).
 // Each pose fills the IK targets (newTargets): the hand and foot targets are the anchors; the tests assert that they are finite and reached within 4 cm.
 
 import { BUILDS } from './skeleton.js';
@@ -26,8 +26,8 @@ const cp = (d, s) => { d.x = s.x; d.y = s.y; d.z = s.z; return d; };
 
 export function newAnchors() {
   return {
-    tillerEnd: V(), tillerGrip: V(), sheetHand: V(), tillerHand: V(), jibClew: V(), jibClew2: V(), jibHand: V(), jibHand2: V(), boomHand: V(), trapGrip: V(), trapHook: V(), trapDir: V(), lifeline: V(), mastFoot: V(), wheelL: V(), wheelR: V(), throttle: V(), halyard: V(),
-    foot: [V(), V()], knee: [V(), V()], hipA: [V(), V()], hip: V(), head: V(), shF: V(), shA: V(), side: 1, sg: 1, hike: 0, trapW: 0, floatW: 0, hoist: 0, has: {},
+    tillerEnd: V(), tillerGrip: V(), sheetHand: V(), tillerHand: V(), jibClew: V(), jibClew2: V(), jibHand: V(), jibHand2: V(), boomHand: V(), trapGrip: V(), trapHook: V(), trapDir: V(), lifeline: V(), mastFoot: V(), wheelL: V(), wheelR: V(), gripL: V(), gripR: V(), throttle: V(), halyard: V(), seat: V(),
+    foot: [V(), V()], knee: [V(), V()], hipA: [V(), V()], hip: V(), head: V(), shF: V(), shA: V(), side: 1, sg: 1, hike: 0, trapW: 0, floatW: 0, hoist: 0, heaveAcc: 0, slam: 0, floorY: 0.2, standZ: 0.6, has: {},
   };
 }
 
@@ -84,8 +84,16 @@ export function poseAnchors(b, view, R, out) {
     const w = -(b.rudder || 0) * 2.4, cw = Math.cos(w), sw = Math.sin(w), ct = Math.cos(-0.6), st = Math.sin(-0.6), W = RB.wheel;
     const rim = (px, py, o) => { const x = px * cw - py * sw, y = px * sw + py * cw; set(o, W[0] + x, W[1] + y * ct, W[2] + y * st); };
     rim(-0.14, 0.05, out.wheelL); rim(0.14, 0.05, out.wheelR);
+    // the hands hold the rim and let it slide through: they follow the wheel up to 30 degrees either way, then regrip (the wheel has three spokes: a 60 degree period)
+    const wg = w - Math.round(w / (Math.PI / 3)) * (Math.PI / 3), cg = Math.cos(wg), sgn = Math.sin(wg);
+    const rim2 = (px, py, o) => { const x = px * cg - py * sgn, y = px * sgn + py * cg; set(o, W[0] + x, W[1] + y * ct, W[2] + y * st); };
+    rim2(-0.14, 0.05, out.gripL); rim2(0.14, 0.05, out.gripR);
     const a = -(b.throttle || 0) * 0.7, L = RB.lever; set(out.throttle, L[0], L[1] + 0.2 * Math.cos(a), L[2] + 0.2 * Math.sin(a));
+    if (RB.seat) set(out.seat, RB.seat[0], RB.seat[1], RB.seat[2]); // the top of the bolster seat
+    out.floorY = RB.floorY == null ? 0.2 : RB.floorY; out.standZ = RB.standZ == null ? 0.6 : RB.standZ;
   }
+  const WV = view.wave; // the hull motion (rig.hullPose view.pose): heave acceleration and slam, for the RIB driver's knees and hips
+  out.heaveAcc = WV ? WV.heaveAcc || 0 : 0; out.slam = WV ? WV.slam || 0 : 0;
   const MF = view.mastFoot;
   has.halyard = !!MF;
   if (MF) { set(out.halyard, MF[0], MF[1] + 1.1 + 0.35 * (view.hoist || 0), MF[2]); set(out.mastFoot, MF[0], MF[1], MF[2]); }
@@ -318,6 +326,72 @@ export function floating(T, A, b, look, st, dt) {
   return w;
 }
 
+// ------------------------------------------------------------------ the RIB driver (R8c): ribStand, ribSit and the blend between them
+/**
+ * ribStand: planing or faster than 6 kn. Feet apart (x +-0.18) on the floor behind the console, knees flexed 8 degrees plus 0.8 * heaveAcc / g radians (at most 25 degrees; only an upward acceleration adds), the hips drop 7 cm on a
+ * full slam, the torso leans forward 17 degrees and into the corner by the yaw rate (the head up to 16 cm to the side), the left hand on the wheel rim (wheelL, which follows b.rudder), the right hand on the throttle lever (b.throttle).
+ * In reverse (b.throttle < -0.05) the chest turns 80 degrees to port and the head 70 more: 150 degrees back at the wake (blended in 0.3 s). The figure's own eye is where a standing adult's is (about 1.8 m above the sole); the camera's
+ * view.head is the boat table's and is not moved by the pose. ribSit: |speed| < 1.5 m/s and |throttle| < 0.15. On the bolster seat behind the console (A.seat is its top), knees apart, both hands on the wheel, relaxed.
+ * ribDrive blends the two in 0.8 s by the rule (hysteresis: between the two conditions the last one holds) and is what the boat model calls; the reverse turn applies to both.
+ */
+export const RIB_STAND_MS = 6 / 1.943844, RIB_SIT_SPEED = 1.5, RIB_SIT_THR = 0.15, RIB_REV_THR = -0.05, RIB_BLEND = 0.8;
+export const RIB_FLEX0 = 8 * Math.PI / 180, RIB_FLEX_MAX = 25 * Math.PI / 180, RIB_LEAN = 17 * Math.PI / 180, RIB_TURN = 80 * Math.PI / 180, RIB_LOOK = 70 * Math.PI / 180;
+const SEAT_DEF = [0, 0.7, 0.78], TS = newTargets(), KP = V();
+function ribLegs(T, bd, sc, hip, footX, footZ, floor) {
+  const leg = (bd.thigh + bd.shin) * sc;
+  for (let i = 0; i < 2; i++) {
+    const sg = i ? 1 : -1, ax = sg * footX, ay = floor + bd.ankle * sc, hx = hip.x + sg * bd.sw * sc * 0.45;
+    set(T.foot[i], ax, floor, footZ);
+    const mx = (hx + ax) / 2, my = (hip.y + ay) / 2, mz = (hip.z + footZ) / 2, D = Math.hypot(hx - ax, hip.y - ay, hip.z - footZ), h = Math.sqrt(Math.max(0, (leg * leg - D * D) / 4)); // the knee bulges forward by the chord's sagitta
+    set(T.knee[i], mx + sg * 0.1, my + 0.03, mz - Math.max(h, 0.05));
+    T.kneeOn[i] = true;
+  }
+}
+function ribHands(T, A, right) { cp(T.hand[0], A.gripL); cp(T.hand[1], right); T.handOn[0] = T.handOn[1] = true; }
+function standPose(T, A, b, look, st) {
+  const { bd, sc } = bodyOf(look), leg = (bd.thigh + bd.shin) * sc, D = (bd.torso + bd.neck + bd.head * 0.5) * sc * 0.97;
+  const flex = clamp(RIB_FLEX0 + 0.8 * Math.max(0, A.heaveAcc) / 9.81, 0, RIB_FLEX_MAX), lat = clamp(0.22 * (b.yawRate || 0), -0.16, 0.16);
+  const hipY = A.floorY + bd.ankle * sc + leg * Math.cos(flex / 2) - 0.07 * clamp(A.slam, 0, 1);
+  set(T.hip, lat * 0.3, hipY, A.standZ);
+  set(T.head, lat, hipY + D * Math.cos(RIB_LEAN), A.standZ - D * Math.sin(RIB_LEAN));
+  ribLegs(T, bd, sc, T.hip, 0.18, A.standZ + 0.02, A.floorY);
+  ribHands(T, A, A.throttle);
+  T.yaw = -st.rv * RIB_TURN; T.lookYaw = -st.rv * RIB_LOOK; T.lookPitch = 0.05 + 0.12 * st.rv; T.footYaw = -T.yaw; T.arch = 0.22; T.elbowOut = 0.4; T.ponyDrive = clamp(-lat * 4, -1, 1);
+  limitReach(T, look);
+}
+function sitPose(T, A, b, look, st) {
+  const { bd, sc } = bodyOf(look), D = (bd.torso + bd.neck + bd.head * 0.5) * sc * 0.97, sx = A.seat.y > 0 ? A.seat : { x: SEAT_DEF[0], y: SEAT_DEF[1], z: SEAT_DEF[2] };
+  const hy = sx.y + 0.09 * sc, lean = 0.08;
+  set(T.hip, sx.x, hy, sx.z);
+  set(T.head, sx.x, hy + D * Math.cos(lean), sx.z - D * Math.sin(lean));
+  ribLegs(T, bd, sc, T.hip, 0.2, sx.z - 0.33, A.floorY);
+  ribHands(T, A, A.gripR);
+  T.yaw = -st.rv * RIB_TURN; T.lookYaw = -st.rv * RIB_LOOK; T.lookPitch = 0.08 + 0.1 * st.rv; T.footYaw = -T.yaw; T.arch = 0.25; T.elbowOut = 0.7; T.ponyDrive = 0;
+  limitReach(T, look);
+}
+/** The reverse turn weight st.rv (0 .. 1), eased in 0.3 s. */
+function ribTurn(b, st, dt) { st.rv = clamp((st.rv || 0) + clamp(((b.throttle || 0) < RIB_REV_THR ? 1 : 0) - (st.rv || 0), -dt / 0.3, dt / 0.3), 0, 1); }
+export function ribStand(T, A, b, look, st, dt) { st.t += dt; ribTurn(b, st, dt); standPose(T, A, b, look, st); return T; }
+export function ribSit(T, A, b, look, st, dt) { st.t += dt; ribTurn(b, st, dt); sitPose(T, A, b, look, st); return T; }
+/** The stand weight st.sw (1 = standing): the rule with hysteresis, 0.8 s smoothstep blend. */
+export function ribDrive(T, A, b, look, st, dt) {
+  st.t += dt; ribTurn(b, st, dt);
+  const sp = Math.abs(b.speed || 0), thr = Math.abs(b.throttle || 0);
+  if (st.sw == null) { st.sw = 0; st.want = 0; }
+  if ((b.planing && !b.capsized) || sp > RIB_STAND_MS) st.want = 1; else if (sp < RIB_SIT_SPEED && thr < RIB_SIT_THR) st.want = 0;
+  st.sw = clamp(st.sw + clamp(st.want - st.sw, -dt / RIB_BLEND, dt / RIB_BLEND), 0, 1);
+  const e = sstep(0, 1, st.sw);
+  standPose(T, A, b, look, st);
+  if (e >= 1) return T;
+  const U = TS; U.handOn[0] = U.handOn[1] = false; sitPose(U, A, b, look, st);
+  const w = 1 - e;
+  mix(T.hip, U.hip, w); mix(T.head, U.head, w);
+  for (let i = 0; i < 2; i++) { mix(T.foot[i], U.foot[i], w); mix(T.knee[i], U.knee[i], w); mix(T.hand[i], U.hand[i], w); }
+  T.arch += (U.arch - T.arch) * w; T.elbowOut += (U.elbowOut - T.elbowOut) * w; T.lookPitch += (U.lookPitch - T.lookPitch) * w; T.ponyDrive += (U.ponyDrive - T.ponyDrive) * w;
+  limitReach(T, look);
+  return T;
+}
+
 /** The library: name -> what it needs and where it is built. `status` 'ready' poses have a solver here; the others come with R8 (spec 8.7). */
 export const POSES = {
   helmHike: { status: 'ready', classes: ['opti', 'tera', 'zest', 'feva', 'ilca'], targets: ['tillerGrip', 'sheetHand', 'foot', 'knee', 'hip', 'head'], solve: helmHike },
@@ -327,8 +401,8 @@ export const POSES = {
   bowHoist: { status: 'ready', classes: ['j70', 'feva'], targets: ['halyard', 'foot', 'knee', 'hip', 'head'], solve: bowHoist },
   crossing: { status: 'ready', layer: true, classes: ['*'], targets: ['boomHand', 'foot', 'knee', 'hip', 'head'], solve: crossing },
   floating: { status: 'ready', layer: true, classes: ['29er', 'feva'], targets: ['hip', 'head', 'foot', 'sheetHand', 'tillerHand'], solve: floating },
-  ribStand: { status: 'planned', classes: ['rib'], targets: ['wheelL', 'throttle', 'foot', 'hip', 'head'] },
-  ribSit: { status: 'planned', classes: ['rib'], targets: ['wheelL', 'wheelR', 'throttle', 'foot', 'hip', 'head'] },
+  ribStand: { status: 'ready', classes: ['rib'], targets: ['wheelL', 'throttle', 'foot', 'hip', 'head'], solve: ribStand },
+  ribSit: { status: 'ready', classes: ['rib'], targets: ['wheelL', 'wheelR', 'seat', 'foot', 'hip', 'head'], solve: ribSit },
   outboardSit: { status: 'planned', classes: ['vessel'], targets: ['tillerEnd', 'foot', 'hip', 'head'] },
 };
 

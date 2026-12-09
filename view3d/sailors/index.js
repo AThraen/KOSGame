@@ -13,7 +13,7 @@ import { geometryKey } from './looks.js';
 import { solveFigure, newIkState } from './ik.js';
 
 export { looksFor, geometryKey, hash, CLASSES, NPC_PALETTES } from './looks.js';
-export { poseAnchors, newAnchors, newTargets, newPoseState, poseFor, POSES, helmHike, railSit, crewSide, crossing, trapeze, bowHoist, floating } from './poses.js';
+export { poseAnchors, newAnchors, newTargets, newPoseState, poseFor, POSES, helmHike, railSit, crewSide, crossing, trapeze, bowHoist, floating, ribStand, ribSit, ribDrive } from './poses.js';
 export { solveTwoBone, solveFigure, STRETCH } from './ik.js';
 export { BUILDS } from './skeleton.js';
 
