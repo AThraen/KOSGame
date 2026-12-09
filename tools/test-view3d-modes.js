@@ -1702,6 +1702,112 @@ async function partA() {
     }
   }
 
+  // ---- R8a sailors in the dinghies (tera, ilca, zest, feva): kit crews, helmHike, crewSide, crossing (design spec 8.6, 8.7, 8.9)
+  {
+    const S = await loadEsm('view3d/sailors/index.js'), Looks = await loadEsm('view3d/sailors/looks.js'), Kit = await loadEsm('view3d/boats/kit.js');
+    const mods = { tera: await loadEsm('view3d/boats/tera.js'), ilca: await loadEsm('view3d/boats/ilca.js'), zest: await loadEsm('view3d/boats/zest.js'), feva: await loadEsm('view3d/boats/feva.js'), hboat: await loadEsm('view3d/boats/hboat.js'), '29er': await loadEsm('view3d/boats/skiff29.js') };
+    const fin = v => Number.isFinite(v);
+    const waves = { height: () => 0 }, ctx = o => Object.assign({ waves, t: 1, quality: { aiDetail: 'full' }, dist: 10, isPlayer: false }, o || {});
+    const mk = id => { const cls = Boats.get(id); return { cls, colors: Object.assign({}, cls.colors), sailNo: 'DEN 7', x: 100, y: 200, heading: 0.5, speed: 3, heel: 0.2, boom: -0.6, awa: 0.9, aws: 7, twa: 1.2, tack: 'starboard', hike: 0, rudder: 0.1, capsized: false, board: 1, stalled: false, jib: 0, jibAng: 0.5 }; };
+    const base = S.cacheStats(), prevK = globalThis.KOS; globalThis.KOS = K; // rig.sailState reads KOS.Physics.idealBoom
+    // which classes carry sailors, what the view still offers
+    {
+      const out = [];
+      for (const id of ['tera', 'ilca', 'zest', 'feva']) {
+        const cls = Boats.get(id), ai = mods[id].build(null, { boat: mk(id), isPlayer: false }), pl = mods[id].build(null, { boat: mk(id), isPlayer: true, sailor: { profile: () => ({ age: '14-17', avatar: { skin: '#8d5a36', hair: '#e8c170', jacket: '#18a957', style: 'long' } }) } });
+        const nAi = cls.crew, nPl = cls.crew - 1;
+        ok(ai.info.figures === nAi && ai.info.sailors.length === nAi && ai.info.crewGroups.length === nAi && ai.info.crewGroups.every(g => g.parent === ai.info.rootGroup && g === g) && pl.info.figures === nPl && pl.info.sailors.length === nPl, 'R8a ' + id + ': ' + nAi + ' sailors on the AI boat, ' + nPl + ' beside the player\'s first-person body; crewGroups are children of the boat group');
+        ok(ai.info.sailors.every(s => s.mesh.isSkinnedMesh && s.mesh.userData.sailor === true) && ai.info.crewGroups.every(g => g.children.some(c => c.isSkinnedMesh)), 'R8a ' + id + ': every crew member is a skinned sailor (one draw call each)');
+        ok(pl.info.playerLook && pl.info.playerLook.isPlayer && pl.info.playerLook.palette[0] === '#8d5a36' && pl.info.playerLook.hairStyle === 'long' && pl.info.playerLook.build === 'youth' && pl.info.cockpitBody && pl.info.cockpitBody.isGroup, 'R8a ' + id + ': the player\'s look comes from the profile (skin, hair, build), the first-person cockpit body is unchanged');
+        const throwing = mods[id].build(null, { boat: mk(id), isPlayer: true, sailor: { profile: () => { throw new Error('storage'); } } }), nul = mods[id].build(null, { boat: mk(id), isPlayer: true });
+        ok(throwing.info.playerLook.isPlayer && nul.info.playerLook.isPlayer && throwing.info.playerLook.key === nul.info.playerLook.key, 'R8a ' + id + ': a throwing or missing profile source falls back to the seeded look');
+        out.push(ai, pl, throwing, nul);
+        // AI looks: from sailNo / colours only, the same on every build
+        const ai2 = mods[id].build(null, { boat: mk(id), isPlayer: false }), other = mods[id].build(null, { boat: Object.assign(mk(id), { sailNo: 'GER 12' }), isPlayer: false });
+        ok(ai.info.sailors.every((s, i) => s.look.key === ai2.info.sailors[i].look.key) && ai.info.sailors.some((s, i) => s.look.key !== other.info.sailors[i].look.key), 'R8a ' + id + ': the same boat looks the same on every build, another sail number another crew');
+        out.push(ai2, other);
+      }
+      for (const v of out) v.dispose();
+      const z = S.cacheStats();
+      ok(z.materialRefs === base.materialRefs && z.geometryRefs === base.geometryRefs && z.materials === base.materials, 'R8a: disposing every dinghy view releases all sailor materials and geometry (refs ' + z.geometryRefs + ' / ' + z.materialRefs + ')');
+    }
+    // the untouched classes keep the old figures until R8b
+    for (const id of ['hboat', '29er']) { const v = mods[id].build(null, { boat: mk(id), isPlayer: false }); ok(v.info.sailors.length === 0 && v.info.crewGroups.length === v.info.figures && v.info.crewGroups.every(g => !g.children.some(c => c.isSkinnedMesh)), 'R8a ' + id + ': keeps its crewFigure crew (R8b)'); v.dispose(); }
+    // grid: class x hike x maneuver: no NaN, hands within 4 cm of their targets, bone lengths within 6 percent, crewOf(i) unchanged and finite
+    {
+      const T3 = new (await loadEsm('view3d/vendor/three.module.min.js')).Vector3();
+      let wh = '', wc = '', states = 0, nan = 0, worstHand = 0, worstBone = 0, worstCross = 0, crossed = 0, spiN = 0;
+      for (const id of ['tera', 'ilca', 'zest', 'feva']) for (const hike of [0, 0.5, 1]) for (const man of ['none', 'tack', 'gybe', 'hoist']) {
+        if (man === 'hoist' && id !== 'feva') continue;
+        const v = mods[id].build(null, { boat: mk(id), isPlayer: false }), b = Object.assign(mk(id), { hike, tack: 'starboard' });
+        const figs = v.info.sailorFigs(), root = v.info.rootGroup;
+        const step = (n, t0) => { for (let i = 0; i < n; i++) v.update(b, 0.016, ctx({ t: t0 + i * 0.016 })); };
+        const grip = (f, side) => { const hb = f.sailor.bones['hand' + side], wp = hb.getWorldPosition(new (T3.constructor)()), d = new (T3.constructor)(0, -1, 0).transformDirection(hb.matrixWorld); wp.addScaledVector(d, 0.5 * f.sailor.rig.bd.hand * f.sailor.scale); return root.worldToLocal(wp); };
+        const bone = (f, a, c) => { const pa = f.sailor.bones[a].getWorldPosition(new (T3.constructor)()), pc = f.sailor.bones[c].getWorldPosition(new (T3.constructor)()); return pa.distanceTo(pc); };
+        const sample = (cross) => {
+          v.info.rootGroup.updateMatrixWorld(true); states++;
+          for (const f of figs) {
+            const bad = [f.T.hip, f.T.head, ...f.T.hand, ...f.T.foot].some(p => !fin(p.x) || !fin(p.y) || !fin(p.z)); let fb = false; f.sailor.group.traverse(o => { if (o.isBone && !fin(o.matrixWorld.elements[12] + o.matrixWorld.elements[13] + o.matrixWorld.elements[14])) fb = true; });
+            if (bad || fb) nan++;
+            for (let i = 0; i < 2; i++) if (f.T.handOn[i]) { const g = grip(f, i ? 'R' : 'L'); const e = Math.hypot(g.x - f.T.hand[i].x, g.y - f.T.hand[i].y, g.z - f.T.hand[i].z); if (process.env.DBG && e > 0.04) { const ua = root.worldToLocal(f.sailor.bones['upperArm' + (i ? 'R' : 'L')].getWorldPosition(new (T3.constructor)())), tg = f.T.hand[i], hd = f.T.head, hp = f.T.hip; console.log('DBG', id, hike, man, 'fig' + figs.indexOf(f), 'hand' + i, 'err', e.toFixed(3), 'target', [tg.x, tg.y, tg.z].map(q => q.toFixed(2)).join(','), 'shoulder', [ua.x, ua.y, ua.z].map(q => q.toFixed(2)).join(','), 'dist', Math.hypot(tg.x - ua.x, tg.y - ua.y, tg.z - ua.z).toFixed(2), 'reach', ((f.sailor.rig.bd.upper + f.sailor.rig.bd.fore + f.sailor.rig.bd.hand * 0.5) * f.sailor.scale).toFixed(2), 'head', [hd.x, hd.y, hd.z].map(q => q.toFixed(2)).join(','), 'hip', [hp.x, hp.y, hp.z].map(q => q.toFixed(2)).join(','), 'cw', f.st.cw.toFixed(2), 'neck', (() => { const n = root.worldToLocal(f.sailor.bones.neck.getWorldPosition(new (T3.constructor)())); return [n.x, n.y, n.z].map(q => q.toFixed(2)).join(','); })(), 'yaw', f.T.yaw.toFixed(2), 'look', f.look.build, f.look.H.toFixed(2)); }
+            const where = id + ' h' + hike + ' ' + man + ' fig' + figs.indexOf(f) + ' hand' + i; if (cross) { if (e > worstCross) { worstCross = e; wc = where; } } else if (e > worstHand) { worstHand = e; wh = where; } }
+            const bd = f.sailor.rig.bd, s = f.sailor.scale;
+            for (const [a, c, l] of [['upperArmL', 'foreArmL', bd.upper], ['upperArmR', 'foreArmR', bd.upper], ['foreArmL', 'handL', bd.fore], ['foreArmR', 'handR', bd.fore], ['thighL', 'shinL', bd.thigh], ['thighR', 'shinR', bd.thigh], ['shinL', 'footL', bd.shin], ['shinR', 'footR', bd.shin]]) worstBone = Math.max(worstBone, Math.abs(bone(f, a, c) / (l * s) - 1));
+          }
+          for (let i = 0; i < v.info.crew; i++) { const p = v.crewOf(i); if (!p || ![p.head, p.hip, p.sheetHand, p.tillerHand].every(q => fin(q.x) && fin(q.y) && fin(q.z))) nan++; }
+        };
+        step(150, 1); sample(false);
+        if (man === 'tack' || man === 'gybe') {
+          b.tack = 'port'; b.maneuverT = 1.4; b.boom = 0.6; b.jibAng = -0.5; b.awa = -0.9; b.twa = -1.2; if (man === 'gybe') { b.awa = -2.6; b.twa = -2.6; }
+          let sawCross = false;
+          for (let k = 0; k < 140; k++) { b.maneuverT = Math.max(0, 1.4 - k * 0.016); step(1, 3.5 + k * 0.016); if (figs.some(f => f.st.cw > 0.95)) { sawCross = true; if (k % 10 === 0) sample(true); } }
+          if (sawCross) crossed++;
+          step(120, 6); sample(false);
+        } else if (man === 'hoist') { b.spinnaker = true; spiN++; for (let k = 0; k < 120; k++) { step(1, 3 + k * 0.016); if (k % 12 === 0) sample(false); } }
+        else { b.heel = 0.5; b.rudder = -0.6; step(60, 3); sample(false); }
+        v.dispose();
+      }
+      console.log('     R8a grid: ' + states + ' states, worst hand error ' + (worstHand * 100).toFixed(1) + ' cm (crossing ' + (worstCross * 100).toFixed(1) + ' cm), worst bone stretch ' + (worstBone * 100).toFixed(1) + ' %, at ' + wh + ' / crossing ' + wc);
+      ok(nan === 0 && states > 60, 'R8a grid: tera, ilca, zest, feva x hike 0 / 0.5 / 1 x none / tack / gybe / hoist (' + states + ' states): every target, bone and crewOf point is finite');
+      ok(worstHand <= 0.04, 'R8a grid: the hands reach tiller, mainsheet and jib sheet within 4 cm (worst ' + (worstHand * 100).toFixed(2) + ' cm)');
+      ok(crossed === 24 && worstCross <= 0.04, 'R8a grid: the crossing layer reached full weight in every tack and gybe (' + crossed + ' of 24) and the near hand holds the boom within 4 cm (worst ' + (worstCross * 100).toFixed(2) + ' cm)');
+      ok(worstBone <= 0.06 + 1e-6, 'R8a grid: every arm and leg bone stays within 6 % of its rest length (worst ' + (worstBone * 100).toFixed(2) + ' %)');
+    }
+    // crossing as a layer: weight timing, 35 degree bend, active only while |side| < 0.9
+    {
+      const look = Looks.looksFor({ cls: 'zest', index: 0, sailNo: '1' }), A = S.newAnchors(), T = S.newTargets(), st = S.newPoseState(), b = { tack: 'starboard', hike: 0.5, boom: -0.1, trim: 1 };
+      const RigM = await loadEsm('view3d/rig.js'), Rr = RigM.createBodyPoser(RigM.OPTI_BODY);
+      const p = Rr.pose(b, 0.05), R = { boom: 2.3, boomY: 0.85, mastZ: -0.6 };
+      const upd = (side, dt) => { p.side = side; S.poseAnchors(b, { poser: p, tiller: { y: 0.4, z: 1.7, len: 0.8 } }, R, A); A.side = side; S.helmHike(T, A, b, look, st, dt); return S.crossing(T, A, b, look, st, dt); };
+      let w = 0; for (let i = 0; i < 9; i++) w = upd(0, 0.02);
+      const w02 = w; w = upd(0, 0.02);
+      ok(Math.abs(w02 - 0.9) < 1e-9 && w === 1, 'R8a crossing: the weight reaches 1 in 0.2 s (' + w02.toFixed(2) + ' after 0.18 s)');
+      const A1 = S.newAnchors(), T1 = S.newTargets(), st1 = S.newPoseState(); S.poseAnchors(b, { poser: p, tiller: { y: 0.4, z: 1.7, len: 0.8 } }, R, A1); S.helmHike(T1, A1, b, look, st1, 0.02);
+      const ang = (T_, hipy) => Math.atan2(Math.hypot(T_.head.x - T_.hip.x, T_.head.z - T_.hip.z), T_.head.y - T_.hip.y), bend = ang(T, 0);
+      const hd = Math.min(...T.hand.map(h => Math.hypot(h.x - A.boomHand.x, h.y - A.boomHand.y, h.z - A.boomHand.z)));
+      ok(Math.abs(bend - 35 * Math.PI / 180) < 0.01 && hd < 0.05 && T1.hip.y - T.hip.y > 0.02, 'R8a crossing: torso bent 35 degrees forward (' + (bend * 180 / Math.PI).toFixed(1) + ' deg), the near hand on the boom point within 5 cm (' + (hd * 100).toFixed(2) + ' cm), knees flexed (hip ' + ((T1.hip.y - T.hip.y) * 100).toFixed(1) + ' cm lower)');
+      let n = 0; for (let i = 0; i < 14; i++) { w = upd(0, 0.02); } for (; w > 0 && n < 100; n++) w = upd(1, 0.02);
+      ok(n >= 15 && n <= 16, 'R8a crossing: back to nothing in 0.3 s once |side| >= 0.9 (' + n + ' steps of 20 ms)');
+      st.cw = 0; for (let i = 0; i < 30; i++) upd(0.95, 0.02); ok(st.cw === 0, 'R8a crossing: not active while |side| >= 0.9 (0.95)'); for (let i = 0; i < 30; i++) upd(0.89, 0.02); ok(st.cw === 1, 'R8a crossing: active at |side| < 0.9 (0.89)');
+      b.capsized = true; for (let i = 0; i < 30; i++) upd(0, 0.02); ok(st.cw === 0, 'R8a crossing: a capsized boat does not cross');
+    }
+    // setCrewMood('wet') goes through setWet, ghosts go through setGhost, the shared kit helpers leave the sailors alone
+    {
+      const v = mods.feva.build(null, { boat: mk('feva'), isPlayer: false }), sl = v.info.sailors, dryPal = sl.map(s => s.palette().join());
+      const lum = h => { const n = parseInt(h.slice(1), 16); return 0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255); }, tot = () => sl.reduce((a, s) => a + s.palette().reduce((c, h) => c + lum(h), 0), 0);
+      const L = [0, 10, 20, 40, 60, 80, 100].map(w => { v.setCrewMood('wet', w); return tot(); });
+      ok(L.every((q, i) => i === 0 || q < L[i - 1]) && sl.every(s => s.wet === 1), 'R8a wet: setCrewMood(\'wet\', w) darkens every sailor strictly with w (' + L.map(q => q.toFixed(0)).join(' > ') + ')');
+      v.setCrewMood('normal', 0); ok(sl.every((s, i) => s.palette().join() === dryPal[i] && s.wet === 0) && v.wet === 0, 'R8a wet: normal restores the exact dry palettes');
+      v.setGhost(true); ok(sl.every(s => s.ghost && s.material.transparent && s.material.opacity === 0.5), 'R8a ghost: view.setGhost(true) ghosts the sailors through setGhost (opacity ' + sl[0].material.opacity + ')');
+      v.setGhost(false); ok(sl.every(s => !s.ghost && s.material.opacity === 1), 'R8a ghost: and back to opaque');
+      v.update(mk('feva'), 0.016, ctx({ dist: 100, quality: { aiDetail: 'full', sailors: { lod0: 30, lod1: 80, lod2: 160 } } }));
+      ok(sl.every(s => s.lod === 2) && (v.update(mk('feva'), 0.016, ctx({ dist: 170, quality: { aiDetail: 'full', sailors: { lod0: 30, lod1: 80, lod2: 160 } } })), sl.every(s => !s.group.visible)), 'R8a LOD: the crews follow quality.sailors by ctx.dist (LOD 2 at 100 m, hidden at 170 m)');
+      v.dispose();
+    }
+    if (prevK === undefined) delete globalThis.KOS; else globalThis.KOS = prevK;
+    const end = S.cacheStats(); ok(end.materialRefs === base.materialRefs && end.geometryRefs === base.geometryRefs, 'R8a: no sailor reference is left behind');
+  }
+
   // ---- draw-cost budget skeleton (grows with every mode step): the base race scene sets the bar
   ok(C.IDS.join() === 'cockpit,chase,tv' && C.NEAR.chase === 0.35 && C.NEAR.cockpit === 0.08 && C.NEAR.tv === 1.2, 'NEAR planes unchanged (cockpit 0.08, chase 0.35, TV 1.2)');
 }
