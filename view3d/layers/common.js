@@ -8,6 +8,7 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 // The nine hull samples of spec 4 as fractions of hl (along, +z = stern) and hw (across, +x = starboard): centreline -1, -1/2, 0, 1/2, 1 and the four corners (+-1, -1/2), (+-1, +1/2).
 const SZ = [-1, -0.5, 0, 0.5, 1, -0.5, -0.5, 0.5, 0.5], SX = [0, 0, 0, 0, 0, -1, 1, -1, 1];
+const HS = new Float64Array(9);
 const SUM_ZZ = SZ.reduce((a, z) => a + z * z, 0), SUM_XX = SX.reduce((a, x) => a + x * x, 0);
 
 /** Least-squares plane through the nine hull samples (each is one waves.height, i.e. one waves.ampAt): out = { y, pitch, roll } (created on first use).
@@ -18,10 +19,15 @@ export function ride(out, waves, x, y, heading, t, hl, hw) {
   for (let i = 0; i < 9; i++) {
     const z = SZ[i] * hl, a = SX[i] * hw; // z along the hull (+ = stern), a across (+ = starboard)
     const h = waves.height(x + rx * a - fx * z, y + ry * a - fy * z, t);
-    sh += h; sz += z * h; sx += a * h;
+    HS[i] = h; sh += h; sz += z * h; sx += a * h;
   }
   out = out || { y: 0, pitch: 0, roll: 0 };
-  out.y = sh / 9;
+  // W1: chop shorter than the hull cannot be followed by a plane: where the drawn water stands above the plane at a sample (the hull would sit in it), the hull is lifted by the excess beyond 5 cm (at most 30 cm),
+  // so the water does not cut through the cockpit. A planar or gentle sea has no excess; the plane fit itself is unchanged.
+  const mean = sh / 9, gz = SUM_ZZ * hl * hl > 1e-12 ? sz / (SUM_ZZ * hl * hl) : 0, gx = SUM_XX * hw * hw > 1e-12 ? sx / (SUM_XX * hw * hw) : 0;
+  let over = 0;
+  for (let i = 0; i < 9; i++) { const e = HS[i] - (mean + gz * SZ[i] * hl + gx * SX[i] * hw); if (e > over) over = e; }
+  out.y = mean + Math.min(0.3, Math.max(0, over - 0.05));
   out.pitch = SUM_ZZ * hl * hl > 1e-12 ? -Math.atan(sz / (SUM_ZZ * hl * hl)) : 0; // water rising towards the stern pitches the bow down
   out.roll = SUM_XX * hw * hw > 1e-12 ? Math.atan(sx / (SUM_XX * hw * hw)) : 0;
   return out;

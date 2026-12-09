@@ -329,7 +329,7 @@ async function wavesNodeTests() {
   const A = Array.from(w.ampAt(100, 100)), a = w.a, b = w.b;
   let h = 0; for (let i = 0; i < 10; i++) h += A[i] * Math.sin(a[i * 4 + 2] * (a[i * 4] * 100 + a[i * 4 + 1] * 100) - b[i * 4] * t + b[i * 4 + 1]);
   ok(Math.abs(w.height(100, 100, t) - h) < 1e-12 && A.some(v => v > 0), 'Waves.height is the sum of ampAt x sin');
-  ok(Math.abs(b[8 * 4 + 3] - 1.56 * 25) < 1e-4 && Math.abs(b[9 * 4 + 3] - 0.72 * 1.56 * 25) < 1e-4 && b[8 * 4 + 2] === 1 && b[0 + 2] === 0, 'swell wavelengths follow the swell period; system flag in waveB.z');
+  ok(Math.abs(b[8 * 4 + 3] - 1.56 * 25) < 1e-4 && Math.abs(b[9 * 4 + 3] - W.WAVE_TABLE.swell.lamK[1] * 1.56 * 25) < 1e-4 && b[8 * 4 + 2] === 1 && b[0 + 2] === 0, 'swell wavelengths follow the swell period; system flag in waveB.z');
   const o = w.sample(0, 0, { hs: 0, white: 0, dir: 0 });
   ok(o.hs === 0.4 && o.dir === 0.3, 'Waves.sample reads the sea');
   params.dir = 1.0; fake.windKey = 'b'; const before = w.ver; w.update(0.016);
@@ -459,6 +459,14 @@ async function wavesLatticeNodeTests(W) {
       const misfit = x => { let worst = 0, lo = 1e9, hi = -1e9, plo = 1e9, phi = -1e9; for (let q = 0; q < 240; q++) { const t = q * 0.25, hh = []; let sh = 0, sz = 0, sx = 0; for (let i = 0; i < 9; i++) { const z = SZ[i] * hl, a = SX[i] * hw, h = x.w.height(x.at.x + a, x.at.y + z, t); hh.push(h); sh += h; sz += z * h; sx += a * h; } const m = sh / 9; plo = Math.min(plo, m); phi = Math.max(phi, m); lo = Math.min(lo, hh[2]); hi = Math.max(hi, hh[2]); for (let i = 0; i < 9; i++) worst = Math.max(worst, hh[i] - (m + sz / szz * SZ[i] * hl + sx / sxx * SX[i] * hw)); } return { worst, c2t: hi - lo, heave: phi - plo }; };
       const ms = [H, B, So, St].map(misfit);
       ok(ms.every(m => m.worst <= 0.22) && ms.every(m => m.heave <= m.c2t + 1e-9), 'W1: the hull plane follows the drawn surface in the four seas: worst misfit ' + ms.map(m => (m.worst * 100).toFixed(1)).join(', ') + ' cm (<= 22), heave within the crest-to-trough ' + ms.map(m => m.c2t.toFixed(2)).join(', ') + ' m'); }
+    // W1: the real ride() lifts the hull where the drawn water would stand above it (a storm's chop must not cut through the cockpit): with ride()'s own heave, the water stands at most 6 cm above any hull sample, in the four seas
+    { const CM = await loadEsm('view3d/layers/common.js'); const SZ = [-1, -0.5, 0, 0.5, 1, -0.5, -0.5, 0.5, 0.5], SX = [0, 0, 0, 0, 0, -1, 1, -1, 1], hl = 1.15, hw = 0.55;
+      const worst = x => { let w = 0, lifted = 0, st = null; for (let q = 0; q < 240; q++) { const t = q * 0.25; st = CM.ride(st, x.w, x.at.x, x.at.y, 0, t, hl, hw); let sh = 0, sz = 0, sx = 0, szz = 0, sxx = 0; const hh = [];
+          for (let i = 0; i < 9; i++) { const z = SZ[i] * hl, a = SX[i] * hw, h = x.w.height(x.at.x + a, x.at.y + z, t); hh.push(h); sh += h; sz += z * h; sx += a * h; szz += z * z; sxx += a * a; }
+          const m = sh / 9; lifted = Math.max(lifted, st.y - m);
+          for (let i = 0; i < 9; i++) w = Math.max(w, hh[i] - (st.y + sz / szz * SZ[i] * hl + sx / sxx * SX[i] * hw)); } return { w, lifted }; };
+      const ws = [H, B, So, St].map(worst);
+      ok(ws.every(r => r.w <= 0.0601) && ws.every(r => r.lifted <= 0.3 + 1e-9) && ws[3].lifted > 0, 'W1: ride() keeps the water within 6 cm above every hull sample (worst ' + ws.map(r => (r.w * 100).toFixed(1)).join(', ') + ' cm), lifting the hull by at most 30 cm (' + ws.map(r => (r.lifted * 100).toFixed(1)).join(', ') + ' cm)'); }
     // the visual gain is the one factor between the spec amplitudes and the drawn ones: unit gain returns the spec numbers
     const u = mk(0, 14, { venue: 'sound' }, sound); u.w.setVisualGain(1, 1); u.w.update(0.001);
     ok(hsOf(So.w, sound) > hsOf(u.w, sound) && hsOf(So.w, sound) < 2 * hsOf(u.w, sound), 'W1: the gain raises the Sound Hs, but by less than a factor 2 (' + hsOf(u.w, sound).toFixed(2) + ' -> ' + hsOf(So.w, sound).toFixed(2) + ' m)'); }

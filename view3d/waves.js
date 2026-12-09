@@ -33,8 +33,8 @@ export const WAVE_TABLE = Object.freeze({
   }),
   swell: Object.freeze({
     a: Object.freeze([0.303, 0.182]),
-    lamK: Object.freeze([1, 0.72]),
-    off: Object.freeze([0, 14]),
+    lamK: Object.freeze([1, 0.87]),
+    off: Object.freeze([-8, 11]),
     ph: Object.freeze([2.6, 5.0]),
   }),
   steepCap: 0.28,
