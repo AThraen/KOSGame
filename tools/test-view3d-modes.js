@@ -1667,7 +1667,7 @@ async function partA() {
       const src = f => f.toString();
       ok(!/\bnew\b|\.clone\(|\.concat\(|\.map\(|\.slice\(/.test(src(S.poseAnchors)) && !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(IK.solveTwoBone)) && !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(IK.solveFigure)) && !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(S.helmHike)) && !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(S.railSit)) && [S.trapeze, S.bowHoist, S.floating, S.crewSide, S.crossing].every(f => !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(f))), 'R7 / R8b anchors / IK / poses: poseAnchors, solveTwoBone, solveFigure, helmHike, railSit, crewSide, crossing, trapeze, bowHoist and floating allocate nothing (no new, clone, map, slice in the source)');
       // the pose library
-      ok(Object.keys(S.POSES).join() === 'helmHike,railSit,crewSide,trapeze,bowHoist,crossing,floating,ribStand,ribSit,outboardSit' && S.POSES.helmHike.status === 'ready' && S.POSES.railSit.status === 'ready' && ['trapeze', 'bowHoist', 'floating'].every(k => S.POSES[k].status === 'ready') && ['ribStand', 'ribSit'].every(k => S.POSES[k].status === 'ready') && S.POSES.outboardSit.status === 'planned' && S.poseFor('outboardSit', A, b, {}, S.newTargets(), S.newPoseState(), 0.05) === null, 'R7 / R8c poses: the library lists all ten named poses of 8.7; helmHike, railSit, crewSide, crossing, trapeze, bowHoist, floating, ribStand and ribSit are built, outboardSit (R8d, optional) returns null');
+      ok(Object.keys(S.POSES).join() === 'helmHike,railSit,crewSide,trapeze,bowHoist,crossing,floating,ribStand,ribSit,outboardSit' && S.POSES.helmHike.status === 'ready' && S.POSES.railSit.status === 'ready' && ['trapeze', 'bowHoist', 'floating'].every(k => S.POSES[k].status === 'ready') && ['ribStand', 'ribSit'].every(k => S.POSES[k].status === 'ready') && S.POSES.outboardSit.status === 'ready' && typeof S.outboardSit === 'function', 'R7 / R8d poses: the library lists all ten named poses of 8.7 and every one of them is built (outboardSit is the optional vessels pose)');
       // helmHike on the Optimist and railSit on a rail seat: targets finite, hands within 4 cm (the grip read back from the bones), no NaN over hike x rudder x boom
       const cases = [
         { name: 'opti helmHike', cls: 'opti', kind: 'helmHike', spec: Rig.OPTI_BODY, view: { tiller: { y: 0.38, z: 1.0, len: 0.75 } }, R: { boom: 1.4, boomY: 0.6, mastZ: -0.3 } },
@@ -2046,6 +2046,37 @@ async function partA() {
         // allocation-free poses, no network
         const src = f => f.toString();
         ok([S.ribStand, S.ribSit, S.ribDrive].every(f => !/\bnew\b|\.clone\(|\.map\(|\.slice\(|\.concat\(/.test(src(f))) && !/fetch\(/.test(read('view3d/sailors/poses.js') + read('view3d/rig.js') + read('view3d/boats/rib.js') + read('view3d/boats/opti.js')), 'R8c: ribStand, ribSit and ribDrive allocate nothing; the changed files make no fetch');
+      }
+      // R8d wave coupling (design 8.7): chest 0.35 x roll, head 0.5 x (pitch, roll) counter-rotation, knees with heaveAcc, 3 cm shoulder drop on a slam, scaled by g (halved under reduced motion); outboardSit; LOD rules
+      {
+        const look = S.looksFor({ cls: 'hboat', index: 0, isPlayer: false, sailNo: 'W1' }), bd = S.BUILDS[look.build], sc = look.H / bd.Hreal;
+        const mkT = () => { const T = S.newTargets(); Object.assign(T.hip, { x: 0, y: 0.5, z: 0 }); Object.assign(T.head, { x: 0, y: 1.3, z: 0 }); T.kneeOn[0] = T.kneeOn[1] = true; T.knee[0].y = T.knee[1].y = 0.5; return T; };
+        const run = w => { const A = S.newAnchors(), T = mkT(); S.poseAnchors({}, { wave: w }, null, A); S.waveCoupling(T, A, {}, look, S.newPoseState(), 0.02); return { A, T }; };
+        const none = run(null), calm = run({ pitch: 0, roll: 0, heaveAcc: 0, slam: 0, g: 1 }), w1 = run({ pitch: 0.1, roll: 0.2, heaveAcc: 0, slam: 0, g: 1 });
+        ok(none.T.chestRoll === 0 && none.T.headRoll === 0 && none.T.headPitch === 0 && none.T.hip.y === 0.5 && none.T.head.y === 1.3, 'R8d waveCoupling: without a wave source (g = 0) the pose is untouched');
+        ok(near(w1.T.chestRoll, -0.07, 1e-12) && near(w1.T.headRoll, -0.1, 1e-12) && near(w1.T.headPitch, -0.05, 1e-12) && w1.T.hip.y === 0.5, 'R8d waveCoupling: the chest counter-rotates 0.35 x roll (' + w1.T.chestRoll.toFixed(3) + '), the head 0.5 x roll and 0.5 x pitch (' + w1.T.headRoll.toFixed(3) + ' / ' + w1.T.headPitch.toFixed(3) + ')');
+        const k1 = run({ pitch: 0, roll: 0, heaveAcc: 9.81, slam: 0, g: 1 }), k2 = run({ pitch: 0, roll: 0, heaveAcc: 9.81, slam: 0, g: 0.5 }), kn = run({ pitch: 0, roll: 0, heaveAcc: -9.81, slam: 0, g: 1 });
+        ok(near(0.5 - k1.T.hip.y, 0.05 * sc, 1e-9) && near(0.5 - k2.T.hip.y, 0.025 * sc, 1e-9) && kn.T.hip.y === 0.5 && k1.T.knee[0].y < 0.5, 'R8d waveCoupling: the hips sink with the heave acceleration (' + (0.5 - k1.T.hip.y).toFixed(3) + ' m at 1 g, half of it at g 0.5 = reduced motion), a downward acceleration changes nothing, the knee anchors follow');
+        const sl = run({ pitch: 0, roll: 0, heaveAcc: 0, slam: 1, g: 1 }), sl2 = run({ pitch: 0, roll: 0, heaveAcc: 0, slam: 1, g: 0.5 });
+        ok(near(1.3 - sl.T.head.y, 0.03, 1e-9) && near(1.3 - sl2.T.head.y, 0.015, 1e-9) && sl.T.hip.y === 0.5, 'R8d waveCoupling: a slam drops the shoulders 3 cm (' + (1.3 - sl.T.head.y).toFixed(3) + ' m), 1.5 cm at g 0.5');
+        // the IK turns the chest and head by those angles about the boat's roll axis
+        const sa = S.createSailor({ look, firstPerson: false }), chestQ = rot => { const T = mkT(); T.chestRoll = rot; for (let i = 0; i < 5; i++) sa.setPose(T, 0.05); sa.group.updateMatrixWorld(true); const q = new THREE.Quaternion(); sa.bones.chest.getWorldQuaternion(q); return q; };
+        const q0 = chestQ(0), q1 = chestQ(0.1), dq = q0.clone().invert().multiply(q1);
+        ok(near(2 * Math.acos(Math.min(1, Math.abs(dq.w))), 0.1, 0.01), 'R8d waveCoupling: the IK rotates the chest by T.chestRoll (' + (2 * Math.acos(Math.min(1, Math.abs(dq.w)))).toFixed(3) + ' rad of 0.1)');
+        sa.dispose();
+        // no allocation, no network
+        ok(!/\bnew\b|\.clone\(|\.map\(|\.slice\(|\.concat\(/.test(S.waveCoupling.toString()) && !/fetch\(/.test(read('view3d/sailors/poses.js')), 'R8d waveCoupling: allocation-free, no fetch');
+        // outboardSit: the right hand on the tiller end within 4 cm, seated at the seat anchor, knees apart
+        const OA = S.newAnchors(), OT = S.newTargets(), os = S.newPoseState(); Object.assign(OA.seat, { x: 0, y: 0.5, z: 2.5 }); Object.assign(OA.tillerEnd, { x: 0.3, y: 0.62, z: 2.25 }); OA.floorY = 0.1; OA.has.tillerEnd = true;
+        for (let i = 0; i < 50; i++) S.outboardSit(OT, OA, {}, look, os, 0.02);
+        const og = Math.hypot(OT.hand[1].x - OA.tillerEnd.x, OT.hand[1].y - OA.tillerEnd.y, OT.hand[1].z - OA.tillerEnd.z);
+        ok(og <= 0.04 && OT.handOn[1] && !OT.handOn[0] && near(OT.hip.z, 2.5, 1e-9) && OT.hip.y > 0.5 && Math.abs(OT.knee[0].x - OT.knee[1].x) > 0.3, 'R8d outboardSit: seated at the seat anchor, knees apart, the right hand on the tiller end (' + og.toFixed(3) + ' m)');
+        // LOD rules of 8.8
+        const QH = { sailors: { lod0: 30, lod1: 80, lod2: 160 } }, QM = { sailors: { lod0: 15, lod1: 50, lod2: 120 } }, QL = { sailors: { lod0: 0, lod1: 0, lod2: 0 } };
+        ok([10, 30, 31, 80, 81, 160, 161].map(d => S.lodFor(d, QH, false)).join() === '0,0,1,1,2,2,3' && [10, 15, 16, 50, 51, 120, 121].map(d => S.lodFor(d, QM, false)).join() === '0,0,1,1,2,2,3', 'R8d LOD: high 30 / 80 / 160 m and med 15 / 50 / 120 m, 3 = the boat\'s own lod model without crew');
+        ok(S.lodFor(1e6, QH, true) === 0 && S.lodFor(1e6, QM, true) === 0 && S.lodFor(1e6, QL, true) === 1 && S.lodFor(50, QL, false) === 3, 'R8d LOD: the player ignores the distance (LOD 0 at high / med, LOD 1 at low), AI crews are not drawn at low');
+        ok(!S.beyondCrew(160, QH, false) && S.beyondCrew(161, QH, false) && S.beyondCrew(155, QH, true) && !S.beyondCrew(151, QH, true) && S.beyondCrew(121, QM, false) && !S.beyondCrew(1e6, QL, false) && !S.beyondCrew(1e6, null, false), 'R8d LOD: an AI boat beyond lod2 (high 160 m, med 120 m) shows its own low model with a 5 percent hysteresis; low and no quality keep the aiDetail rule');
+        ok(JSON.stringify(S.LOD_HZ) === '[0,30,15]', 'R8d LOD: IK update rate LOD0 every frame, LOD1 30 Hz, LOD2 15 Hz');
       }
       // the real RIB frames: hands within 4 cm, the pose follows the physics fields, shadows / ghost / wet go through the sailor
       {
