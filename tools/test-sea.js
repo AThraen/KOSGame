@@ -275,6 +275,76 @@ function liveChecks() {
   S.enabled = true; S.setLive(null); S.setClock(null);
 }
 
+// ---- item 6: physics integration (R6a)
+function physicsChecks() {
+  S.enabled = true;
+  const sound = { venue: 'sound', seed: 't', shelter: 0 };
+  function run(cls, windDir, kn, heading, ov, sec, thr, spi) {
+    const w = KOS.Wind.steady(windDir, kn);
+    if (ov) S.bind(w, ov);
+    const b = P.createBoat(cls, { heading: R_(heading), x: 0, y: 0 });
+    const c = Object.assign(P.controls(), { autoHike: true, autoTrim: true, throttle: thr || 0, spinnaker: !!spi });
+    const tr = [];
+    for (let i = 0; i < sec * 60; i++) { P.step(b, c, { wind: w, assist: 'normal' }, KOS.DT); if (i % 60 === 59) tr.push(b.speed); }
+    return { b, tr, w };
+  }
+  const state = r => JSON.stringify([r.b.x, r.b.y, r.b.heading, r.b.speed, r.b.heel, r.b.vx, r.b.vy, r.b.slip, r.b.yawRate]);
+  // defaults, and the factor is exactly 1 for a calm sea: a 60 s run equals the unbound run to 1e-12
+  const d0 = P.createBoat('opti', {});
+  ok(d0.seaF === 1 && d0.seaHs === 0, 'boat.seaF / seaHs default to 1 / 0');
+  for (const cls of ['opti', 'ilca', 'hboat', 'rib']) {
+    const un = run(cls, 0, 12, -45, null, 60, cls === 'rib' ? 0.8 : 0), ca = run(cls, 0, 12, -45, { calm: true, venue: 'sound' }, 60, cls === 'rib' ? 0.8 : 0);
+    const A = JSON.parse(state(un)), B = JSON.parse(state(ca));
+    ok(A.every((v, i) => Math.abs(v - B[i]) <= 1e-12), cls + ': calm sea, 60 s run equals the unbound run to 1e-12');
+    ok(ca.b.seaF === 1 && ca.b.seaHs === 0, cls + ': calm sea sets seaF 1, seaHs 0');
+  }
+  // sea on in a Sound sea: a beating Optimist is slower by 7 +- 3 %
+  { const u = run('opti', 0, 10, -45, null, 60), s = run('opti', 0, 10, -45, sound, 60), loss = 1 - s.b.speed / u.b.speed;
+    ok(loss >= 0.04 && loss <= 0.10, 'beating Opti in the Sound: settled speed lower by ' + (loss * 100).toFixed(2) + ' % (7 +- 3)');
+    ok(s.b.seaF < 1 && s.b.seaHs > 0.3, 'seaF and seaHs are set (' + s.b.seaF.toFixed(3) + ', ' + s.b.seaHs.toFixed(3) + ')'); }
+  // a running 29er under spinnaker at 14 kn is not slower
+  { const u = run('29er', 0, 14, 180, null, 60, 0, true), s = run('29er', 0, 14, 180, sound, 60, 0, true);
+    ok(s.b.speed >= u.b.speed - 1e-9, 'running 29er at 14 kn is not slower (' + s.b.speed.toFixed(3) + ' vs ' + u.b.speed.toFixed(3) + ')'); }
+  // speed never above the ceiling, over every class and a spread of headings and winds
+  for (const cls of KOS.Boats.list) {
+    if (cls.motor) continue;
+    let top = 0;
+    for (const [hd, kn] of [[180, 12], [150, 20], [135, 25], [90, 16]]) {
+      const w = KOS.Wind.steady(0, kn); S.bind(w, { venue: 'sound', seed: 'c', shelter: 0, k: 2 });
+      const b = P.createBoat(cls.id, { heading: R_(hd) });
+      const c = Object.assign(P.controls(), { autoHike: true, autoTrim: true, spinnaker: cls.hasSpinnaker !== 'none' });
+      for (let i = 0; i < 1800; i++) { P.step(b, c, { wind: w, assist: 'normal' }, KOS.DT); if (!b.capsized) top = Math.max(top, U.kn(b.speed)); }
+    }
+    const lim = cls.maxKn * (cls.hasSpinnaker !== 'none' ? 1.05 : 1) * (1 + S.bMax(cls));
+    ok(top <= lim + 1e-6, cls.id + ': speed ' + top.toFixed(3) + ' kn never above the ceiling ' + lim.toFixed(3));
+  }
+  // RIB: settles at about maxKn * f, no oscillation (also with the target near the plane / hump threshold)
+  for (const thr of [1, 0.5]) {
+    const m = KOS.Boats.get('rib').motor, r = run('rib', 0, 10, 0, sound, 90, thr);
+    const want = thr * m.maxKn * r.b.seaF, got = U.kn(r.b.speed);
+    rel(got, want, 0.02, 'RIB throttle ' + thr + ' settles at about maxKn * f');
+    const tail = r.tr.slice(-30).map(v => U.kn(v)); let flips = 0;
+    for (let i = 2; i < tail.length; i++) if ((tail[i] - tail[i - 1]) * (tail[i - 1] - tail[i - 2]) < -1e-9) flips++;
+    ok(flips === 0 && Math.max(...tail) - Math.min(...tail) < 0.05, 'RIB throttle ' + thr + ': no oscillation (' + flips + ' direction changes)');
+  }
+  // reverse is unchanged
+  { const a = run('rib', 0, 10, 0, null, 10, -1), s = run('rib', 0, 10, 0, sound, 10, -1);
+    ok(Math.abs(a.b.speed - s.b.speed) < 1e-9, 'RIB in reverse: unchanged by the sea'); }
+  // Sea.enabled = false after a bind: not read
+  { const w = KOS.Wind.steady(0, 10); S.bind(w, sound); S.enabled = false;
+    const b = P.createBoat('opti', { heading: R_(-45) }), un = run('opti', 0, 10, -45, null, 5);
+    const c = Object.assign(P.controls(), { autoHike: true, autoTrim: true });
+    for (let i = 0; i < 300; i++) P.step(b, c, { wind: w, assist: 'normal' }, KOS.DT);
+    ok(b.speed === un.b.speed && b.seaF === 1, 'enabled = false: a bound sea is ignored'); S.enabled = true; }
+  // refFactor
+  { const w = KOS.Wind.steady(0, 10); ok(S.refFactor(w, BD.opti) === 1, 'refFactor without a sea is 1');
+    S.bind(w, sound);
+    const fo = S.refFactor(w, BD.opti), fh = S.refFactor(w, BD.hboat);
+    ok(fo > 0.9 && fo < 1 && fh > fo && fh <= 1, 'refFactor: Opti ' + fo.toFixed(4) + ' < H-boat ' + fh.toFixed(4) + ' < 1 (small boats lose more)');
+    ok(S.refFactor(w, BD.opti) === fo, 'refFactor is deterministic'); }
+  S.enabled = true;
+}
+
 // ---- item 8: enabled = false
 function disabledChecks() {
   const defs = BD;
@@ -292,9 +362,7 @@ function disabledChecks() {
   const off = run(true), none = run(false);
   ok(off === none, 'enabled = false: Physics.step equals the unbound run');
   S.enabled = true;
-  // nothing in this step consumes the sea: a bound sea does not change the physics either
-  const on = run(true).replace(/,(true|false)\]$/, ']'), plain = none.replace(/,(true|false)\]$/, ']');
-  ok(on === plain, 'a bound sea is not read by Physics yet (byte-identical)');
+  // a bound sea is read by Physics from R6a on: the integration checks live in physicsChecks()
   // the #sea=0 parser: reloaded in a sandbox with a location
   const vm = require('vm');
   for (const [hash, want] of [['#sea=0', false], ['#god=1&sea=0', false], ['', true], ['#sea=1', true], ['#sea=05', true]]) {
@@ -561,6 +629,7 @@ formulaChecks();
 massGain();
 effectChecks();
 liveChecks();
+physicsChecks();
 disabledChecks();
 W.use(startVariant);
 console.log('sea [' + startVariant + ']: ' + pass + ' passed, ' + fail + ' failed');

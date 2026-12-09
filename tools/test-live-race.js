@@ -917,6 +917,24 @@ async function main() {
     await closeAll({ srv });
   }
 
+  // ---- the sea is the same on every device (R6a): two separate pages compute the fingerprint and 20 samples of a bound sea; equal
+  {
+    const SEA_JS = () => {
+      const U = KOS.U, w = { base: { dir: U.rad(240), speed: 11 } };
+      const sea = KOS.Sea.bind(w, { venue: 'sound', seed: 'race-room-7' });
+      const o = KOS.Sea.makeSample(), out = [];
+      for (let i = 0; i < 20; i++) { sea.at(-2400 + i * 260, -1800 + (i * 7919) % 3600, o); out.push([o.hs, o.dir, o.tp, o.white, o.wind.hs, o.swell.hs].map(v => v.toFixed(9)).join(',')); }
+      return { fp: KOS.Sea.fingerprint(), enabled: KOS.Sea.enabled, samples: out };
+    };
+    const pa = await newPage(NOWS, '', 'SeaA'), pb = await newPage(NOWS, '', 'SeaB');
+    const ra = await pa.evaluate(SEA_JS), rb = await pb.evaluate(SEA_JS);
+    ok(ra.enabled && rb.enabled && /^[0-9a-f]{8}$/.test(ra.fp), 'sea: on in both pages, fingerprint ' + ra.fp);
+    ok(ra.fp === rb.fp, 'sea: the fingerprint is equal on two pages (' + ra.fp + ' / ' + rb.fp + ')');
+    ok(ra.samples.length === 20 && JSON.stringify(ra.samples) === JSON.stringify(rb.samples), 'sea: 20 sample points of a bound sea are equal on two pages');
+    ok([pa, pb].every(p => p.errs.length === 0), 'sea: no errors on the fingerprint pages');
+    for (const c of pages.splice(0)) await c.close();
+  }
+
   await browser.close();
   await web.close();
   console.log('\nliverace: ' + checks + ' checks, ' + fails + ' failed');
