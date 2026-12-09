@@ -7,6 +7,7 @@
 //   draw calls one draw call per figure (renderer.info.render.calls), one program for all of them, no more than one material per distinct palette
 //   joints     every silhouette (rest pose, a hiking pose, arms raised) is ONE connected blob: no gap at the shoulders, elbows, wrists, hips, knees, ankles or neck
 //   no network no request leaves the page except same-origin file loads; no model or texture file is requested
+//   boats      (R8b) docs/screenshots/view3d-sailors/r3-29er-trapeze.jpg, r3-hboat-rail.jpg, r3-j70-bow.jpg: the real game boats in 3D with the crew on the wire, on the rail, hoisting at the mast
 // usage: node tools/view3d-sailor-shots.js [outDir]
 const path = require('path');
 const fs = require('fs');
@@ -247,6 +248,62 @@ const OUT = process.argv.slice(2).find(a => !a.startsWith('--')) || path.join(RO
   const assets = reqs.filter(u => /\.(glb|gltf|fbx|obj|png|jpe?g|webp|hdr|ktx2?)(\?|$)/i.test(u));
   ok(foreign.length === 0, 'no request left the origin' + (foreign.length ? ': ' + foreign.slice(0, 3).join(' ') : ''));
   ok(assets.length === 0, 'no model or texture file was requested' + (assets.length ? ': ' + assets.join(' ') : ''));
+  // ---- 5. the sailors in the real boats (R8b): the game itself in 3D, one shot each: the 29er crew on the trapeze, the H-boat crew on the rail, the J/70 bow person hoisting the kite
+  //   r3-29er-trapeze.jpg  r3-hboat-rail.jpg  r3-j70-bow.jpg    asserted: the file is not empty, not black, not blown out; the crew are skinned sailors; the pose weight / hoist travel are what the shot is about
+  const boatShots = [
+    { cls: '29er', file: 'r3-29er-trapeze.jpg', hike: 1, spi: false, need: 'trapW', cam: (b, L, f, r, sg) => ({ x: b.x + f.x * 3.4 + sg * r.x * 3.6, y: b.y + f.y * 3.4 + sg * r.y * 3.6, eye: 1.5, th: 0.9, fov: 54, side: 1.0 }) },
+    { cls: 'hboat', file: 'r3-hboat-rail.jpg', hike: 1, spi: false, need: 'rail', cam: (b, L, f, r, sg) => ({ x: b.x + sg * r.x * 6.2 - f.x * 1.0, y: b.y + sg * r.y * 6.2 - f.y * 1.0, eye: 1.6, th: 0.9, fov: 54 }) },
+    { cls: 'j70', file: 'r3-j70-bow.jpg', hike: 0.6, spi: true, need: 'hoist', cam: (b, L, f, r, sg) => ({ x: b.x + f.x * 2.6 + sg * r.x * 3.4, y: b.y + f.y * 2.6 + sg * r.y * 3.4, eye: 1.7, th: 1.2, fov: 58, ahead: 1.4 }) },
+  ];
+  for (const S of boatShots) {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+    const pg = await ctx.newPage();
+    pg.on('pageerror', e => { bad++; console.error('pageerror', e.message); });
+    pg.on('console', m => { if (m.type() === 'error' && !/404/.test(m.text())) { bad++; console.error('console.error', m.text()); } });
+    const preq = []; pg.on('request', r => preq.push(r.url()));
+    await pg.goto(srv.url + '?world=true#perf=3&v3dq=high');
+    await pg.waitForFunction(() => window.KOS && KOS.App && KOS.View3D, null, { timeout: 20000 });
+    await pg.evaluate(c => { KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true }); KOS.App.play('sail.free.' + c, { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro(); }, S.cls);
+    await pg.waitForTimeout(500);
+    await pg.evaluate(() => KOS.View3D.set(true));
+    await pg.waitForFunction(() => KOS.View3D.active, null, { timeout: 30000 });
+    await pg.waitForFunction(() => window.__v3dView && window.__v3dView.debug.sceneryReady, null, { timeout: 30000 });
+    await pg.waitForTimeout(1200);
+    const m = await pg.evaluate(async S => {
+      const v = window.__v3dView, d = v.debug, b = KOS.App.run.inst.boat, L = b.cls.length;
+      const fx = Math.sin(b.heading), fy = -Math.cos(b.heading), rx = -fy, ry = fx, sg = b.tack === 'starboard' ? 1 : -1;
+      KOS.View3D.setCam('chase');
+      const camFn = new Function('return ' + S.cam)();
+      const mv = d.views.get(b), model = mv && mv.model;
+      const sailors = model.info.sailors, figs = model.info.sailorFigs ? model.info.sailorFigs() : [];
+      const out = { sailors: sailors.length, skinned: sailors.every(s => s.mesh.isSkinnedMesh), n: 0, trapW: 0, hoist: 0, hand: 0 };
+      for (let i = 0; i < 600; i++) {
+        await new Promise(r => requestAnimationFrame(r));
+        b.hike = S.hike; b.speed = Math.min(b.speed, 0.2); if (S.spi) b.spinnaker = true;
+        const k = camFn(b, L, { x: fx, y: fy }, { x: rx, y: ry }, sg);
+        d.setPose({ x: k.x, y: k.y, eye: k.eye, tx: b.x + fx * (k.ahead || 0) + sg * rx * (k.side || 0), ty: b.y + fy * (k.ahead || 0) + sg * ry * (k.side || 0), th: k.th, fov: k.fov });
+        KOS.View3D.frame(0.5);
+        out.n = i; const last = figs[figs.length - 1]; out.trapW = last ? last.A.trapW : 0; out.hoist = last ? last.A.hoist : 0; // the player is the helm (first-person body): the figures are the crew, the last one is the trapeze crew / the bow person
+        if (i > 60 && (S.need === 'trapW' ? out.trapW > 0.99 : S.need === 'hoist' ? out.hoist > 0.95 : true)) break;
+      }
+      for (let i = 0; i < 12; i++) { await new Promise(r => requestAnimationFrame(r)); b.hike = S.hike; if (S.spi) b.spinnaker = true; KOS.View3D.frame(0.5); out.hoist = figs[figs.length - 1] ? figs[figs.length - 1].A.hoist : 0; }
+      out.hand = Math.max(...figs.map(f => f.err || 0));
+      const cv = document.getElementById('view3d-canvas'), t = document.createElement('canvas'); t.width = 64; t.height = 36;
+      const g = t.getContext('2d'); g.drawImage(cv, 0, 0, 64, 36); const px = g.getImageData(0, 0, 64, 36).data; let s = 0;
+      for (let i = 0; i < px.length; i += 4) s += (px[i] + px[i + 1] + px[i + 2]) / 3;
+      out.lum = Math.round(s / (px.length / 4)); out.url = cv.toDataURL('image/jpeg', 0.9);
+      return out;
+    }, { cls: S.cls, hike: S.hike, spi: S.spi, need: S.need, cam: S.cam.toString() });
+    fs.writeFileSync(path.join(OUT, S.file), Buffer.from(m.url.split(',')[1], 'base64'));
+    ok(fs.statSync(path.join(OUT, S.file)).size > 20000 && m.lum > 25 && m.lum < 235, S.file + ': written, not empty, not black, not blown out (luminance ' + m.lum + ')');
+    ok(m.sailors >= 1 && m.skinned, S.cls + ' shot: the crew beside the player are skinned sailors (' + m.sailors + ')');
+    if (S.need === 'trapW') ok(m.trapW > 0.99, S.file + ': the crew hangs on the wire (weight ' + m.trapW.toFixed(2) + ')');
+    if (S.need === 'hoist') ok(m.hoist > 0.9, S.file + ': the bow person is at the mast hauling the halyard (hoist ' + m.hoist.toFixed(2) + ')');
+    const foreign2 = preq.filter(u => !u.startsWith(srv.url) && !u.startsWith('data:') && !u.startsWith('blob:'));
+    ok(foreign2.length === 0, S.file + ': no request left the origin');
+    await ctx.close();
+  }
   await browser.close(); await srv.close();
   if (bad) { console.error(bad + ' check(s) failed'); process.exit(1); }
   console.log('view3d-sailor-shots passed');

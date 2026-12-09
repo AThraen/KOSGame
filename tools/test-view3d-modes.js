@@ -462,7 +462,8 @@ async function partA() {
         const hw = hp.clone().applyMatrix4(v.info.rootGroup.matrixWorld);
         ok(z2 > 2.8 && v.info.turtle() > 0.99, id + ' turtle (capsizeT ' + (cls.recoverTime * 0.6).toFixed(1) + ' s > half of recoverTime): rolled to ' + (z2 * 180 / Math.PI).toFixed(0) + ' deg');
         ok(mw.y < v.root.position.y - 0.5, id + ' turtle: the mast points down (masthead ' + (mw.y - v.root.position.y).toFixed(2) + ' m below the hull)');
-        ok(Math.abs(hw.y - v.root.position.y) < 0.35 && Math.abs(hp.x) > cls.beam / 2 + 0.2, id + ' turtle: the helm floats beside the hull with the head at the water (local x ' + hp.x.toFixed(2) + ', head ' + (hw.y - v.root.position.y).toFixed(2) + ' m above the hull origin)');
+        const surf = v.root.position.y + 0.21; // a capsized hull rides 0.21 m below the wave (hullPose): the crew's eye point floats just above the surface (R8b: the neck at the water)
+        ok(hw.y - surf > 0.1 && hw.y - surf < 0.35 && Math.abs(hp.x) > cls.beam / 2 + 0.2, id + ' turtle: the helm floats beside the hull with the head just above the water (local x ' + hp.x.toFixed(2) + ', eye point ' + (hw.y - surf).toFixed(2) + ' m above the surface)');
         ok(v.crewOf(1).head.x * hp.x < 0, id + ' turtle: the crew on the other side of the hull');
         run(v, Object.assign(mkBoat(id), { capsized: false, heel: 0.3 }), 3, { isPlayer: false });
         ok(Math.abs(v.root.rotation.z) < 0.7 && v.info.turtle() === 0, id + ' turtle: righted again after the recovery (roll ' + (v.root.rotation.z * 180 / Math.PI).toFixed(0) + ' deg)');
@@ -502,7 +503,7 @@ async function partA() {
         const zb = v.crewOf(nC - 1).head.z, sp = Object.assign(mkBoat(id), { tack: 'port', hike: 0.5, spinnaker: true });
         run(v, sp, 1.5, { isPlayer: false }); const zh = v.crewOf(nC - 1).head.z;
         run(v, sp, 4, { isPlayer: false }); const za = v.crewOf(nC - 1).head.z;
-        if (id === 'j70') ok(zh < zb - 0.7 && Math.abs(za - zb) < 0.15, 'j70 bow person: goes forward to the bow while the kite is hoisted (head z ' + zb.toFixed(2) + ' -> ' + zh.toFixed(2) + ') and is back on the deck afterwards (' + za.toFixed(2) + ')');
+        if (id === 'j70') ok(zh > zb + 0.4 && Math.abs(zh - (-0.95)) < 0.7 && Math.abs(za - zb) < 0.15, 'j70 bow person: goes aft to the mast while the kite is hoisted, kneeling just forward of it (head z ' + zb.toFixed(2) + ' -> ' + zh.toFixed(2) + ', mast at -0.95) and is back on the deck afterwards (' + za.toFixed(2) + ')');
         else ok(Math.abs(zh - zb) < 0.1 && Math.abs(za - zb) < 0.1, 'hboat crew: stay on the side deck while the spinnaker is up (head z ' + zb.toFixed(2) + ' -> ' + zh.toFixed(2) + ')');
         const lowY = (() => { const b2 = Object.assign({}, sp, { maneuverT: 1.5 }); run(v, b2, 0.8, { isPlayer: false }); return v.crewOf(1).head.y; })();
         run(v, sp, 1.5, { isPlayer: false });
@@ -1437,11 +1438,12 @@ async function partA() {
       for (const isPlayer of [false, true]) {
         const v = HB.build(null, { boat: b, isPlayer });
         const lum = c => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
-        const mats = []; const take = o => { if (o.isMesh && o.material && o.material.color && !mats.includes(o.material)) mats.push(o.material); };
-        for (const g of v.info.crewGroups) g.traverse(take); if (v.info.cockpitBody) v.info.cockpitBody.traverse(take);
-        const sum = () => mats.reduce((s, m) => s + lum(m.color), 0), floor = () => lum(v.info.mats.interior.color) + lum(v.info.mats.sole.color);
+        const mats = []; const take = o => { if (o.isMesh && o.material && o.material.color && !o.userData.sailor && !mats.includes(o.material)) mats.push(o.material); };
+        if (v.info.cockpitBody) v.info.cockpitBody.traverse(take); // the player's first-person body has its own materials; the crew are sailors (palette through setWet)
+        const sl = v.info.sailors, lumHex = h => { const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+        const sum = () => mats.reduce((s, m) => s + lum(m.color), 0) + sl.reduce((s, x) => s + x.palette().reduce((a, h) => a + lumHex(h), 0), 0), floor = () => lum(v.info.mats.interior.color) + lum(v.info.mats.sole.color);
         const dry = sum(), dryFloor = floor(), L = [0, 10, 20, 40, 60, 80, 100].map(w => { v.setCrewMood('wet', w); return [sum(), floor()]; });
-        ok(mats.length >= 6 && L.every((q, i) => i === 0 || (q[0] < L[i - 1][0] && q[1] < L[i - 1][1])) && near(L[0][0], dry, 1e-9), 'M10 wet look (' + (isPlayer ? 'player' : 'AI') + '): the crew (' + mats.length + ' materials) and the cockpit get strictly darker at 0, 10, 20, 40, 60, 80, 100 (clothes ' + L.map(q => q[0].toFixed(2)).join(' > ') + ')');
+        ok(sl.length === (isPlayer ? 2 : 3) && mats.length >= (isPlayer ? 3 : 0) && L.every((q, i) => i === 0 || (q[0] < L[i - 1][0] && q[1] < L[i - 1][1])) && near(L[0][0], dry, 1e-9), 'M10 wet look (' + (isPlayer ? 'player' : 'AI') + '): the crew (' + sl.length + ' sailors, ' + mats.length + ' body materials) and the cockpit get strictly darker at 0, 10, 20, 40, 60, 80, 100 (clothes ' + L.map(q => q[0].toFixed(2)).join(' > ') + ')');
         v.setCrewMood('wet', 80); const w80 = sum(); v.setCrewMood('normal', 0);
         ok(near(sum(), dry, 1e-9) && near(floor(), dryFloor, 1e-9) && w80 < dry - 0.3 && v.wet === 0, 'M10 wet look: back to dry restores the original colours exactly (80 percent was ' + (100 * w80 / dry).toFixed(0) + ' percent of the dry brightness)');
         v.dispose();
@@ -1663,9 +1665,9 @@ async function partA() {
       ok(Math.abs(Math.hypot(A.trapGrip.x - A.trapHook.x, A.trapGrip.y - A.trapHook.y, A.trapGrip.z - A.trapHook.z) - 0.5) < 1e-9 && A.trapGrip.y > A.trapHook.y, 'R7 anchors: trapGrip sits 0.5 m up the wire from trapHook');
       ok(Math.abs(A.lifeline.x - 0.9 * p.sg) < 1e-9 && Math.abs(A.lifeline.z - p.hip.z) < 1e-9 && Math.abs(A.halyard.y - (0.3 + 1.1 + 0.35 * 0.5)) < 1e-9 && A.throttle.y > 0.86 && A.wheelL.x < 0 && A.wheelR.x > 0, 'R7 anchors: lifeline, halyard (raised by the hoist), RIB wheel and throttle');
       const src = f => f.toString();
-      ok(!/\bnew\b|\.clone\(|\.concat\(|\.map\(|\.slice\(/.test(src(S.poseAnchors)) && !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(IK.solveTwoBone)) && !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(IK.solveFigure)) && !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(S.helmHike)) && !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(S.railSit)), 'R7 anchors / IK / poses: poseAnchors, solveTwoBone, solveFigure, helmHike and railSit allocate nothing (no new, clone, map, slice in the source)');
+      ok(!/\bnew\b|\.clone\(|\.concat\(|\.map\(|\.slice\(/.test(src(S.poseAnchors)) && !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(IK.solveTwoBone)) && !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(IK.solveFigure)) && !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(S.helmHike)) && !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(S.railSit)) && [S.trapeze, S.bowHoist, S.floating, S.crewSide, S.crossing].every(f => !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(f))), 'R7 / R8b anchors / IK / poses: poseAnchors, solveTwoBone, solveFigure, helmHike, railSit, crewSide, crossing, trapeze, bowHoist and floating allocate nothing (no new, clone, map, slice in the source)');
       // the pose library
-      ok(Object.keys(S.POSES).join() === 'helmHike,railSit,crewSide,trapeze,bowHoist,crossing,floating,ribStand,ribSit,outboardSit' && S.POSES.helmHike.status === 'ready' && S.POSES.railSit.status === 'ready' && S.poseFor('trapeze', A, b, {}, S.newTargets(), S.newPoseState(), 0.05) === null, 'R7 poses: the library lists all ten named poses of 8.7; helmHike and railSit are built, the others (R8) return null');
+      ok(Object.keys(S.POSES).join() === 'helmHike,railSit,crewSide,trapeze,bowHoist,crossing,floating,ribStand,ribSit,outboardSit' && S.POSES.helmHike.status === 'ready' && S.POSES.railSit.status === 'ready' && ['trapeze', 'bowHoist', 'floating'].every(k => S.POSES[k].status === 'ready') && ['ribStand', 'ribSit', 'outboardSit'].every(k => S.POSES[k].status === 'planned' && S.poseFor(k, A, b, {}, S.newTargets(), S.newPoseState(), 0.05) === null), 'R7 / R8b poses: the library lists all ten named poses of 8.7; helmHike, railSit, crewSide, crossing, trapeze, bowHoist and floating are built, the RIB and outboard poses (R8c) return null');
       // helmHike on the Optimist and railSit on a rail seat: targets finite, hands within 4 cm (the grip read back from the bones), no NaN over hike x rudder x boom
       const cases = [
         { name: 'opti helmHike', cls: 'opti', kind: 'helmHike', spec: Rig.OPTI_BODY, view: { tiller: { y: 0.38, z: 1.0, len: 0.75 } }, R: { boom: 1.4, boomY: 0.6, mastZ: -0.3 } },
@@ -1731,8 +1733,6 @@ async function partA() {
       const z = S.cacheStats();
       ok(z.materialRefs === base.materialRefs && z.geometryRefs === base.geometryRefs && z.materials === base.materials, 'R8a: disposing every dinghy view releases all sailor materials and geometry (refs ' + z.geometryRefs + ' / ' + z.materialRefs + ')');
     }
-    // the untouched classes keep the old figures until R8b
-    for (const id of ['hboat', '29er']) { const v = mods[id].build(null, { boat: mk(id), isPlayer: false }); ok(v.info.sailors.length === 0 && v.info.crewGroups.length === v.info.figures && v.info.crewGroups.every(g => !g.children.some(c => c.isSkinnedMesh)), 'R8a ' + id + ': keeps its crewFigure crew (R8b)'); v.dispose(); }
     // grid: class x hike x maneuver: no NaN, hands within 4 cm of their targets, bone lengths within 6 percent, crewOf(i) unchanged and finite
     {
       const T3 = new (await loadEsm('view3d/vendor/three.module.min.js')).Vector3();
@@ -1804,8 +1804,186 @@ async function partA() {
       ok(sl.every(s => s.lod === 2) && (v.update(mk('feva'), 0.016, ctx({ dist: 170, quality: { aiDetail: 'full', sailors: { lod0: 30, lod1: 80, lod2: 160 } } })), sl.every(s => !s.group.visible)), 'R8a LOD: the crews follow quality.sailors by ctx.dist (LOD 2 at 100 m, hidden at 170 m)');
       v.dispose();
     }
+    // ---- R8b: trapeze (29er), railSit (hboat, j70), bowHoist (j70 bow, feva crew), floating (turtled 29er / feva), wet (design spec 8.7)
+    {
+      mods.j70 = await loadEsm('view3d/boats/j70.js');
+      const THREE_ = await loadEsm('view3d/vendor/three.module.min.js'), V3 = THREE_.Vector3;
+      const tmp = new V3();
+      const wpos = (o) => o.getWorldPosition(new V3());
+      const gripOf = (f, root, i) => { const hb = f.sailor.bones[i ? 'handR' : 'handL'], wp = hb.getWorldPosition(new V3()), d = new V3(0, -1, 0).transformDirection(hb.matrixWorld); wp.addScaledVector(d, 0.5 * f.sailor.rig.bd.hand * f.sailor.scale); return root.worldToLocal(wp); };
+      const boneStretch = (f) => {
+        const bd = f.sailor.rig.bd, s = f.sailor.scale; let worst = 0;
+        const d = (a, c) => wpos(f.sailor.bones[a]).distanceTo(wpos(f.sailor.bones[c]));
+        for (const [a, c, l] of [['upperArmL', 'foreArmL', bd.upper], ['upperArmR', 'foreArmR', bd.upper], ['foreArmL', 'handL', bd.fore], ['foreArmR', 'handR', bd.fore], ['thighL', 'shinL', bd.thigh], ['thighR', 'shinR', bd.thigh], ['shinL', 'footL', bd.shin], ['shinR', 'footR', bd.shin]]) worst = Math.max(worst, Math.abs(d(a, c) / (l * s) - 1));
+        return worst;
+      };
+      const handErr = (f, root) => { let e = 0; for (let i = 0; i < 2; i++) if (f.T.handOn[i]) { const g = gripOf(f, root, i), t = f.T.hand[i]; e = Math.max(e, Math.hypot(g.x - t.x, g.y - t.y, g.z - t.z)); } return e; };
+      const finT = f => [f.T.hip, f.T.head, ...f.T.hand, ...f.T.foot, ...f.T.knee].every(p => fin(p.x) && fin(p.y) && fin(p.z));
+
+      // who carries sailors now: 29er 2, hboat 3, j70 4 on the AI boat; one fewer beside the player's first-person body
+      {
+        const out = [];
+        for (const [id, n] of [['29er', 2], ['hboat', 3], ['j70', 4]]) {
+          const ai = mods[id].build(null, { boat: mk(id), isPlayer: false }), pl = mods[id].build(null, { boat: mk(id), isPlayer: true });
+          ok(Boats.get(id).crew === n && ai.info.sailors.length === n && ai.info.figures === n && ai.info.crewGroups.length === n && ai.info.crewGroups.every(g => g.parent === ai.info.rootGroup && g.children.some(c => c.isSkinnedMesh)) && pl.info.sailors.length === n - 1, 'R8b ' + id + ': ' + n + ' skinned sailors on the AI boat, ' + (n - 1) + ' beside the player\'s own body');
+          const ok2 = ai.info.sailorFigs().map(f => f.solve.name);
+          const want = { '29er': 'helmHike,trapeze', hboat: 'railSit,railSit,railSit', j70: 'railSit,railSit,railSit,bowHoist' }[id];
+          ok(ok2.join() === want, 'R8b ' + id + ': the poses by place are ' + want + ' (' + ok2.join() + ')');
+          out.push(ai, pl);
+        }
+        for (const v of out) v.dispose();
+        const hb = mods.hboat.build(null, { boat: mk('hboat'), isPlayer: false }), jb = mods.j70.build(null, { boat: mk('j70'), isPlayer: false });
+        const ll = v => v.info.rootGroup.children.filter(c => c.name === 'lifelines');
+        ok(ll(hb).length === 1 && ll(jb).length === 1 && ll(hb)[0].isMesh, 'R8b: hboat and j70 carry their lifelines as ONE mesh each (one draw call)');
+        hb.dispose(); jb.dispose();
+      }
+
+      // the grid: class x hike x manoeuvre: no NaN, hands within 4 cm of their targets, bones within 6 %
+      {
+        let states = 0, nan = 0, worstHand = 0, worstBone = 0, wh = '', hoisted = 0, trapped = 0;
+        for (const id of ['29er', 'hboat', 'j70']) for (const hike of [0, 0.5, 1]) for (const man of ['none', 'tack', 'gybe', 'hoist', 'heel']) {
+          if (man === 'hoist' && id === '29er') continue;
+          const v = mods[id].build(null, { boat: mk(id), isPlayer: false }), b = Object.assign(mk(id), { hike, tack: 'starboard' });
+          const figs = v.info.sailorFigs(), root = v.info.rootGroup;
+          const step = (n, t0) => { for (let i = 0; i < n; i++) v.update(b, 0.016, ctx({ t: t0 + i * 0.016 })); };
+          const sample = () => {
+            root.updateMatrixWorld(true); states++;
+            for (const f of figs) {
+              let fb = !finT(f); f.sailor.group.traverse(o => { if (o.isBone && !fin(o.matrixWorld.elements[12] + o.matrixWorld.elements[13] + o.matrixWorld.elements[14])) fb = true; });
+              if (fb) nan++;
+              const e = handErr(f, root); if (e > worstHand) { worstHand = e; wh = id + ' h' + hike + ' ' + man + ' fig' + figs.indexOf(f); }
+              worstBone = Math.max(worstBone, boneStretch(f));
+            }
+            for (let i = 0; i < v.info.crew; i++) { const p = v.crewOf(i); if (!p || ![p.head, p.hip, p.sheetHand, p.tillerHand].every(q => fin(q.x) && fin(q.y) && fin(q.z))) nan++; }
+          };
+          step(150, 1); sample();
+          if (id === '29er' && hike === 1 && man === 'none' && figs[1].A.trapW > 0.95) trapped++;
+          if (man === 'tack' || man === 'gybe') {
+            b.tack = 'port'; b.maneuverT = 1.4; b.boom = 0.6; b.jibAng = -0.5; b.awa = -0.9; b.twa = -1.2; if (man === 'gybe') { b.awa = -2.6; b.twa = -2.6; }
+            for (let k = 0; k < 140; k++) { b.maneuverT = Math.max(0, 1.4 - k * 0.016); step(1, 3.5 + k * 0.016); if (k % 10 === 0) sample(); }
+            step(120, 6); sample();
+          } else if (man === 'hoist') { b.spinnaker = true; for (let k = 0; k < 260; k++) { step(1, 3 + k * 0.016); if (k % 12 === 0) sample(); if (figs.some(f => f.A.hoist > 0.95)) hoisted++; } }
+          else if (man === 'heel') { for (const [hl, rd] of [[0.5, -0.6], [-0.5, 0.6], [0.35, 0.3]]) { b.heel = hl; b.rudder = rd; step(80, 3); sample(); } }
+          else { b.rudder = -0.4; step(40, 3); sample(); }
+          v.dispose();
+        }
+        console.log('     R8b grid: ' + states + ' states, worst hand error ' + (worstHand * 100).toFixed(2) + ' cm at ' + wh + ', worst bone stretch ' + (worstBone * 100).toFixed(2) + ' %');
+        ok(nan === 0 && states > 150, 'R8b grid: 29er, hboat, j70 x hike 0 / 0.5 / 1 x none / tack / gybe / hoist / heel (' + states + ' states): every target, bone and crewOf point is finite');
+        ok(worstHand <= 0.04, 'R8b grid: every hand reaches its anchor (wire, tiller, mainsheet, jib sheet, lifeline, halyard) within 4 cm (worst ' + (worstHand * 100).toFixed(2) + ' cm at ' + wh + ')');
+        ok(worstBone <= 0.06 + 1e-6, 'R8b grid: every arm and leg bone stays within 6 % of its rest length (worst ' + (worstBone * 100).toFixed(2) + ' %)');
+        ok(trapped === 1 && hoisted > 100, 'R8b grid: the 29er crew is fully on the wire at hike 1 (' + trapped + ' of 1), the hoist ran on the hboat / j70 grid (' + hoisted + ' frames with the bow on the halyard)');
+      }
+
+      // trapeze: both hands on the wire above the hook, feet on the rail, counter-lean against the hull's roll
+      {
+        const v = mods['29er'].build(null, { boat: mk('29er'), isPlayer: false }), b = Object.assign(mk('29er'), { hike: 1, tack: 'starboard', heel: 0 });
+        const figs = v.info.sailorFigs(), root = v.info.rootGroup, f = figs[1];
+        const step = n => { for (let i = 0; i < n; i++) v.update(b, 0.016, ctx({ t: 1 + i * 0.016 })); root.updateMatrixWorld(true); };
+        step(160);
+        const hk = f.A.trapHook, dr = f.A.trapDir, dist = (p) => { const dx = p.x - hk.x, dy = p.y - hk.y, dz = p.z - hk.z, t = dx * dr.x + dy * dr.y + dz * dr.z; return { t, d: Math.hypot(dx - dr.x * t, dy - dr.y * t, dz - dr.z * t) }; };
+        const d0 = dist(f.T.hand[0]), d1 = dist(f.T.hand[1]);
+        ok(f.A.has.trap && f.A.trapW > 0.95 && d0.t > 0 && d1.t > 0 && d0.d < 0.2 && d1.d < 0.2 && handErr(f, root) <= 0.04, 'R8b trapeze: both hands on the wire above the harness hook (' + (d0.d * 100).toFixed(1) + ' / ' + (d1.d * 100).toFixed(1) + ' cm off the wire, ' + d0.t.toFixed(2) + ' / ' + d1.t.toFixed(2) + ' m above the hook)');
+        const p0 = v.crewOf(1), hex = [p0.hip.x + (p0.head.x - p0.hip.x) * 0.4, p0.hip.y + (p0.head.y - p0.hip.y) * 0.4 + 0.04, p0.hip.z + (p0.head.z - p0.hip.z) * 0.4], hd = Math.hypot(hk.x - hex[0], hk.y - hex[1], hk.z - hex[2]);
+        ok(hd < 1e-9 && Math.hypot(hk.x - p0.hip.x, hk.y - p0.hip.y) < 0.4 && hk.y > p0.hip.y, 'R8b trapeze: the harness hook sits on the belly, 0.4 of the way from the hip to the neck (' + hd.toExponential(1) + ' off)');
+        const p1 = v.crewOf(1);
+        ok(Math.abs(p1.head.x) - v.info.beam / 2 > 1.0 && p1.foot.every(q => Math.abs(q.x) < v.info.beam / 2 && q.y > 0.3 && q.y < 0.5), 'R8b trapeze: the body hangs out beyond the gunwale (' + (Math.abs(p1.head.x) - v.info.beam / 2).toFixed(2) + ' m) with the feet on the rail');
+        // counter-lean: the world elevation of hip -> head changes by less than half the hull's roll
+        const elev = () => { const q = v.crewOf(1), r = v.root.rotation.z, c = Math.cos(r), s = Math.sin(r), dx = q.head.x - q.hip.x, dy = q.head.y - q.hip.y; const wx = dx * c - dy * s, wy = dx * s + dy * c; return Math.atan2(wy, Math.abs(wx)); };
+        const e0 = elev(); let worst = 0, wr = 0;
+        for (const hl2 of [0.35, -0.35]) { b.heel = hl2; step(200); const d = Math.abs(elev() - e0), r = Math.abs(v.root.rotation.z); worst = Math.max(worst, d / r); wr = r; }
+        ok(worst < 0.5 && wr > 0.3, 'R8b trapeze: the crew counter-leans against the roll (the body\'s world angle moves ' + (worst * 100).toFixed(0) + ' % of the hull roll of ' + wr.toFixed(2) + ' rad)');
+        b.heel = 0; b.hike = 0; step(200);
+        ok(f.A.trapW === 0 && Math.abs(v.crewOf(1).head.x) < 0.9 && handErr(f, root) <= 0.04, 'R8b trapeze: clipped off at hike 0 the crew is back in the boat (weight ' + f.A.trapW + ', head x ' + Math.abs(v.crewOf(1).head.x).toFixed(2) + ')');
+        v.dispose();
+      }
+
+      // railSit: the windward side deck; the hands on tiller extension + sheet (helm), the jib sheet (jib trimmer), the lifeline (third)
+      {
+        for (const id of ['hboat', 'j70']) for (const tack of ['starboard', 'port']) {
+          const v = mods[id].build(null, { boat: mk(id), isPlayer: false }), b = Object.assign(mk(id), { hike: 1, tack, heel: tack === 'starboard' ? 0.25 : -0.25 });
+          const figs = v.info.sailorFigs(), root = v.info.rootGroup, sg = tack === 'starboard' ? 1 : -1;
+          for (let i = 0; i < 200; i++) v.update(b, 0.016, ctx({ t: 1 + i * 0.016 })); root.updateMatrixWorld(true);
+          const sideOk = figs.every((f, i) => i === 3 || f.T.hip.x * sg > 0.6), errs = figs.map(f => handErr(f, root));
+          ok(sideOk && errs.every(e => e <= 0.04), 'R8b railSit ' + id + ' ' + tack + ': the crew sit on the windward side deck, hands within 4 cm of their anchors (' + errs.map(e => (e * 100).toFixed(1)).join(' / ') + ' cm)');
+          const helm = figs[0], third = figs[2];
+          const tg = helm.A.tillerGrip, sh = helm.A.sheetHand, lf = third.A.lifeline, lg = third.T.hand;
+          const near = (p, q) => Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z);
+          ok(helm.A.has.tillerEnd && Math.min(near(helm.T.hand[0], tg), near(helm.T.hand[1], tg)) < 0.05 && Math.min(near(helm.T.hand[0], sh), near(helm.T.hand[1], sh)) < 0.05, 'R8b railSit ' + id + ' ' + tack + ': the helm holds the tiller extension and the mainsheet');
+          ok(third.A.has.lifeline && Math.min(near(lg[0], lf), near(lg[1], lf)) < 0.05 && Math.sign(lf.x) === sg, 'R8b railSit ' + id + ' ' + tack + ': the third holds the lifeline on the windward side');
+          // the head cycles between the jib and ahead: the look yaw takes at least two different values over 10 s
+          const ys = new Set(); for (let i = 0; i < 600; i++) { v.update(b, 0.016, ctx({ t: 5 + i * 0.016 })); if (i % 5 === 0) ys.add(Math.round(figs[1].T.lookYaw * 20)); }
+          ok(ys.size >= 3, 'R8b railSit ' + id + ' ' + tack + ': the jib trimmer\'s head cycles between the jib and ahead (' + ys.size + ' look values)');
+          v.dispose();
+        }
+      }
+
+      // bowHoist: j70 bow and feva crew kneel at the mast and haul the halyard while the kite goes up, then go back
+      {
+        for (const id of ['j70', 'feva']) {
+          const v = mods[id].build(null, { boat: mk(id), isPlayer: false }), b = Object.assign(mk(id), { hike: 0.6, tack: 'starboard', spinnaker: false });
+          const figs = v.info.sailorFigs(), root = v.info.rootGroup, f = figs[figs.length - 1], R = mods[id].ROW;
+          const step = (n, t0) => { for (let i = 0; i < n; i++) v.update(b, 0.016, ctx({ t: t0 + i * 0.016 })); root.updateMatrixWorld(true); };
+          step(120, 1); const x0 = f.T.hip.z, y0 = f.T.hip.y; ok(f.A.hoist < 0.01, 'R8b bowHoist ' + id + ': not hoisting the crew sits on the rail (hoist ' + f.A.hoist.toFixed(2) + ')');
+          b.spinnaker = true; step(110, 3);
+          const deck = f.A.mastFoot.y, kneeH = Math.max(f.T.knee[0].y, f.T.knee[1].y) - deck, hy = f.T.hand.map(h => h.y);
+          ok(f.A.hoist > 0.9 && kneeH < 0.12 && f.T.hip.y - deck < 0.55, 'R8b bowHoist ' + id + ': kneeling on the deck while the kite goes up (knees ' + (kneeH * 100).toFixed(0) + ' cm above the deck, hip ' + (f.T.hip.y - deck).toFixed(2) + ' m)');
+          ok(Math.abs(f.T.hip.z - R.mastZ) < 0.8 && f.T.hand.every(h => Math.abs(h.z - R.mastZ) < 0.1 && Math.abs(h.x) < 0.2 && h.y > deck + 0.8) && handErr(f, root) <= 0.04, 'R8b bowHoist ' + id + ': both hands up at the halyard on the mast within 4 cm (hands ' + hy.map(q => (q - deck).toFixed(2)).join(' / ') + ' m above the deck)');
+          const ys = new Set(); for (let i = 0; i < 100; i++) { step(1, 5 + i * 0.016); ys.add(Math.round(f.T.hand[0].y * 100)); }
+          ok(ys.size > 3, 'R8b bowHoist ' + id + ': the hands haul hand over hand while the hoist runs (' + ys.size + ' heights in 1.6 s)');
+          step(500, 8); ok(f.A.hoist < 0.01 && Math.abs(f.T.hip.z - x0) < 0.05 && handErr(f, root) <= 0.04, 'R8b bowHoist ' + id + ': after the hoist the crew is back on the rail (hoist ' + f.A.hoist.toFixed(2) + ', hip z ' + f.T.hip.z.toFixed(2) + ' vs ' + x0.toFixed(2) + ')');
+          v.dispose();
+        }
+      }
+
+      // floating: a turtled 29er and feva: the crew float beside the hull with the head above the water, the hands within 4 cm of their targets
+      {
+        for (const id of ['29er', 'feva']) {
+          const v = mods[id].build(null, { boat: mk(id), isPlayer: false }), b = Object.assign(mk(id), { hike: 1, tack: 'starboard', heel: 0.3 });
+          const figs = v.info.sailorFigs(), root = v.info.rootGroup;
+          const step = (n, t0) => { for (let i = 0; i < n; i++) v.update(b, 0.016, ctx({ t: t0 + i * 0.016 })); root.updateMatrixWorld(true); };
+          step(100, 1);
+          const dry = figs.map(f => wpos(f.sailor.bones.head).y);
+          b.capsized = true; b.capsizeT = 100; b.heel = 1.3; step(260, 3);
+          const heads = figs.map(f => wpos(f.sailor.bones.head).y), errs = figs.map(f => handErr(f, root));
+          ok(v.info.turtle() > 0.99 && figs.every(f => f.A.floatW > 0.99) && heads.every(y => fin(y) && y > -0.06 && y < 0.6) && figs.every(f => wpos(f.sailor.bones.head).y + f.sailor.rig.bd.head * f.sailor.scale > 0.15) && figs.every(f => finT(f)), 'R8b floating ' + id + ': the crew float with their heads above the water (skull base heights ' + heads.map(y => y.toFixed(2)).join(' / ') + ' m, hull at ' + v.root.position.y.toFixed(2) + ')');
+          ok(errs.every(e => e <= 0.04) && figs.every(f => boneStretch(f) <= 0.06 + 1e-6), 'R8b floating ' + id + ': hands within 4 cm and the bones within 6 % (' + errs.map(e => (e * 100).toFixed(2)).join(' / ') + ' cm)');
+          const lowest = figs.map(f => Math.max(wpos(f.sailor.bones.head).y, ...['handL', 'handR'].map(n => wpos(f.sailor.bones[n]).y)));
+          ok(lowest.every(y => y > -0.15), 'R8b floating ' + id + ': the hands stay at the surface (not deep under the water)');
+          // righting the boat brings the crew back aboard
+          b.capsized = false; b.capsizeT = 0; b.heel = 0.3; step(260, 8);
+          ok(v.info.turtle() < 0.02 && figs.every(f => f.A.floatW === 0 && handErr(f, root) <= 0.04), 'R8b floating ' + id + ': righting the boat takes the floating pose away');
+          v.dispose();
+        }
+      }
+
+      // wet: monotone in the wet meter on every sailor of the three classes, normal restores the exact dry palettes, the cockpit of the hboat darkens and restores
+      {
+        const lumHex = h => { const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+        for (const id of ['29er', 'hboat', 'j70']) {
+          const v = mods[id].build(null, { boat: mk(id), isPlayer: false }), pl = mods[id].build(null, { boat: mk(id), isPlayer: true }), sl = v.info.sailors, dry = sl.map(s => s.palette().join());
+          const sums = [];
+          for (const w of [0, 15, 30, 45, 60, 75, 90, 100]) { v.setCrewMood('wet', w); sums.push(sl.map(s => s.palette().reduce((a, h) => a + lumHex(h), 0))); }
+          const mono = sums.every((r, i) => i === 0 || r.every((q, k) => q <= sums[i - 1][k] + 1e-12));
+          ok(mono && sums[0].every((q, k) => q > sums[7][k] + 0.2), 'R8b wet ' + id + ': every sailor darkens monotonically with the wet meter (' + sums.map(r => r[0].toFixed(2)).join(' >= ') + ')');
+          ok(sl.every(s => s.wet === 1) && v.wet === 100, 'R8b wet ' + id + ': at 100 every sailor is fully wet');
+          v.setCrewMood('wet', 100); v.setCrewMood('normal', 0);
+          ok(sl.every((s, i) => s.palette().join() === dry[i] && s.wet === 0) && v.wet === 0, 'R8b wet ' + id + ': normal restores the exact dry palette of every sailor (setWet(0))');
+          v.setCrewMood('wet', 70); const wetP = sl.map(s => s.palette().join()); sl.forEach(s => s.setWet(0));
+          ok(sl.every((s, i) => s.palette().join() === dry[i]) && sl.every((s, i) => { s.setWet(0.7); return s.palette().join() === wetP[i]; }), 'R8b wet ' + id + ': setWet(0) restores the dry palette and setWet(0.7) is the same wet palette again');
+          if (id === 'hboat') {
+            v.setCrewMood('normal', 0); const floor = v.info.mats.interior, c0 = floor.color.getHex(); v.setCrewMood('wet', 100); const c1 = floor.color.getHex(); v.setCrewMood('normal', 0);
+            ok(c1 !== c0 && floor.color.getHex() === c0, 'R8b wet hboat: the cockpit interior darkens with the wet meter and restores exactly');
+            const pm = pl.info.cockpitBody, mc = []; pm.traverse(o => { if (o.isMesh && o.material.color && !o.userData.sailor) mc.push(o.material.color.getHex()); });
+            pl.setCrewMood('wet', 100); const mc1 = []; pm.traverse(o => { if (o.isMesh && o.material.color && !o.userData.sailor) mc1.push(o.material.color.getHex()); });
+            pl.setCrewMood('normal', 0); const mc2 = []; pm.traverse(o => { if (o.isMesh && o.material.color && !o.userData.sailor) mc2.push(o.material.color.getHex()); });
+            ok(mc1.join() !== mc.join() && mc2.join() === mc.join(), 'R8b wet hboat: the player\'s first-person body darkens and restores too');
+          }
+          v.dispose(); pl.dispose();
+        }
+      }
+    }
     if (prevK === undefined) delete globalThis.KOS; else globalThis.KOS = prevK;
-    const end = S.cacheStats(); ok(end.materialRefs === base.materialRefs && end.geometryRefs === base.geometryRefs, 'R8a: no sailor reference is left behind');
+    const end = S.cacheStats(); ok(end.materialRefs === base.materialRefs && end.geometryRefs === base.geometryRefs, 'R8a / R8b: no sailor reference is left behind');
   }
 
   // ---- draw-cost budget skeleton (grows with every mode step): the base race scene sets the bar
