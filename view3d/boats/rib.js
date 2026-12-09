@@ -2,9 +2,12 @@
 // a small windscreen, a 50-60 hp outboard on the transom whose leg tilts up while b.throttle < 0 (reverse) and trims out while planing, a bow handle and a towing post, and "KØS <n>" on both tubes (from b.sailNo).
 // L 4.8 x B 2.1 come from KOS.Boats. Pose: heel from b.heel, the hull rides the waves (rig.hullPose) and pitches up by min(0.16, knots / 28 * 0.25) rad while planing; the eye rises 0.1 m when planing.
 // The wake (effects.createWake with big:true, a prop-wash patch) and the bow spray from both tubes are drawn by index.js from the same numbers. Dims and rig row are mirrored in classes.json.
+// The helm is a skinned sailor (sailors/, R8c): ribStand while planing or above 6 kn, ribSit on the bolster seat behind the console when stopped (blend 0.8 s), looking back at the wake in reverse; for the player the body is on
+// layer 1 (the chase camera) and a small hands mesh on layer 0 (the cockpit camera). The console stands 0.15 m taller than before so a standing adult reaches the wheel. view.head (the eye) is the table's and does not move with the pose.
 // Boat-local frame: origin mid-hull on the waterline, -Z = bow, +X = starboard, +Y = up. Reads only physics fields (x y heading speed heel throttle planing rudder colors sailNo capsized) and nothing mode-added.
 import * as THREE from '../vendor/three.module.min.js';
-import { stretch, hullPose } from '../rig.js';
+import { hullPose, createSailorBody } from '../rig.js';
+import { looksFor, ribDrive, lodFor } from '../sailors/index.js';
 import { disposeTree, ghostTree } from './kit.js';
 
 export const dims = { length: 4.8, beam: 2.1 };
@@ -20,6 +23,8 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sm = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const KN = 1.943844; // knots per m/s
 const R_TUBE = 0.27, HALF_L = 2.4, HALF_B = 1.05, TUBE_Y = 0.36;
+/** Where the helm stands and sits (boat-local metres): the floor top, the console lift, the standing z, the bolster seat top. */
+export const FLOOR_Y = 0.2, CON_Y = 0.15, STAND_Z = 0.6, SEAT = [0, 0.7, 0.78];
 /** The tube centre line: x offset (each side) and tube radius at f (0 = bow tip, 1 = stern), with a rounded closed end at both ends. */
 export function tubeAt(f) {
   const cap = Math.min(1, Math.sqrt(Math.min(f, 1 - f) / 0.035));
@@ -97,7 +102,7 @@ export function build(_THREE, opts) {
   const M = {
     tube: std(col.tube || col.hull || '#ff7a1a', 0.5), strake: std(col.strake || '#141414', 0.6), hull: std(0xd5d9dc, 0.5), floor: std(0x6a6f74, 0.9), dark: std(0x25282c, 0.55),
     console: std(0x3a3f45, 0.6), steel: std(0xc9ccd0, 0.3, { metalness: 0.8 }), black: std(0x1b1d20, 0.6), glass: std(0x9fd0e6, 0.15, { transparent: true, opacity: 0.35, depthWrite: false }),
-    vest: std(0xe8462e, 0.7), legs: std(0x23304a, 0.85), skin: std(0xe2b48f, 0.7), cap: std(0x1b2f5c, 0.6), glove: std(0x1c2a3b, 0.8),
+    seat: std(0x2a2d31, 0.8),
   };
   const add = (parent, geo, mat, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); parent.add(m); return m; };
   // hull, strake, floor, transom
@@ -109,8 +114,8 @@ export function build(_THREE, opts) {
   const mask = new THREE.Mesh(new THREE.ShapeGeometry(planShape(0, 0.08)).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ colorWrite: false })); // keeps the water out of the floor, like the dinghies
   mask.position.y = 0.3; mask.renderOrder = 1; boat.add(mask);
   // console: body, dash, windscreen, grab rail, wheel (follows b.rudder), throttle lever (follows b.throttle)
-  const con = new THREE.Group(); boat.add(con);
-  add(con, new THREE.BoxGeometry(0.62, 0.62, 0.55), M.console, 0, 0.5, -0.05);
+  const con = new THREE.Group(); con.position.y = CON_Y; boat.add(con);
+  add(con, new THREE.BoxGeometry(0.62, 0.62 + CON_Y, 0.55), M.console, 0, 0.5 - CON_Y / 2, -0.05);
   add(con, new THREE.BoxGeometry(0.64, 0.05, 0.5), M.dark, 0, 0.83, -0.07).rotation.x = 0.18;
   const screen = add(con, new THREE.BoxGeometry(0.6, 0.3, 0.015), M.glass, 0, 1.0, -0.28); screen.rotation.x = -0.35;
   for (const s of [-1, 1]) add(con, new THREE.CylinderGeometry(0.012, 0.012, 0.32, 6), M.black, s * 0.3, 1.0, -0.28).rotation.x = -0.35;
@@ -122,6 +127,11 @@ export function build(_THREE, opts) {
   const lever = new THREE.Group(); lever.position.set(0.3, 0.86, 0.12); con.add(lever);
   add(lever, new THREE.CylinderGeometry(0.012, 0.012, 0.2, 6), M.steel, 0, 0.1, 0);
   add(lever, new THREE.SphereGeometry(0.03, 8, 6), M.black, 0, 0.21, 0);
+  // the helm's bolster seat behind the console: a pedestal and a padded top (a small rounded box), top at SEAT[1]
+  const seat = new THREE.Group(); seat.position.set(0, 0, SEAT[2]); boat.add(seat);
+  add(seat, new THREE.CylinderGeometry(0.05, 0.06, SEAT[1] - 0.08 - FLOOR_Y, 8), M.dark, 0, (SEAT[1] - 0.08 + FLOOR_Y) / 2, 0);
+  const pad = add(seat, new THREE.BoxGeometry(0.24, 0.08, 0.3), M.seat, 0, SEAT[1] - 0.04, 0); pad.castShadow = true;
+  add(seat, new THREE.BoxGeometry(0.24, 0.05, 0.07), M.seat, 0, SEAT[1] + 0.005, 0.13); // the bolster's raised back edge
   // bow handle and towing post
   add(boat, new THREE.TorusGeometry(0.1, 0.014, 6, 10, Math.PI), M.steel, 0, 0.53, -HALF_L + 0.2).rotation.z = 0;
   add(boat, new THREE.CylinderGeometry(0.04, 0.045, 0.5, 8), M.steel, 0, 0.45, -1.15);
@@ -137,22 +147,14 @@ export function build(_THREE, opts) {
   const prop = new THREE.Group(); prop.position.set(0, -0.78, 0.43); engine.add(prop);
   prop.add(new THREE.Mesh(new THREE.TorusGeometry(0.14, 0.014, 6, 14), M.steel)); // the propeller shroud
   for (let i = 0; i < 3; i++) { const bl = add(prop, new THREE.BoxGeometry(0.26, 0.05, 0.012), M.steel, 0, 0, 0); bl.rotation.z = i * Math.PI / 3; }
-  // the helm: standing behind the console (the player's own: legs, vest, arms and head on layer 1, the gloves stay visible in the cockpit view)
-  const body = new THREE.Group(); boat.add(body);
-  const limb = (r, mat) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 0.85, 1, 8), mat); body.add(m); return m; };
-  const legs = [limb(0.07, M.legs), limb(0.07, M.legs)], arms = [limb(0.045, M.vest), limb(0.045, M.vest)];
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.14, 1, 10), M.vest); body.add(torso);
-  const headM = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), M.skin), capM = new THREE.Mesh(new THREE.SphereGeometry(0.108, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), M.cap);
-  body.add(headM, capM);
-  const gloves = [0, 1].map(() => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.045, 8, 6), M.glove); body.add(m); return m; });
-  const hidden = [...legs, ...arms, torso, headM, capM];
-  if (isPlayer) hidden.forEach(o => o.layers.set(1));
-  const V = (x, y, z) => new THREE.Vector3(x, y, z), tmp = new THREE.Vector3();
-  stretch(legs[0], V(-0.1, 0.98, 0.38), V(-0.15, 0.2, 0.4)); stretch(legs[1], V(0.1, 0.98, 0.38), V(0.15, 0.2, 0.36));
-  stretch(torso, V(0, 0.98, 0.37), V(0, 1.4, 0.35));
+  // the helm: a skinned sailor (R8c); the head is the eye point of the table (unchanged), the pose its own
   const head = new THREE.Vector3(ROW.eye.h0[0], ROW.eye.h0[1], ROW.eye.h0[2]);
-  headM.position.set(0, 1.52, 0.35); capM.position.set(0, 1.53, 0.35);
-  const shoulders = [V(-0.2, 1.38, 0.35), V(0.2, 1.38, 0.35)], leftHand = V(-0.1, 1.04, 0.3);
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const wheelC = [wheelTilt.position.x, wheelTilt.position.y + CON_Y, wheelTilt.position.z], leverC = [lever.position.x, lever.position.y + CON_Y, lever.position.z];
+  const aview = { poser: null, rib: { wheel: wheelC, lever: leverC, seat: SEAT, floorY: FLOOR_Y, standZ: STAND_Z } };
+  const look = looksFor({ cls: 'rib', index: 0, isPlayer, profile: isPlayer && opts.sailor ? opts.sailor.profile : null, sailNo: b0.sailNo, trim: col.tube });
+  const helm = createSailorBody(boat, null, { look, firstPerson: isPlayer, aview, R: null, role: 'helm', solve: ribDrive });
+  const sailor = helm.sailor, body = helm.body;
   // "KØS n" on both tubes
   let label = labelOf(b0.sailNo), labelTex = labelTexture(label), decals = [];
   const decalMat = labelTex ? new THREE.MeshBasicMaterial({ map: labelTex, transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }) : null;
@@ -174,12 +176,13 @@ export function build(_THREE, opts) {
       const old = decalMat.map; decalMat.map = labelTex = labelTexture(label); decalMat.needsUpdate = true; if (old) old.dispose();
     },
     setGhost(on) {
-      if (on === ghostOn) return; ghostOn = on; view.ghost = on; ghostTree(root, on);
+      if (on === ghostOn) return; ghostOn = on; view.ghost = on; ghostTree(root, on); sailor.setGhost(on);
       M.glass.transparent = true; M.glass.opacity = on ? 0.18 : 0.35; M.glass.depthWrite = false;
       if (decalMat) { decalMat.transparent = true; decalMat.opacity = on ? 0.5 : 1; decalMat.depthWrite = false; }
     },
     crewOf(i) { return i === 0 ? { head, hip: V(0, 0.98, 0.37), side: 0 } : null; },
-    setCrewMood() { /* the helm of a RIB has no swamped or capsized look (cosmetic hook of the registry contract) */ },
+    /** 'wet' (0..100) darkens the helm's clothes; a RIB has no swamped or capsized look (cosmetic hook of the registry contract). */
+    setCrewMood(mood, w) { sailor.setWet(mood === 'wet' ? clamp((w || 0) / 100, 0, 1) : 0); },
     update(b, dt, ctx) {
       const st = hullPose(ctx.waves, b, view, dt, ctx.t);
       view.slam = st.slam;
@@ -193,6 +196,8 @@ export function build(_THREE, opts) {
       root.position.y += 0.05 * planeK;
       head.y = ROW.eye.h0[1] + 0.1 * planeK;
       if (low) return;
+      { const lv = lodFor(ctx.dist || 0, ctx.quality, isPlayer); sailor.setLod(lv); sailor.mesh.castShadow = !!(ctx.quality && ctx.quality.shadows); }
+      helm.pose(b, dt, st);
       thr += ((b.throttle || 0) - thr) * (1 - Math.exp(-dt / 0.12));
       // engine: tilts up in reverse, trims out a little when planing; the propeller turns with the throttle
       const wantTilt = (b.throttle || 0) < -0.05 ? 0.9 : planeK > 0.5 ? 0.1 : 0;
@@ -201,20 +206,16 @@ export function build(_THREE, opts) {
       propRot += (b.throttle || 0) * 24 * dt; prop.rotation.z = propRot;
       wheelRot += (-(b.rudder || 0) * 2.4 - wheelRot) * (1 - Math.exp(-dt / 0.12)); wheel.rotation.z = wheelRot;
       lever.rotation.x = -thr * 0.7;
-      // the helm's hands: left on the wheel, right on the throttle lever (the head is the eye point, the arms reach from the shoulders)
-      const ty = 0.86 + Math.cos(-thr * 0.7) * 0.2, tz = 0.12 + Math.sin(-thr * 0.7) * 0.2;
-      gloves[0].position.copy(leftHand); gloves[1].position.set(0.3, ty, tz);
-      stretch(arms[0], shoulders[0], leftHand); stretch(arms[1], shoulders[1], tmp.set(0.3, ty, tz));
       if (b.sailNo !== lastNo) { lastNo = b.sailNo; view.setSailNo(b.sailNo); }
     },
-    dispose() { disposeTree(root); if (labelTex) labelTex.dispose(); },
+    dispose() { helm.dispose(); disposeTree(root); if (labelTex) labelTex.dispose(); },
   };
   tubes[0].geometry.computeBoundingBox(); tubes[1].geometry.computeBoundingBox();
   const bb0 = tubes[0].geometry.boundingBox, bb1 = tubes[1].geometry.boundingBox;
   view.info = {
     id: 'rib', length: Math.max(bb0.max.z, bb1.max.z) - Math.min(bb0.min.z, bb1.min.z), beam: Math.max(bb0.max.x, bb1.max.x) - Math.min(bb0.min.x, bb1.min.x),
     tubes, tubeMaterial: M.tube, strakeMaterial: M.strake, engine, engineTilt: () => tilt, prop, wheel, lever, console: con, windscreen: screen, decals, label: () => label, planeK: () => planeK, pitch: () => pitchX,
-    crew: ROW.crew.length, figures: 1, rootGroup: boat, body, gloves, mask,
+    crew: ROW.crew.length, figures: 1, rootGroup: boat, body, gloves: [], mask, seat, sailor, sailors: isPlayer ? [] : [sailor], look, playerLook: isPlayer ? look : null, cockpitBody: isPlayer ? body : null, helm, standW: () => (helm.st.sw == null ? 0 : helm.st.sw), anchors: aview.rib,
   };
   return view;
 }

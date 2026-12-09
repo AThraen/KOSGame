@@ -4,10 +4,12 @@
 // drawn to canvas from b.sailNo. Boat-local frame: origin at mid-hull on the waterline, -Z = bow, +X = starboard, +Y = up.
 // build(opts) returns a BoatView (spec 9): { root, update(b, dt, ctx), head, tiller, setHull(color), setSailNo(text), setDetail(level), setCrewMood(mood, water), dispose() }.
 // setCrewMood('normal' | 'swamped' | 'capsized', water 0..1.2): swamped sinks the hull by 0.18 * water and tints the interior towards blue (the RIB missions' swamping dinghies); capsized hides the
-// on-board sailor (he is in the water: the people layer); normal restores everything.
+// on-board sailor (he is in the water: the people layer); normal restores everything; 'wet' (0..100) darkens the sailor's clothes (sailor.setWet).
+// The helm is a skinned sailor (sailors/, R8c): the player's own body in first person (body on layer 1, a small hands mesh on layer 0), AI boats draw it for everybody (view.full.sailorG is its group, hidden when capsized).
 // The hull pose is visual only (waves.height); the sail follows the physics boom / awa / aws (rig.js sailState).
 import * as THREE from '../vendor/three.module.min.js';
-import { stretch, hullPose, sailState, createCockpitBody } from '../rig.js';
+import { stretch, hullPose, sailState, createCockpitBody, createSailorBody, OPTI_BODY } from '../rig.js';
+import { looksFor, helmHike, lodFor } from '../sailors/index.js';
 
 export const OPTI = {
   L: 2.31, bowZ: -1.155, sternZ: 1.155,
@@ -216,19 +218,8 @@ export function buildOptimist({ sailNo = 1234, accent = '#1f5fbf', hull = '#ffff
   }
   const streamer = telltaleMesh(0xff4b2b); boat.add(streamer);
 
-  // a simple sailor for the other boats (the player sees only arms/legs via the cockpit view)
-  let sailorG = null;
-  if (withSailor) {
-    sailorG = new THREE.Group();
-    const vest = new THREE.MeshStandardMaterial({ color: 0xe8462e, roughness: 0.7 });
-    const skin = new THREE.MeshStandardMaterial({ color: 0xe2b48f, roughness: 0.7 });
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.13, 0.28, 4, 10), vest); torso.position.y = 0.25; sailorG.add(torso);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.1, 12, 10), skin); head.position.y = 0.58; sailorG.add(head);
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0x1b2f5c })); cap.position.y = 0.6; sailorG.add(cap);
-    const legs = new THREE.Mesh(new THREE.CapsuleGeometry(0.06, 0.4, 4, 8), new THREE.MeshStandardMaterial({ color: 0x23304a })); legs.rotation.z = Math.PI / 2.3; legs.position.set(-0.25, 0.02, 0); sailorG.add(legs);
-    sailorG.traverse(o => { if (o.isMesh) o.castShadow = true; });
-    boat.add(sailorG);
-  }
+  // the helm is a skinned sailor built by build() below (sailorG is set there for the AI boats: the group the capsized mood hides)
+  const sailorG = null;
 
   const pos = sailGeo.attributes.position;
   const lerp2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
@@ -342,12 +333,7 @@ export function buildOptimist({ sailNo = 1234, accent = '#1f5fbf', hull = '#ffff
     stretch(extGrip, p1, handB);
   }
 
-  function setSailorSide(side, hike) {
-    if (!sailorG) return;
-    sailorG.position.set(-side * (0.52 + hike * 0.25), 0.3, 0.32); // windward side: opposite the boom
-    sailorG.rotation.set(0, side > 0 ? Math.PI / 2 : -Math.PI / 2, -(side) * (0.25 + hike * 0.75) * -1, 'YXZ');
-    sailorG.rotation.z = side * (0.2 + hike * 0.7);
-  }
+  function setSailorSide() { /* the skinned sailor follows the tack through the poser and the IK (build().update): nothing to place here any more */ }
 
   return { root, boat, updateSail, updateHelm, setSailorSide, rudderPivot, tillerEnd, sail, sailorG, gelcoat, interior, sailMat, sailMatB, boomPivot };
 }
@@ -385,7 +371,14 @@ export function build(_THREE, opts) {
   const lod = lowModel(hullColor);
   lod.visible = false;
   full.root.add(lod);
-  const cockpit = isPlayer ? createCockpitBody(full.boat) : null;
+  // the helm: a skinned sailor (R8c). The anchor source of the poses: the tiller (the rudder post at the stern, the extension 0.65 m forward of it) and the row for the boom hand when crossing.
+  const R = { boom: OPTI.boomLen, boomY: OPTI.boomY, mastZ: OPTI.mastZ, jib: null };
+  const aview = { poser: null, tiller: { y: 0.38, z: full.rudderPivot.position.z, len: 0.75 }, jibSt: null, hoist: 0, floatW: 0 };
+  const look = looksFor({ cls: 'opti', index: 0, isPlayer, profile: isPlayer && opts.sailor ? opts.sailor.profile : null, sailNo: b0.sailNo, trim });
+  const body = createSailorBody(full.boat, OPTI_BODY, { look, firstPerson: isPlayer, aview, R, role: 'helm', solve: helmHike });
+  const cockpit = isPlayer ? body : null, ai = isPlayer ? null : body;
+  if (ai) full.sailorG = ai.body;
+  const sailor = body.sailor, sailors = isPlayer ? [] : [sailor];
   const head = new THREE.Vector3(0, 0.95, 0.42);
   const view = {
     root: full.root, pose: null, head, tiller: full.tillerEnd, isPlayer, lod: false, ghost: false, full, slam: 0,
@@ -393,8 +386,9 @@ export function build(_THREE, opts) {
     setSailNo(text) {
       for (const [m, back] of [[full.sailMat, false], [full.sailMatB, true]]) { if (m.map) m.map.dispose(); m.map = sailTexture(text, trim, back); m.needsUpdate = true; }
     },
-    mood: 'normal', moodWater: 0, lay: 0,
+    mood: 'normal', moodWater: 0, lay: 0, info: { helm: body, cockpitBody: cockpit ? cockpit.body : null, sailors, playerLook: isPlayer ? look : null, sailor, look, figures: 1, crew: 1 },
     setCrewMood(mood, water) {
+      sailor.setWet(mood === 'wet' ? Math.max(0, Math.min(1, (water || 0) / 100)) : 0);
       const w = mood === 'swamped' ? Math.max(0, Math.min(1.2, water == null ? 1 : water)) : 0, m = mood === 'swamped' || mood === 'capsized' ? mood : 'normal';
       if (m === view.mood && w === view.moodWater) return;
       view.mood = m; view.moodWater = w;
@@ -405,7 +399,8 @@ export function build(_THREE, opts) {
     setGhost(on) {
       if (on === view.ghost) return;
       view.ghost = on;
-      full.root.traverse(o => { if (o.isMesh && o.material && o.material.colorWrite !== false) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.transparent = on || m.userData.wasTransparent === true; m.opacity = on ? 0.5 : 1; m.depthWrite = !on; m.needsUpdate = true; }); });
+      sailors.forEach(sl => sl.setGhost(on));
+      full.root.traverse(o => { if (o.userData && o.userData.sailor) return; if (o.isMesh && o.material && o.material.colorWrite !== false) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { m.transparent = on || m.userData.wasTransparent === true; m.opacity = on ? 0.5 : 1; m.depthWrite = !on; m.needsUpdate = true; }); });
     },
     /** b: physics boat; ctx: { waves, t, isPlayer, quality, dist (m from the camera) } */
     update(b, dt, ctx) {
@@ -418,21 +413,17 @@ export function build(_THREE, opts) {
       const low = !isPlayer && (ctx.quality.aiDetail === 'low' || (ctx.quality.aiDetail === 'lod120' && ctx.dist > 120));
       if (low !== view.lod) { view.lod = low; lod.visible = low; full.boat.visible = !low; }
       if (low) { lod.userData.pivot.rotation.y = b.boom || 0; return; } // 12 triangles: the boom angle is all it shows
-      const t = ctx.t, hike = b.hike || 0;
-      if (cockpit) {
-        const sp = cockpit.pose(b, dt);
-        head.copy(sp.head);
-        full.updateSail(sailState(b), t, { sheet: sp.sheetHand });
-        full.updateHelm(b.rudder || 0, { tiller: sp.tillerHand });
-      } else {
-        full.updateSail(sailState(b), t, null);
-        full.updateHelm(b.rudder || 0, null);
-        full.setSailorSide(b.tack === 'starboard' ? -1 : 1, hike);
-      }
+      const t = ctx.t;
+      if (!isPlayer) { const lv = lodFor(ctx.dist || 0, ctx.quality, false); sailor.setLod(lv); sailor.mesh.castShadow = !!(ctx.quality && ctx.quality.shadows); }
+      const sp = body.pose(b, dt);
+      if (cockpit) head.copy(sp.head);
+      full.updateSail(sailState(b), t, { sheet: sp.sheetHand });
+      full.updateHelm(b.rudder || 0, { tiller: sp.tillerHand });
     },
     dispose() {
-      if (cockpit) cockpit.dispose();
+      body.dispose();
       full.root.traverse(o => {
+        if (o.userData && o.userData.sailor) return;
         if (o.geometry) o.geometry.dispose();
         if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => { if (m.map) m.map.dispose(); m.dispose(); });
       });

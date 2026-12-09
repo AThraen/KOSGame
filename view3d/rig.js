@@ -1,12 +1,15 @@
 // KØS SEJL 3D - rig.js: per-boat posing shared by every boat model (ported from the prototype's race/rig.js).
 //   hullPose(waves, b, view, dt, t)  rides the hull on the waves (visual only; never written back to the sim)
 //   sailState(b)                     the sail's look from the physics fields boom / awa / aws / twa / stalled (KOS.Physics.idealBoom)
-//   createCockpitBody(group, spec)   the player's own sailor in first person: legs, arms, gloves, vest (spec = a class body spec, default OPTI_BODY)
+//   createCockpitBody(group, spec, opt)  the player's own sailor in first person (spec = a class body spec, default OPTI_BODY). With opt.look (sailors/looks.js) it is a skinned sailor (createSailorBody): the body
+//                                    on layer 1 (the chase camera), a small hands / forearms mesh on layer 0 (the cockpit camera); without it the old cylinder body
+//   createSailorBody(group, spec, opt)   a skinned sailor driven by a pose solver of sailors/poses.js: the player's (firstPerson) or an AI's (opti and RIB; the kit boats do their own)
 //   createBodyPoser(spec)            the body points of one sailor from the physics boat (cockpit body and AI crew figures)
 //   stretch(mesh, a, b)              place a unit-height cylinder between two points
 // Boat-local frame: origin mid-hull on the waterline, -Z = bow, +X = starboard, +Y = up. Game frame: x east, y south; 3D: X = x, Z = y.
 import * as THREE from './vendor/three.module.min.js';
 import { ride } from './layers/common.js';
+import { createSailor, poseAnchors, newAnchors, newTargets, newPoseState, crossing } from './sailors/index.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const rad = d => d * Math.PI / 180;
@@ -126,8 +129,9 @@ export function createBodyPoser(spec) {
 /** The player's own sailor, drawn in first person. `group` is the boat-local group the body is added to. pose(b, dt) returns the head and hand points.
  *  spec (optional, default OPTI_BODY): the class body spec; spec.vestColor / legColor / skin / helmet colour it; spec.showHead adds a head and helmet
  *  that only the chase camera sees (layer 1, like the vest). */
-export function createCockpitBody(group, spec) {
+export function createCockpitBody(group, spec, opt) {
   spec = spec || OPTI_BODY;
+  if (opt && opt.look) return createSailorBody(group, spec, Object.assign({ firstPerson: true }, opt));
   const poser = createBodyPoser(spec);
   const body = new THREE.Group();
   group.add(body);
@@ -162,4 +166,34 @@ export function createCockpitBody(group, spec) {
   }
   function dispose() { body.traverse(o => { if (o.geometry) o.geometry.dispose(); }); [legMat, vestMat, gloveMat, headMat, helmMat].forEach(m => m && m.dispose()); group.remove(body); }
   return { body, pose, dispose, parts: [...legs, ...gloves], vest, arms, get sideF() { return poser.sideF; } };
+}
+
+/**
+ * A skinned sailor in a boat. opt = { look, firstPerson (the figure's body on layer 1 and a second small hands mesh on layer 0: the cockpit camera sees the hands, the chase camera the body), quality,
+ * aview (the anchor source of sailors/poses.js poseAnchors, filled by the boat: tiller, rail, rib ...; this adds poser and wave every frame), R (the class row for the boom hand), solve (a pose of sailors/poses.js),
+ * role }. spec: the class body spec when the boat has a poser (the Optimist and the kit classes); null for the RIB, whose pose builds its own points. pose(b, dt, wave) -> the poser's points (null without a poser) and
+ * solves the sailor; the err of the last frame (largest end-effector miss in figure metres) is body.err. body is a Group holding the sailor's group: its transform stays the identity (the IK works in boat-local metres).
+ */
+export function createSailorBody(group, spec, opt) {
+  const look = opt.look, poser = spec ? createBodyPoser(spec) : null;
+  const sailor = createSailor({ look, quality: opt.quality || null, firstPerson: !!opt.firstPerson });
+  const body = new THREE.Group(); body.name = 'sailor-body';
+  body.add(sailor.group); group.add(body);
+  const A = newAnchors(), T = newTargets(), st = newPoseState(), aview = opt.aview || {}, R = opt.R || null;
+  if (opt.role) st.role = opt.role;
+  if (opt.base) st.base = opt.base;
+  const api = {
+    body, sailor, look, T, A, st, err: 0, poser,
+    pose(b, dt, wave) {
+      const p = poser ? poser.pose(b, dt) : null;
+      aview.poser = p; aview.wave = wave || null;
+      poseAnchors(b, aview, R, A); opt.solve(T, A, b, look, st, dt);
+      if (R && R.boom) crossing(T, A, b, look, st, dt);
+      api.err = sailor.setPose(T, dt);
+      return p;
+    },
+    dispose() { sailor.dispose(); group.remove(body); },
+    parts: [], vest: null, arms: [], get sideF() { return poser ? poser.sideF : 0; },
+  };
+  return api;
 }
