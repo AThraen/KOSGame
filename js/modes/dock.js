@@ -1161,7 +1161,7 @@
       else ctrl.setIdealSheet(controls.autoTrim || boat.inIrons ? null : KOS.Physics.idealSheet(boat), 0.07);
       if (S.ambT <= 0) { S.ambT = 0.5; ambient(); }
     }
-    function ambient() { try { KOS.Audio.ambient({ wind: boat.tws || P.windKn, waves: 0.2 + P.windKn / 30, harbor: 0.75 }); } catch (e) { /* optional */ } }
+    function ambient() { try { KOS.Audio.ambient({ wind: boat.tws || P.windKn, waves: KOS.Sea.ambientWaves(wind, boat.x, boat.y, 0.2 + P.windKn / 30), harbor: 0.75 }); } catch (e) { /* optional */ } }
 
     // ==================================================================== instance
     let introCd = null, coachIntro = null;

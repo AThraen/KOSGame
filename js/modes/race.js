@@ -1671,7 +1671,7 @@
       if (S.ambT <= 0) { S.ambT = 0.5; ambient(); }
     }
     function ambient() {
-      try { KOS.Audio.ambient({ wind: me.tws || P.windKn, waves: U.clamp(0.3 + (me.tws || P.windKn) / 20 + Math.abs(me.speed) / 12, 0, 1), harbor: P.venue === 'bay' ? 0.25 : 0 }); } catch (e) { /* optional */ }
+      try { KOS.Audio.ambient({ wind: me.tws || P.windKn, waves: KOS.Sea.ambientWaves(wind, me.x, me.y, U.clamp(0.3 + (me.tws || P.windKn) / 20 + Math.abs(me.speed) / 12, 0, 1)), harbor: P.venue === 'bay' ? 0.25 : 0 }); } catch (e) { /* optional */ }
     }
 
     // ---------------------------------------------------------------- the HUD flag / standings panel

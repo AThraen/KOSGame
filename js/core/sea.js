@@ -65,6 +65,7 @@
   const DEFAULT_VENUE = 'sound';
 
   // ---------------------------------------------------------------- pure formulas
+  let ambScratch = null;
   function makeSample() {
     return { hs: 0, dir: 0, tp: 1, lam: 1.56, wind: { hs: 0, dir: 0, tp: 1, lam: 1.56, fetch: 0 }, swell: { hs: 0, dir: 0, tp: 1, lam: 1.56 }, white: 0, steep: 0 };
   }
@@ -611,6 +612,12 @@
     GAIN, HS_CAP, G, NW, LAM, AMP, OFF, PHASE, VENUE_SWELL,
     SWELL: { a0: SW_A0, a1: SW_A1, lamRatio1: SW_L1, off1Deg: SW_OFF1 },
     windHs, peakPeriod, evalSample, amplitudesOf, makeSample, parseIso,
+    /** Ambient wave loudness 0..1 for KOS.Audio.ambient({waves}): clamp(hs / 1.2) of the sea bound to `wind` at (x, y); `fallback` when none is bound (#sea=0). */
+    ambientWaves(wind, x, y, fallback) {
+      const s = wind && wind.sea;
+      if (!s || !(x === x) || !(y === y)) return fallback;
+      return U.clamp(s.at(x, y, ambScratch || (ambScratch = makeSample())).hs / 1.2, 0, 1);
+    },
     // geometry (tests, the 3D bundle): the solid raster and the lattice of the current world, built lazily
     setTimer(fn) { timer = typeof fn === 'function' ? fn : null; },
     reset() { ctx = null; },

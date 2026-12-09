@@ -880,7 +880,7 @@
     }
     function ambient() {
       const club = Math.hypot(boat.x - 60, boat.y + 20);
-      try { KOS.Audio.ambient({ wind: boat.tws || P.windKn, waves: U.clamp(0.25 + (boat.tws || P.windKn) / 22 + Math.abs(boat.speed) / 12, 0, 1), harbor: U.clamp(1 - club / 350, 0, 0.8) }); } catch (e) { /* optional */ }
+      try { KOS.Audio.ambient({ wind: boat.tws || P.windKn, waves: KOS.Sea.ambientWaves(wind, boat.x, boat.y, U.clamp(0.25 + (boat.tws || P.windKn) / 22 + Math.abs(boat.speed) / 12, 0, 1)), harbor: U.clamp(1 - club / 350, 0, 0.8) }); } catch (e) { /* optional */ }
     }
 
     function render(alpha) { if (!KOS.View3D || !KOS.View3D.frame(alpha)) scene.render(alpha); }

@@ -244,7 +244,7 @@
     this.updateCamera(dt);
     if (KOS.Tilt) this._updateTilt(dt);
     const fx = this.effects;
-    if (fx) { fx.update(dt); for (const b of this.boats) if (b && !b.hidden) fx.trackBoat(b, dt); }
+    if (fx) { fx.update(dt); for (const b of this.boats) if (b && !b.hidden) fx.trackBoat(b, dt, this.wind); }
     this._soundHooks();
     // view rect
     if (this._tilt) { // ground AABB, plus a taller one for upright items, both into reused objects (§3.5)

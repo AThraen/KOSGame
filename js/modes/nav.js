@@ -1438,7 +1438,7 @@
       if (S.ambT <= 0) { S.ambT = 0.5; ambient(); }
     }
     function ambient() {
-      try { KOS.Audio.ambient({ wind: boat.tws || P.windKn, waves: U.clamp(0.25 + (boat.tws || P.windKn) / 22 + Math.abs(boat.speed) / 12, 0, 1), harbor: P.venue === 'harbor' ? 0.5 : P.venue === 'bay' ? 0.25 : 0.05 }); } catch (e) { /* optional */ }
+      try { KOS.Audio.ambient({ wind: boat.tws || P.windKn, waves: KOS.Sea.ambientWaves(wind, boat.x, boat.y, U.clamp(0.25 + (boat.tws || P.windKn) / 22 + Math.abs(boat.speed) / 12, 0, 1)), harbor: P.venue === 'harbor' ? 0.5 : P.venue === 'bay' ? 0.25 : 0.05 }); } catch (e) { /* optional */ }
     }
     function render(alpha) { if (!KOS.View3D || !KOS.View3D.frame(alpha)) scene.render(alpha); updateCompass(); }
 

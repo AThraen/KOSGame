@@ -279,7 +279,7 @@
       cardTimer = setTimeout(() => { if (!destroyed) card.className = 'race-card'; }, 4000);
     }
     function ambient() {
-      try { KOS.Audio.ambient({ wind: me.tws || P.windKn, waves: U.clamp(0.3 + (me.tws || P.windKn) / 20 + Math.abs(me.speed) / 12, 0, 1), harbor: 0.25 }); } catch (e) { /* optional */ }
+      try { KOS.Audio.ambient({ wind: me.tws || P.windKn, waves: KOS.Sea.ambientWaves(wind, me.x, me.y, U.clamp(0.3 + (me.tws || P.windKn) / 20 + Math.abs(me.speed) / 12, 0, 1)), harbor: 0.25 }); } catch (e) { /* optional */ }
     }
     const remaining = () => Math.max(0, P.durationS - S.clock);
 

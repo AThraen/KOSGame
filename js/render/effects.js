@@ -67,7 +67,7 @@
   };
 
   // per-frame boat tracking: wake trail + bow spray (called by the scene for every boat)
-  E.trackBoat = function (boat, dt) {
+  E.trackBoat = function (boat, dt, wind) {
     if (!boat) return;
     const sp = Math.abs(boat.speed != null ? boat.speed : Math.hypot(boat.vx || 0, boat.vy || 0));
     let tr = this.trails.get(boat);
@@ -83,7 +83,8 @@
     }
     while (tr.pts.length && (this.t - tr.pts[0].t > 4.5 || tr.pts.length > 70)) tr.pts.shift();
     // bow spray when fast / planing / powering through chop
-    const k = clamp((sp - 2.2) / 4, 0, 1.4) + (boat.planing ? 0.4 : 0);
+    let k = clamp((sp - 2.2) / 4, 0, 1.4) + (boat.planing ? 0.4 : 0);
+    if (k > 0 && wind && wind.sea && KOS.Sea) k *= 1 + 0.6 * clamp(wind.sea.at(boat.x, boat.y, this._sea || (this._sea = KOS.Sea.makeSample())).hs / 1.0, 0, 1); // a bigger sea throws more spray (none bound: unchanged)
     if (k > 0 && !boat.capsized) {
       tr.sprayAcc += dt * (4 + 18 * k);
       while (tr.sprayAcc > 1) {

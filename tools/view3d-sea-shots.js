@@ -1,5 +1,6 @@
 // R3c review shots (developer aid): the 3D sea at five states, high quality, headless Chrome.
 //   r3-seas-harbour / bay / sound / storm (22 kn, k 1.25) / swell-cross (wind sea from 225, swell from 330)
+// and (R5) the 2D top-down water at three of them: r3-seas-2d-harbour / sound / storm.png (taken first, in the 2D game view, before the 3D toggle).
 // Output: docs/superpowers/specs/view3d-shots/r3-seas-<name>.jpg and one metrics line per shot: mean |Waves.height| (m, 400 points around the eye)
 // and the luminance variance of the water band of the frame. The harbour < bay < Sound < storm ordering is asserted (exit code 1 when it fails).
 // usage: node tools/view3d-sea-shots.js [outDir] [--preset=high]
@@ -28,10 +29,31 @@ const SHOTS = [
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
   await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
-  const page = await ctx.newPage();
+  const page = await ctx.newPage(); // the main (3D) page: created before the 2D page only so the error hooks below cover both
   const errs = [];
   page.on('pageerror', e => { errs.push(e.message); console.error('pageerror', e.message); });
   page.on('console', m => { if (m.type() === 'error') { errs.push(m.text()); console.error('console.error', m.text()); } });
+  { // 2D water shots (R5) on their own page: the sea overrides set here must not leak into the 3D measurements below (the visual sea eases slowly)
+    const p2 = await ctx.newPage();
+    await p2.goto(srv.url + '?world=true#perf=3');
+    await p2.waitForFunction(() => window.KOS && KOS.App, null, { timeout: 20000 });
+    await p2.evaluate(() => { KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true }); KOS.App.play('sail.free.opti', { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro(); });
+    await p2.waitForTimeout(500);
+    for (const S of SHOTS.filter(x => ['harbour', 'sound', 'storm'].includes(x.name))) {
+      await p2.evaluate(({ S }) => {
+        const inst = KOS.App.run.inst, wind = inst.scene.wind, W = KOS.World;
+        wind.setBase(S.deg * Math.PI / 180, S.kn);
+        wind.sea.setOverride(Object.assign({ venue: S.venue, k: 1, swell: undefined }, S.ov));
+        const at = S.where === 'harbour' ? (W.anchor('pier', 'mooringBuoys', []).find(p => !KOS.Sea.solidAt(p.x, p.y)) || W.venues.pier.spawn)
+          : (W.venues.sound.courseArea || W.anchor('sound', 'courseArea', null));
+        inst.boat.x = at.x; inst.boat.y = at.y; inst.boat.speed = 0;
+      }, { S });
+      await p2.waitForTimeout(4000); // the 0.6 s ease and the lattice
+      const cv = await p2.$('#game-canvas, canvas');
+      await cv.screenshot({ path: path.join(OUT, 'r3-seas-2d-' + S.name + '.png') });
+    }
+    await p2.close();
+  }
   await page.goto(srv.url + '?world=true#perf=3&v3dq=' + PRESET);
   await page.waitForFunction(() => window.KOS && KOS.App && KOS.View3D, null, { timeout: 20000 });
   await page.evaluate(() => { KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true }); KOS.App.play('sail.free.opti', { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro(); });

@@ -99,6 +99,7 @@
   W.render = function (ctx, scene, wind, t) {
     const view = scene.view, mpp = scene.mpp || 0.05;
     wind = wind || { dir: 0, speed: 8, gusts: [] };
+    const sea = wind.sea || null;
     const wdir = wind.dir != null ? wind.dir : (wind.base && wind.base.dir) || 0;
     const wspd = wind.speed != null ? wind.speed : (wind.base && wind.base.speed) || 8;
     // 1. base depth colours
@@ -113,7 +114,7 @@
     buildTiles();
     if (waveTile && typeof DOMMatrix !== 'undefined') {
       const dx = -Math.sin(wdir), dy = Math.cos(wdir); // downwind unit vector
-      const layers = [
+      let layers = [
         { tile: waveTile, m: 30, sp: 1.0 + wspd * 0.06, a: clamp(0.14 + wspd / 45, 0.14, 0.5), off: 0 },
         { tile: waveTile, m: 64, sp: 1.6 + wspd * 0.09, a: clamp(0.05 + wspd / 80, 0.05, 0.25), off: 97 },
       ];
@@ -130,15 +131,18 @@
       const dtw = clamp(t - (this._wt == null ? t : this._wt), 0, 0.25); this._wt = t;
       const cx = (view.x0 + view.x1) / 2, cy = (view.y0 + view.y1) / 2;
       this.waveDir = wdir;
+      // The sea state (wind.sea, R5): chop strength and drift from the wind-sea Hs and period, a third crest layer for the swell, whitecaps from
+      // sea.white. Tile scales stay 30 and 64 for the wind-sea layers (the live-race spy reads them). No sea bound (#sea=0): none of this runs.
+      if (sea) layers = this.seaLayers(sea, layers, cx, cy, dtw, tier);
       const LS = this._wl || (this._wl = {});
       for (const L of layers) {
         const pat = ctx.createPattern(L.tile, 'repeat'); if (!pat || !pat.setTransform) continue;
-        const key = L.m + ':' + L.off;
-        const st = LS[key] || (LS[key] = { th: wdir, ox: L.off, oy: L.off });
+        const key = L.key || (L.m + ':' + L.off), ld = L.dir != null ? L.dir : wdir; // the swell layer has its own direction
+        const st = LS[key] || (LS[key] = { th: ld, ox: L.off, oy: L.off });
         if (dtw > 0) {
-          const dth = wrapPi(wdir - st.th), c = Math.cos(dth), sn = Math.sin(dth), rx = st.ox - cx, ry = st.oy - cy;
+          const dth = wrapPi(ld - st.th), c = Math.cos(dth), sn = Math.sin(dth), rx = st.ox - cx, ry = st.oy - cy;
           st.ox = cx + rx * c - ry * sn; st.oy = cy + rx * sn + ry * c; st.th += dth; // turn with the wind about the view centre
-          st.ox += dx * L.sp * dtw; st.oy += dy * L.sp * dtw;                          // roll downwind
+          if (L.dir != null) { st.ox += -Math.sin(ld) * L.sp * dtw; st.oy += Math.cos(ld) * L.sp * dtw; } else { st.ox += dx * L.sp * dtw; st.oy += dy * L.sp * dtw; }                          // roll downwind
         }
         // tile x (the crest line) lies across the wind; tile -y (the crest's convex side) points downwind
         pat.setTransform(new DOMMatrix().translate(st.ox, st.oy).rotate((st.th * 180) / Math.PI + 180).scale(L.m / 256));
@@ -150,6 +154,25 @@
     // 4. wind streaks + sparkle
     this.renderStreaks(ctx, scene, t, wdir, wspd);
     if (!KOS.Perf || KOS.Perf.level >= 3) this.renderSparkle(ctx, scene, t); // decorative glints: top tier only
+  };
+
+  // Sea-driven layer set (see the call): eased over 0.6 s so panning never pops; returns the layers to draw.
+  W.seaLayers = function (sea, layers, cx, cy, dtw, tier) {
+    const q = this._sq || (this._sq = KOS.Sea.makeSample());
+    sea.at(cx, cy, q);
+    const tgt = [q.wind.hs, q.wind.tp, q.swell.hs, q.swell.tp, q.swell.lam, q.white];
+    let e = this._se;
+    if (!e) e = this._se = tgt.slice();
+    else { const k = 1 - Math.exp(-dtw / 0.6); for (let i = 0; i < 6; i++) e[i] += (tgt[i] - e[i]) * k; }
+    const hsW = e[0], cel = Math.max(0.9, 1.56 * e[1] * 0.4), // floor 0.9 m/s: slower crests are not seen to roll (liverace section 12 asks > 0.8)
+       hsS = e[2], celS = 1.56 * Math.max(0.5, e[3]) * 0.4, lamS = e[4], white = e[5];
+    layers[0].a = clamp(0.04 + 0.5 * hsW / 0.6, 0.02, 0.5); layers[0].sp = cel; // tile scale 30 stays
+    if (layers[1] && layers[1].m === 64) { layers[1].a = clamp(0.02 + 0.25 * hsW / 0.6, 0.02, 0.25); layers[1].sp = cel * 1.5; }
+    for (let i = layers.length - 1; i >= 1; i--) if (layers[i].tile === capTile) layers.splice(i, 1); // the wspd whitecap layer gives way to the sea's white
+    if (tier >= 2 && white > 0.25) layers.push({ tile: capTile, m: 55, sp: 2 + cel * 2, a: clamp(white, 0, 0.6), off: 31 });
+    const aS = clamp(0.35 * hsS / 0.4, 0, 0.3);
+    if (tier >= 2 && aS >= 0.01) layers.push({ tile: waveTile, m: clamp(lamS * 0.9, 36, 90), sp: celS, a: aS, off: 53, key: 'swell', dir: q.swell.dir });
+    return layers;
   };
 
   W.renderGusts = function (ctx, scene, wind, t, wdir) {
