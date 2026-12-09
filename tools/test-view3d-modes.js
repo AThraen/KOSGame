@@ -262,7 +262,21 @@ async function partA() {
         vv.update(bb, 0.016, ctx());
         const s = tack === 'starboard' ? 1 : -1;
         ok(near(vv.head.x, s * want[0], 1e-6) && near(vv.head.y, want[1], 1e-6) && near(vv.head.z, want[2], 1e-6), id + ' eye at hike ' + hike + ' (' + tack + '): ' + vv.head.toArray().map(x => x.toFixed(2)) + ' = table ' + [s * want[0], want[1], want[2]].map(x => x.toFixed(2)));
+        if (hike === 1 && tack === 'starboard' && ['tera', 'ilca', 'zest', 'feva', '29er'].includes(id)) ok(vv.head.x - cls.beam / 2 > 0.25 && vv.head.x - cls.beam / 2 < 0.7, id + ' hike 1: the head is outboard of the gunwale by ' + (vv.head.x - cls.beam / 2).toFixed(2) + ' m (0.25 .. 0.7)');
         vv.dispose();
+      }
+      // S1: the keelboat crews sit well apart on the rail (no shoulder inside another sailor's arm): the shoulder joints of different sailors stay at least 0.45 m apart, and the sailors sit ON the rail (hips above the sheer)
+      if (id === 'hboat' || id === 'j70') {
+        const T3 = await loadEsm('view3d/vendor/three.module.min.js');
+        for (const hike of [0, 0.6, 1]) {
+          const bb = Object.assign(mkBoat(id), { hike }), vk = modules[id].build(null, { boat: bb, isPlayer: true });
+          for (let i = 0; i < 40; i++) vk.update(bb, 0.05, ctx());
+          vk.root.updateMatrixWorld(true);
+          const figs = vk.info.sailorFigs(), pts = figs.map(f => ['upperArmL', 'upperArmR'].map(n => f.sailor.bones[n].getWorldPosition(new T3.Vector3())));
+          let mn = 9; for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) for (const a of pts[i]) for (const c of pts[j]) mn = Math.min(mn, a.distanceTo(c));
+          ok(figs.length >= (id === 'j70' ? 3 : 2) && mn >= 0.45, id + ' crew at hike ' + hike + ': ' + figs.length + ' sailors, the closest shoulders of two sailors are ' + mn.toFixed(2) + ' m apart (>= 0.45)');
+          vk.dispose();
+        }
       }
       // capsized: lies on its side
       const vc = modules[id].build(null, { boat: b, isPlayer: false }), bc = Object.assign(mkBoat(id), { capsized: true, heel: 88 * Math.PI / 180, speed: 0 });
@@ -423,18 +437,18 @@ async function partA() {
         for (const id of ['tera', 'ilca', 'zest', 'feva', 'hboat', 'j70']) { const q = modules[id].build(null, { boat: mkBoat(id), isPlayer: false }); ok(q.info.trapeze === false && q.info.trapWire === null, id + ': no trapeze'); q.dispose(); }
         const nb = mkBoat('29er'); nb.cls = Object.assign({}, cls, { trapeze: false });
         const noT = modules['29er'].build(null, { boat: nb, isPlayer: false }); run(noT, Object.assign(nb, { hike: 1, tack: 'starboard' }), 3, { isPlayer: false });
-        ok(noT.info.trapeze === false && noT.info.trapWire === null && noT.crewOf(1).head.x < hb + 0.2, '29er with cls.trapeze false: no wire, the crew stays on the deck (head x ' + noT.crewOf(1).head.x.toFixed(2) + ')'); noT.dispose();
+        ok(noT.info.trapeze === false && noT.info.trapWire === null && noT.crewOf(1).head.x < hb + 0.5, '29er with cls.trapeze false: no wire, the crew stays on the deck (head x ' + noT.crewOf(1).head.x.toFixed(2) + ')'); noT.dispose();
         const v = modules['29er'].build(null, { boat: mkBoat('29er'), isPlayer: false }), I = v.info;
         ok(I.trapeze === true && I.trapWire, '29er: trapeze built (cls.trapeze) with its wire');
         const out = h => { const b = Object.assign(mkBoat('29er'), { hike: h, tack: 'starboard' }); run(v, b, 3, { isPlayer: false }); return v.crewOf(1).head.x - hb; };
         const o1 = out(1), o5 = out(0.5), o0 = out(0);
-        ok(near(o1, 1.3, 0.12) && near(o5, 0.65, 0.12) && o0 < 0.05, '29er trapeze: the crew head is 1.3 x b.hike beyond the gunwale (hike 1 -> ' + o1.toFixed(2) + ', 0.5 -> ' + o5.toFixed(2) + ', 0 -> ' + o0.toFixed(2) + ' m)');
+        ok(near(o1, 1.3, 0.15) && o5 > 0.6 && o5 < o1 - 0.15 && o0 < 0.05, '29er trapeze (S1: standing on the gunwale, legs and body straight, the body more upright in lighter wind): the crew head is about 1.3 m beyond the gunwale at full hike and nearer at half hike (hike 1 -> ' + o1.toFixed(2) + ', 0.5 -> ' + o5.toFixed(2) + ', 0 -> ' + o0.toFixed(2) + ' m)');
         const b1 = Object.assign(mkBoat('29er'), { hike: 1, tack: 'starboard' }); run(v, b1, 3, { isPlayer: false });
         ok(I.trapWire.visible === true, '29er trapeze: the wire shows when the crew hangs on it');
         const bm = Object.assign({}, b1, { maneuverT: 5 });
         run(v, bm, 0.55, { isPlayer: false }); const mid = Math.abs(v.crewOf(1).head.x) - hb;
         run(v, bm, 0.7, { isPlayer: false }); const inn = Math.abs(v.crewOf(1).head.x) - hb;
-        ok(mid > 0.1 && mid < 1.2 && inn < 0.35, '29er trapeze: comes in over about 1.1 s while b.maneuverT runs (' + mid.toFixed(2) + ' after 0.55 s, ' + inn.toFixed(2) + ' after 1.25 s)');
+        ok(mid > 0.1 && mid < 1.2 && inn < 0.45, '29er trapeze: comes in over about 1.1 s while b.maneuverT runs (' + mid.toFixed(2) + ' after 0.55 s, ' + inn.toFixed(2) + ' after 1.25 s)');
         const bo = Object.assign({}, bm, { maneuverT: 0 });
         run(v, bo, 0.55, { isPlayer: false }); const mid2 = Math.abs(v.crewOf(1).head.x) - hb;
         run(v, bo, 0.8, { isPlayer: false }); const outn = Math.abs(v.crewOf(1).head.x) - hb;
@@ -530,46 +544,30 @@ async function partA() {
       ok(mk3.info && mk3.info.id === 'j70', 'registry: make() builds the J/70 once it is loaded'); mk3.dispose();
     }
     // two classes built side by side share nothing: ghosting a tera does not touch an ilca
-    // Opti head and hand points equal the createCockpitBody math for 20 random states (S1: the seat on the deck, the torso lean and the legs of hikeBody)
+    // Opti body (S1 round 2): behaviour, not a copy of the formula. The seat is ON the deck edge (hull half beam 0.55, sheer 0.31) at every hike, upright in light wind and leaning out about 50 degrees at full hike with the head clear of the gunwale,
+    // the feet near the centreline under the strap, the legs nearly straight (shin pointing inboard and down), the hands in front of the body (not winged out); no spec = the Optimist
     {
       const T = await loadEsm('view3d/vendor/three.module.min.js');
-      const old = () => { // verbatim copy of the pre-M2a pose function (rig.js at M1c)
-        let sideF = 0, lastSide = 0, duckT = 0; const A = new T.Vector3();
-        return (b, dt) => {
-          const ws = b.capsized ? (sideF >= 0 ? 1 : -1) : (b.tack === 'starboard' ? 1 : -1);
-          if (lastSide === 0) { lastSide = ws; sideF = ws; }
-          if (ws !== lastSide) { lastSide = ws; duckT = 1; }
-          const step = dt / 0.9;
-          sideF += Math.max(-step * 2, Math.min(step * 2, ws - sideF));
-          duckT = Math.max(0, duckT - dt / 1.0);
-          const hike = b.hike || 0, duck = Math.sin(Math.PI * duckT) * 0.3, s = sideF, as = Math.abs(s), dip = 0.2 * (1 - Math.min(1, Math.max(0, as / 0.6)) ** 2 * (3 - 2 * Math.min(1, Math.max(0, as / 0.6))));
-          const p = { hike, side: s,
-            head: new T.Vector3(s * (0.46 + 0.56 * Math.sin(-4 * Math.PI / 180) + 0.56 * (Math.sin(32 * Math.PI / 180) - Math.sin(-4 * Math.PI / 180)) * hike), 0.41 + 0.56 * Math.cos(-4 * Math.PI / 180) + 0.56 * (Math.cos(32 * Math.PI / 180) - Math.cos(-4 * Math.PI / 180)) * hike - duck - dip, 0.42 + 0.05 * hike),
-            hip: new T.Vector3(s * (0.46 + 0.05 * hike), 0.41 - 0.015 * hike - dip, 0.42),
-            sheetHand: new T.Vector3(s * (0.22 + 0.1 * hike), 0.5 - duck * 0.5 - dip * 0.5, 0.08),
-            tillerHand: new T.Vector3(s * (0.3 + 0.25 * hike), 0.48 - duck * 0.5 - dip * 0.5, 0.32) };
-          const sg = Math.sign(sideF) || 1, sgS = Math.max(-1, Math.min(1, sideF * 2));
-          p.knee = [new T.Vector3(sgS * (0.26 - 0.04 * hike), 0.5 - 0.08 * hike, 0.36 - 0.02 * hike), new T.Vector3(sgS * (0.34 - 0.04 * hike), 0.5 - 0.06 * hike, 0.4 - 0.02 * hike)];
-          p.foot = [new T.Vector3(sgS * (0.12 - 0.08 * hike), -0.02, 0.4 - 0.02 * hike), new T.Vector3(sgS * (0.24 - 0.1 * hike), -0.02, 0.44 - 0.02 * hike)];
-          for (const k of p.knee) k.y -= dip * 0.8;
-          p.hipA = [p.hip.clone().add(A.set(0, 0, -0.1)), p.hip.clone().add(A.set(0, 0, 0.12))];
-          p.shF = p.head.clone().add(A.set(-sg * 0.12, -0.3, -0.12)); p.shA = p.head.clone().add(A.set(-sg * 0.02, -0.3, 0.18));
-          p.vestPos = p.head.clone().add(A.set(sg * 0.05, -0.38, 0.02)); p.vestLean = sg * (0.3 + 0.6 * hike);
-          return p;
-        };
-      };
-      let seed = 12345; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
-      const o = old(), n = Rig.createBodyPoser(Rig.OPTI_BODY), n2 = Rig.createBodyPoser(); // no spec = the Optimist
-      let worst = 0;
-      for (let i = 0; i < 20; i++) {
-        const b = { capsized: rnd() < 0.1, tack: rnd() < 0.5 ? 'starboard' : 'port', hike: rnd() }, dt = 0.016 * (1 + 4 * rnd());
-        const a = o(b, dt), c = n.pose(b, dt), d = n2.pose(b, dt);
-        for (const k of ['head', 'hip', 'sheetHand', 'tillerHand', 'shF', 'shA', 'vestPos']) worst = Math.max(worst, a[k].distanceTo(c[k]), a[k].distanceTo(d[k]));
-        for (let j = 0; j < 2; j++) for (const k of ['knee', 'foot', 'hipA']) worst = Math.max(worst, a[k][j].distanceTo(c[k][j]));
-        worst = Math.max(worst, Math.abs(a.vestLean - c.vestLean));
+      const n = Rig.createBodyPoser(Rig.OPTI_BODY), n2 = Rig.createBodyPoser();
+      let bad = [];
+      for (const tack of ['starboard', 'port']) for (const hike of [0, 0.5, 1]) {
+        const s = tack === 'starboard' ? 1 : -1, b = { tack, hike }, c = Rig.createBodyPoser(Rig.OPTI_BODY).pose(b, 0.016), d = Rig.createBodyPoser().pose(b, 0.016);
+        const hipX = c.hip.x * s, headX = c.head.x * s, lean = Math.atan2(headX - hipX, c.head.y - c.hip.y) * 180 / Math.PI;
+        if (!(c.hip.y >= 0.31 && c.hip.y <= 0.45 && hipX >= 0.4 && hipX <= 0.66)) bad.push('hip ' + hike + ' ' + c.hip.toArray().map(x => x.toFixed(2)));
+        if (hike === 0 && !(lean < 8 && headX - 0.55 < 0.1)) bad.push('light lean ' + lean.toFixed(0));
+        if (hike === 0.5 && !(lean > 20 && lean < 40)) bad.push('half lean ' + lean.toFixed(0));
+        if (hike === 1 && !(lean > 42 && lean < 60 && headX - 0.55 > 0.3 && headX - 0.55 < 0.6 && c.head.y > 0.6 && c.head.y < 0.9)) bad.push('full lean ' + lean.toFixed(0) + ' head out ' + (headX - 0.55).toFixed(2));
+        if (hike === 1) for (let j = 0; j < 2; j++) {
+          const ext = c.hip.distanceTo(c.foot[j]), fx = c.foot[j].x * s; // the leg is nearly straight: hip to foot 0.88 .. 1.1 of the Optimist's leg length (0.56)
+          if (!(fx < 0.2 && fx < hipX - 0.3 && c.foot[j].y < 0.05 && c.knee[j].x * s > fx && ext > 0.49 && ext < 0.62)) bad.push('leg ' + j + ' foot x ' + fx.toFixed(2) + ' reach ' + ext.toFixed(2));
+        }
+        if (hike === 1) for (const h of [c.sheetHand, c.tillerHand]) if (!(Math.abs(h.x) < headX && h.y < c.head.y - 0.1 && h.y > c.hip.y - 0.05)) bad.push('hand ' + h.toArray().map(x => x.toFixed(2)));
+        for (const k of ['head', 'hip', 'sheetHand', 'tillerHand', 'shF', 'shA']) if (c[k].distanceTo(d[k]) > 1e-9) bad.push('default spec differs ' + k);
       }
-      ok(worst < 1e-9, 'Opti body: head, hand, hip, knee, foot, shoulder and vest points equal the pre-M2a function for 20 random states (worst ' + worst.toExponential(1) + ' m)');
-      ok(Math.abs(rows.opti.eye.h0[0] - 0.421) < 1e-3 && Math.abs(rows.opti.eye.h0[1] - 0.969) < 1e-3 && Math.abs(rows.opti.eye.h1[0] - 0.757) < 1e-3 && Math.abs(rows.opti.eye.h1[1] - 0.885) < 1e-3, 'classes.json: the Opti row repeats the S1 eye constants');
+      ok(bad.length === 0, 'Opti body: seat on the deck edge, lean 0 / 30 / 50 degrees at hike 0 / 0.5 / 1 with the head outboard of the gunwale, feet near the centreline with the legs nearly straight, hands in front of the body' + (bad.length ? ' (' + bad.join('; ') + ')' : ''));
+    }
+    {
+      ok(Math.abs(rows.opti.eye.h0[0] - 0.440) < 1e-3 && Math.abs(rows.opti.eye.h0[1] - 0.970) < 1e-3 && Math.abs(rows.opti.eye.h1[0] - 0.999) < 1e-3 && Math.abs(rows.opti.eye.h1[1] - 0.750) < 1e-3, 'classes.json: the Opti row repeats the S1 eye constants (the head 0.45 m outboard of the gunwale at full hike)');
     }
     // kite: builds and moves without NaN in every state
     {

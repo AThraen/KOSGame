@@ -64,7 +64,7 @@ export function poseAnchors(b, view, R, out) {
     set(out.jibClew, sa * J.foot, cy, J.stayZ + ca * J.foot);
     set(out.jibClew2, sa * (J.foot - 0.12), cy - 0.02, J.stayZ + ca * (J.foot - 0.12));
     // the sheet runs from the clew to the crew: the hands hold it 0.2 and 0.45 m from the crew's own sheet point towards the clew (the clew itself is out of any sitting sailor's reach)
-    if (p) { const dx = out.jibClew.x - p.sheetHand.x, dy = out.jibClew.y - p.sheetHand.y, dz = out.jibClew.z - p.sheetHand.z, l = Math.hypot(dx, dy, dz) || 1, k1 = Math.min(l, 0.2) / l, k2 = Math.min(l, 0.45) / l; set(out.jibHand, p.sheetHand.x + dx * k1, p.sheetHand.y + dy * k1, p.sheetHand.z + dz * k1); set(out.jibHand2, p.sheetHand.x + dx * k2, p.sheetHand.y + dy * k2, p.sheetHand.z + dz * k2); } else { cp(out.jibHand, out.jibClew); cp(out.jibHand2, out.jibClew2); }
+    if (p) { const dx = out.jibClew.x - p.sheetHand.x, dy = out.jibClew.y - p.sheetHand.y, dz = out.jibClew.z - p.sheetHand.z, l = Math.hypot(dx, dy, dz) || 1, k1 = Math.min(l, 0.1) / l, k2 = Math.min(l, 0.28) / l; set(out.jibHand, p.sheetHand.x + dx * k1, p.sheetHand.y + dy * k1, p.sheetHand.z + dz * k1); set(out.jibHand2, p.sheetHand.x + dx * k2, p.sheetHand.y + dy * k2, p.sheetHand.z + dz * k2); } else { cp(out.jibHand, out.jibClew); cp(out.jibHand2, out.jibClew2); }
   }
   has.boomHand = !!(R && R.boom);
   if (R && R.boom) { const a = b.boom || 0, d = 0.45 * R.boom; set(out.boomHand, Math.sin(a) * d, R.boomY - 0.02, R.mastZ + Math.cos(a) * d); }
@@ -258,7 +258,7 @@ export function trapeze(T, A, b, look, st, dt) {
   // the body hangs with the chest forward: the inboard shoulder is the upper one and holds the wire at the grip, the lower (outboard) shoulder is too far from the wire there, so that hand holds the wire at the harness hook
   set(PUMP, hk.x + dr.x * 0.04, hk.y + dr.y * 0.04, hk.z + dr.z * 0.04);
   set(SH2, hk.x + dr.x * best, hk.y + dr.y * best, hk.z + dr.z * best);
-  T.yaw += (-s * 0.3 - T.yaw) * w; T.arch += (0.15 - T.arch) * w; T.elbowOut += (0.9 - T.elbowOut) * w;
+  T.yaw += (-s * 0.3 - T.yaw) * w; T.arch += (0.45 - T.arch) * w; T.elbowOut += (0.9 - T.elbowOut) * w;
   T.lookYaw += (0 - T.lookYaw) * w; T.lookPitch += (0.1 - T.lookPitch) * w; T.ponyDrive += (0 - T.ponyDrive) * w;
   for (let i = 0; i < 2; i++) {
     const t = i === inb ? SH2 : PUMP, h = T.hand[i];

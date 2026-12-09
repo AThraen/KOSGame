@@ -15,19 +15,19 @@ export const ROW = {
   jib: { foot: 2.6, luff: 7.6, headX: 0.04, headH: 7.6, tackY: 0.8, stayZ: -3.0, rake: 0.2628 },
   kite: { kind: 'asym', area: 56.1, sprit: 1.4 },
   crew: [{ role: 'helm', seat: 'windward rail, aft', hike: 'rail' }, { role: 'main trimmer', seat: 'windward side deck' }, { role: 'jib trimmer', seat: 'windward side deck' }, { role: 'bow person', seat: 'windward side deck, forward (to the bow for the kite)' }],
-  eye: { h0: [1.01, 1.34, 1.62], h1: [1.33863, 1.258063, 1.67] },
+  eye: { h0: [0.99, 1.34, 1.95], h1: [1.31863, 1.258063, 2] },
 };
 
 // S1: the crew sit on the windward rail (half beam about 1.12, sheer 0.55), the helm aft with the tiller, the jib trimmer and the main trimmer forward of him, the bow person at the foredeck (kneels at the mast to hoist)
 const BODY = railSitBody({
-  hb: 1.13, sy: 0.54, z: 1.62, D: 0.7, l1: 28, sole: 0.2,
+  hb: 1.11, sy: 0.54, z: 1.95, D: 0.7, l1: 28, sole: 0.2,
 });
-const JIBMAN = railSitBody({ hb: 1.11, sy: 0.55, z: 0.55, D: 0.7, l1: 30, sole: 0.2 });
-const MAINMAN = railSitBody({ hb: 1.12, sy: 0.55, z: 1.05, D: 0.7, l1: 30, sole: 0.2 });
+const JIBMAN = railSitBody({ hb: 1.1, sy: 0.55, z: 0.4, D: 0.7, l1: 30, sole: 0.2 });
+const MAINMAN = railSitBody({ hb: 1.12, sy: 0.55, z: 1.2, D: 0.7, l1: 30, sole: 0.2 });
 const BOW = railSitBody({ hb: 0.9, sy: 0.56, z: -1.75, D: 0.7, l1: 24, sole: 0.45, kind: 'hoist', hoistZ: -0.55 });
 
 const M = {
-  id: 'j70', rail: { x: 1.02, y: 0.8, z0: 0.0, z1: 1.6 }, L: 6.93, B: 2.25, row: ROW, body: BODY, crews: [JIBMAN, MAINMAN, BOW], keelboat: true, kiteColor: 0xe3262e, kiteE1: [4.2, 0.4, 2.0], kiteRoach: { leech: 0.22, foot: 0.15 },
+  id: 'j70', rail: { x: 1.02, y: 0.8, z0: 0.0, z1: 2.2 }, L: 6.93, B: 2.25, row: ROW, body: BODY, crews: [JIBMAN, MAINMAN, BOW], keelboat: true, kiteColor: 0xe3262e, kiteE1: [4.2, 0.4, 2.0], kiteRoach: { leech: 0.22, foot: 0.15 },
   battens: 4, headPanel: true, lowH: 0.75, numY: 210, shrTop: 0.95, backstay: true, hoistS: 3.2,
   // plan: a sharp bow, flat deck, the beam carried aft to a wide transom
   stations: (L, B) => { const H = B / 2; return [

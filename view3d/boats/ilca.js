@@ -15,15 +15,13 @@ export const ROW = {
   sail: { foot: 2.85, luff: 3.9, headX: 0.85, headH: 3.85 },
   jib: null, kite: null,
   crew: [{ role: 'helm', seat: 'windward deck', hike: 'strap, hard' }],
-  eye: { h0: [0.522566, 1.123344, 0.78], h1: [0.969694, 0.995132, 0.83] },
+  eye: { h0: [0.546268, 1.124586, 0.78], h1: [1.215847, 0.84365, 0.83] },
 };
 
 // the helm sits on the side deck (half beam 0.66, sheer 0.345 at z 0.78), the feet hooked under the hiking strap, the torso leaning out with the wind
 const BODY = hikeBody({
-  hb: 0.66, sy: 0.345, z: 0.78, D: 0.68, l0: -4, l1: 36, hipDx: 0.06,
-  sheet: { x: 0.3, dx: 0.12, y: 0.6, z: 0.42 }, tiller: { x: 0.4, dx: 0.22, y: 0.52, z: 0.7 },
+  hb: 0.66, sy: 0.345, z: 0.78, D: 0.68, l0: -2, l1: 52, legR: 1.2,
   knee0: [[0.4, 0.55, 0.7], [0.5, 0.55, 0.74]], foot0: [[0.22, 0, 0.74], [0.36, 0, 0.78]],
-  knee1: [[0.3, 0.5, 0.66], [0.4, 0.5, 0.7]], foot1: [[0.02, 0, 0.72], [0.14, 0, 0.76]],
 });
 
 const M = {

@@ -1,6 +1,6 @@
 // S1 sailor pose shots (developer aid + the committed s1-* / r3-* class shots): headless Chrome, the real game in 3D, one class per page.
 //   node tools/view3d-s1-shots.js --cls opti,29er --kinds side,behind,light,strong,tack,gybe --out <dir>
-// kinds: behind / side (hike 0.8, as r3-<class>-behind/-side), light (5 kn: hike 0, side view), strong (18 kn: hike 1, side view), tack (opti, feva: mid-tack), gybe (same, mid-gybe),
+// kinds: behind / side (hike 0.8, as r3-<class>-behind/-side), light (5 kn: hike 0, side view), strong (18 kn: hike 1, side view), quarter (hike 1, from the windward forward quarter and above: lean and legs readable), back (hike 1, behind), tack (opti, feva: mid-tack), gybe (same, mid-gybe),
 //        front (3/4 face view, hike 0.8), cockpit-less. Files: r3-<cls>-behind.jpg r3-<cls>-side.jpg s1-<cls>-light.jpg s1-<cls>-strong.jpg r3-<cls>-tack.jpg s1-<cls>-front.jpg
 // The wind is set on the shot only through b.hike (the physics' hike is wind-driven: 5 kn gives about 0, 18 kn full hike) so the shot is deterministic.
 const path = require('path');
@@ -44,17 +44,20 @@ const AGE = arg('age', '14-17'), HAIR = arg('style', 'short'), SKIN = arg('skin'
       const m = await pg.evaluate(async o => {
         const d = window.__v3dView.debug, b = KOS.App.run.inst.boat, S = window.__shot, model = d.views.get(b).model;
         KOS.View3D.setCam('chase');
-        const hike = o.kind === 'light' ? 0 : o.kind === 'strong' || o.kind === 'trapeze' || o.kind === 'rail' ? 1 : o.kind === 'bow' ? 0.6 : 0.8, heelRad = o.kind === 'light' ? 0.05 : o.kind === 'strong' ? 0.3 : 0.2, man = o.kind === 'tack' || o.kind === 'gybe';
+        const hike = o.kind === 'light' ? 0 : o.kind === 'strong' || o.kind === 'trapeze' || o.kind === 'rail' || o.kind === 'quarter' || o.kind === 'back' ? 1 : o.kind === 'bow' ? 0.6 : 0.8, heelRad = o.kind === 'light' ? 0.05 : o.kind === 'strong' || o.kind === 'quarter' || o.kind === 'back' ? 0.12 : 0.1, man = o.kind === 'tack' || o.kind === 'gybe';
         const hold = () => { if (o.cls === 'rib') { b.speed = 0; b.planing = false; b.throttle = 0; b.rudder = 0; b.yawRate = 0; } else { b.hike = hike; b.speed = Math.min(b.speed, o.kind === 'light' ? 0.6 : 1.0); if (o.kind === 'bow') b.spinnaker = true; if (!man) b.heel = -(b.tack === 'starboard' ? 1 : -1) * heelRad; } };
-        const dist = { opti: 3, tera: 3, zest: 3.4, feva: 3.4, ilca: 3.2, '29er': 3.6, hboat: 6, j70: 5.4, rib: 4 }[o.cls] || 3;
+        const dist = { opti: 3, tera: 3, zest: 3.4, feva: 3.4, ilca: 3.2, '29er': 5, hboat: 6, j70: 5.4, rib: 4 }[o.cls] || 3;
         const cams = (b, H) => {
           const f = { x: Math.sin(b.heading), y: -Math.cos(b.heading) }, r = { x: -f.y, y: f.x }, sg = b.tack === 'starboard' ? 1 : -1, base = model.root.position.y;
           if (o.kind === 'side' || o.kind === 'light' || o.kind === 'strong') { const k = o.cls === 'hboat' || o.cls === 'j70' ? 1 : 0; return { x: H.x + sg * r.x * dist, y: H.z + sg * r.y * dist, eye: base + 0.8 + k * 0.6, tx: H.x - f.x * k * 0.6, ty: H.z - f.y * k * 0.6, th: H.y - 0.25, fov: 52 }; }
           if (o.kind === 'close') return { x: H.x - f.x * 1.1 - sg * r.x * 0.2, y: H.z - f.y * 1.1 - sg * r.y * 0.2, eye: H.y + 0.1, tx: H.x, ty: H.z, th: H.y - 0.15, fov: 40 };
+          if (o.kind === 'prof') return { x: H.x + sg * r.x * 0.8 - f.x * 0.1, y: H.z + sg * r.y * 0.8 - f.y * 0.1, eye: H.y + 0.02, tx: H.x, ty: H.z, th: H.y - 0.04, fov: 30 };
           if (o.kind === 'face') return { x: H.x + f.x * 0.75 + sg * r.x * 0.35, y: H.z + f.y * 0.75 + sg * r.y * 0.35, eye: H.y + 0.02, tx: H.x, ty: H.z, th: H.y - 0.05, fov: 32 };
           if (o.kind === 'trapeze') return { x: b.x + f.x * 3.4 + sg * r.x * 3.6, y: b.y + f.y * 3.4 + sg * r.y * 3.6, eye: 1.5, tx: b.x + sg * r.x * 1.0, ty: b.y + sg * r.y * 1.0, th: 0.9, fov: 54 };
           if (o.kind === 'rail') return { x: b.x + sg * r.x * 6.2 - f.x * 1.0, y: b.y + sg * r.y * 6.2 - f.y * 1.0, eye: 1.6, tx: b.x, ty: b.y, th: 0.9, fov: 54 };
           if (o.kind === 'bow') return { x: b.x + f.x * 2.6 + sg * r.x * 3.4, y: b.y + f.y * 2.6 + sg * r.y * 3.4, eye: 1.7, tx: b.x + f.x * 1.4, ty: b.y + f.y * 1.4, th: 1.2, fov: 58 };
+          if (o.kind === 'quarter') { const k = o.cls === 'hboat' || o.cls === 'j70' ? 1.8 : 1; return { x: H.x + f.x * 2.2 * k + sg * r.x * 1.8 * k, y: H.z + f.y * 2.2 * k + sg * r.y * 1.8 * k, eye: base + 2.5 * (k > 1 ? 1.2 : 1), tx: H.x, ty: H.z, th: H.y - 0.3, fov: 46 }; }
+          if (o.kind === 'back') return { x: H.x - f.x * 2.4 * (o.cls === 'hboat' || o.cls === 'j70' ? 1.8 : 1), y: H.z - f.y * 2.4 * (o.cls === 'hboat' || o.cls === 'j70' ? 1.8 : 1), eye: base + 1.4, tx: H.x, ty: H.z, th: H.y - 0.2, fov: 52 };
           if (o.kind === 'top') return { x: H.x + 0.01, y: H.z + 0.01, eye: base + 4.5, tx: H.x, ty: H.z, th: 0, fov: 40 };
           if (o.kind === 'front') return { x: H.x + f.x * 1.9 + sg * r.x * 1.1, y: H.z + f.y * 1.9 + sg * r.y * 1.1, eye: base + 1.3, tx: H.x, ty: H.z, th: H.y - 0.05, fov: 40 };
           if (o.kind === 'tack' || o.kind === 'gybe') return { x: H.x - f.x * 2.2 + sg * r.x * 1.6, y: H.z - f.y * 2.2 + sg * r.y * 1.6, eye: base + 1.5, tx: H.x, ty: H.z, th: H.y - 0.3, fov: 52 };
@@ -75,7 +78,7 @@ const AGE = arg('age', '14-17'), HAIR = arg('style', 'short'), SKIN = arg('skin'
         if (man) KOS.App.run.paused = false;
         return { url: d.renderer.domElement.toDataURL('image/jpeg', 0.92), cw: cwMax };
       }, { cls, kind, cw: arg('cw', '0.85') * 1 });
-      const name = kind === 'trapeze' ? 'r3-29er-trapeze.jpg' : kind === 'rail' ? 'r3-hboat-rail.jpg' : kind === 'bow' ? 'r3-j70-bow.jpg' : ['light', 'strong', 'front', 'top', 'close', 'face'].includes(kind) ? 's1-' + cls + '-' + kind + '.jpg' : 'r3-' + cls + '-' + kind + '.jpg';
+      const name = kind === 'trapeze' ? 'r3-29er-trapeze.jpg' : kind === 'rail' ? 'r3-hboat-rail.jpg' : kind === 'bow' ? 'r3-j70-bow.jpg' : ['light', 'strong', 'front', 'top', 'close', 'face', 'quarter', 'back', 'prof'].includes(kind) ? 's1-' + cls + '-' + kind + '.jpg' : 'r3-' + cls + '-' + kind + '.jpg';
       fs.writeFileSync(path.join(OUT, name), Buffer.from(m.url.split(',')[1], 'base64'));
       console.log('wrote ' + name + (kind === 'tack' || kind === 'gybe' ? ' cw ' + m.cw.toFixed(2) : ''));
     }

@@ -1,5 +1,5 @@
 // Round 3 contact sheets (developer aid): composes the committed shots into docs/superpowers/specs/view3d-shots/r3-final-*.jpg, headless Chrome, no network.
-//   r3-final-boats.jpg   every boat class from behind and from the side (close-ups)
+//   r3-final-boats.jpg   every boat class from behind, from the side and (S1) from ahead and above, where the hiking lean can be judged
 //   r3-final-fleet.jpg   the fleet start (LOD) next to the 2D view in strong wind
 //   r3-final-seas.jpg    calm harbour, bay and Sound waves in strong wind (3D), and the 2D water in strong wind (harbour, Sound, storm)
 // The inputs are the r3-*.jpg/png shots written by view3d-boat-shots.js, view3d-sea-shots.js and view3d-sailor-shots.js.
@@ -11,7 +11,7 @@ const DIR = path.join(ROOT, 'docs', 'superpowers', 'specs', 'view3d-shots');
 
 const classes = ['opti', 'tera', 'feva', 'zest', 'ilca', '29er', 'hboat', 'j70', 'rib'];
 const SHEETS = [
-  { name: 'boats', cols: 6, tile: 320, items: [].concat(...classes.map(c => [[c + ' from behind', 'r3-' + c + '-behind.jpg'], [c + ' from the side', 'r3-' + c + '-side.jpg']])) },
+  { name: 'boats', cols: 6, tile: 320, items: [].concat(...classes.map(c => [[c + ' from behind', 'r3-' + c + '-behind.jpg'], [c + ' from the side', 'r3-' + c + '-side.jpg']].concat(c === 'rib' ? [] : [[c + ' hiking, from ahead and above', 's1-' + c + '-quarter.jpg']]))) },
   { name: 'fleet', cols: 2, tile: 640, items: [['fleet start (3D, LOD)', 'r3-fleet-lod.jpg'], ['2D view, strong wind (Sound, 22 kn)', 'r3-seas-2d-storm.png']] },
   { name: 'seas', cols: 3, tile: 520, items: [
     ['calm harbour (8 kn)', 'r3-seas-harbour.jpg'], ['bay (12 kn)', 'r3-seas-bay.jpg'], ['Sound (14 kn)', 'r3-seas-sound.jpg'],

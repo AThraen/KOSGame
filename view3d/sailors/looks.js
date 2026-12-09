@@ -5,7 +5,7 @@
 // palette order = the vertex `part` of body.js: skin, jacket, trousers, shoes and gloves, headgear, hair, accent, dark.
 
 export const SKIN = ['#ffdfc4', '#f6c39f', '#e0a37a', '#c68154', '#8d5a36', '#5c3a24']; // = KOS.UI.AVATAR.skin
-export const SKIN_NPC = ['#f7d2b1', '#efbf98', '#dba577', '#be8456', '#8d5a36', '#5c3a24']; // the AI crews' tones: the same six, the two palest a touch warmer so a face never reads as a white oval in the sun
+export const SKIN_NPC = ['#e8b48f', '#dfa57c', '#cf9468', '#b27a4e', '#8d5a36', '#5c3a24']; // the AI crews' tones: the same six, the two palest a touch warmer so a face never reads as a white oval in the sun
 export const HAIR = ['#2b1d14', '#5a3720', '#8a4b2a', '#c9772f', '#e8c170', '#f3e3b0', '#b8b8c0', '#ff6f91', '#4fa3ff']; // = AVATAR.hair
 export const JACKET = ['#ff7a3d', '#ffb547', '#e8323c', '#18a957', '#49c6f2', '#2b6cb0', '#7b5cff', '#ff6f91', '#1d2433', '#f5f5f5']; // = AVATAR.jacket (kids)
 export const JACKET_ADULT = ['#1d2a44', '#b02a2e', '#1c1f24', '#6b7480', '#e8741c']; // navy, red, black, grey, orange

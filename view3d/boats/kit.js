@@ -503,16 +503,18 @@ const smooth01 = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return
 
 /**
  * Trapeze pose (29er crew): blends the in-boat pose `p` (rig.createBodyPoser points, mutated) towards the figure standing on the rail, hanging from the wire.
- * u = b.hike x ramp (0 = clipped off and in the boat, 1 = fully out); the head goes 1.3 * u m beyond the gunwale at x = hb. s = the side (+1 starboard).
+ * u = b.hike x ramp (0 = clipped off and in the boat, 1 = fully out); the body stands on the gunwale edge (feet at x = hb - 0.05) with straight legs and a straight body 70 - 48 * u degrees above horizontal (22 at full hike). s = the side (+1 starboard).
  * `roll` (the hull's roll about its axis, radians): the body counter-leans against it about the feet (0.8 of it, weighted by the pose weight) so that in the world the crew keeps hanging out level while the hull heels.
  * Returns the weight; `hook` (a Vector3) is set to the harness hook point (boat-local) for the wire.
  */
 export function trapezePose(p, u, hb, z, s, hook, roll) {
   const w = smooth01(0, 0.3, u);
+  // S1: standing on the gunwale with the legs straight, the body straight from the ankle to the shoulder and nearly horizontal (22 degrees above horizontal at u = 1, steeper and standing more upright at lower hike: 46 at 0.5): the feet at the sheer edge, the hip well outboard of the hull outline
+  const D = p.head.distanceTo(p.hip), Lg = 1.15 * D, th = (70 - 48 * u) * Math.PI / 180, cx = Math.cos(th), cy = Math.sin(th), fx = hb - 0.05, fy = 0.4;
   const T = {
-    head: [s * (hb + 1.3 * u), 1.07 - 0.07 * u, z + 0.05], hip: [s * (hb - 0.1 + 0.85 * u), 0.52 + 0.3 * u, z],
-    kneeA: [s * (hb + 0.35 * u), 0.46 + 0.19 * u + 0.35 * (1 - u), z - 0.1 - 0.15 * (1 - u)], kneeB: [s * (hb + 0.35 * u), 0.46 + 0.19 * u + 0.35 * (1 - u), z + 0.12 - 0.15 * (1 - u)],
-    footA: [s * (hb - 0.05), 0.4, z - 0.1], footB: [s * (hb - 0.05), 0.4, z + 0.12],
+    head: [s * (fx + (Lg + D) * cx), fy + (Lg + D) * cy, z + 0.05], hip: [s * (fx + Lg * cx), fy + Lg * cy, z],
+    kneeA: [s * (fx + 0.5 * Lg * cx), fy + 0.5 * Lg * cy + 0.06 + 0.3 * (1 - u), z - 0.1 - 0.15 * (1 - u)], kneeB: [s * (fx + 0.5 * Lg * cx), fy + 0.5 * Lg * cy + 0.06 + 0.3 * (1 - u), z + 0.12 - 0.15 * (1 - u)],
+    footA: [s * fx, fy, z - 0.1], footB: [s * fx, fy, z + 0.12],
   };
   const lerpTo = (v, t) => v.set(v.x + (t[0] - v.x) * w, v.y + (t[1] - v.y) * w, v.z + (t[2] - v.z) * w);
   lerpTo(p.head, T.head); lerpTo(p.hip, T.hip);

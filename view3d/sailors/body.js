@@ -119,7 +119,7 @@ export function buildFigure(bd, o) {
   const lod = o.lod || 0, hair = o.hair || 'short', gear = o.gear || null, shorts = !!o.shorts;
   const W = restWorld(bd), B = builder(), f = bd.H / 1.75, P = PART, hw = bd.sw, T = bd.torso, pel = W.pelvis, hd = bd.head;
   const hi = lod === 0;
-  const nL = hi ? 8 : 6, nT = hi ? 10 : 6, nH = hi ? 12 : 6;
+  const nL = hi ? 8 : 6, nT = hi ? 10 : 6, nH = hi ? 14 : 6;
   const Cy = W.head[1] + 0.5 * hd, HR = [0.36 * hd, 0.5 * hd, 0.42 * hd]; // head centre and radii
 
   if (o.hands) { handsOnly(B, bd, W, f); return B.finish(); }
@@ -160,7 +160,7 @@ export function buildFigure(bd, o) {
         const bx = sx * 0.2 * hd, by = Cy + 0.06 * hd + 0.135 * hd, br = [];
         for (let i = 0; i < 3; i++) { const u = (i - 1), x = bx + u * 0.05 * hd, y = by + (sx * u) * 0.012 * hd; br.push([x, y, surf(x, y) - 0.004 * hd, y - 0.028 * hd, surf(x, y - 0.028 * hd) - 0.004 * hd]); }
         B.grid([br.map(c => [c[0], c[1], c[2]]), br.map(c => [c[0], c[3], c[4]])], P.hair, BI.head, true);
-        ellipsoid(B, [sx * 0.37 * hd, Cy - 0.02 * hd, 0.03 * hd], [0.04 * hd, 0.09 * hd, 0.07 * hd], { n: 6, rings: 2, bone: BI.head, part: P.skin }); // the ears
+        ellipsoid(B, [sx * 0.365 * hd, Cy - 0.03 * hd, -0.02 * hd], [0.03 * hd, 0.065 * hd, 0.05 * hd], { n: 6, rings: 3, bone: BI.head, part: P.skin }); // the ears: small, rounded, in skin colour, just in front of the hair edge
       }
       ellipsoid(B, [0, Cy - 0.06 * hd, surf(0, Cy - 0.06 * hd) + 0.005 * hd], [0.07 * hd, 0.08 * hd, 0.07 * hd], { n: 5, rings: 2, bone: BI.head, part: P.skin }); // the nose
       const sm = []; // the smile: a curved ribbon, two rows, wide and clearly upturned
@@ -205,9 +205,9 @@ function hairAndGear(B, bd, W, o, hi, nH, Cy, HR) {
   if (gear) {
     const top = [0, Cy + 0.04 * hd, 0.01 * hd];
     if (gear === 'cap') {
-      ellipsoid(B, top, [rx * 1.1, ry * 1.04, rz * 1.1], { n: hi ? 10 : 6, rings: hi ? 4 : 2, phi0: 0, phi1: Math.PI * 0.43, bone: hb, part: gp, open: true });
-      const rows = [[], []];
-      for (let i = 0; i < 4; i++) { const a = (-50 + i * 33.3) * Math.PI / 180, bx = Math.sin(a) * rx * 1.05, bz = -Math.cos(a) * rz * 1.05; rows[0].push([bx, Cy + 0.17 * hd, bz]); rows[1].push([bx * 0.95, Cy + 0.1 * hd, bz - 0.3 * hd * Math.cos(a)]); }
+      ellipsoid(B, top, [rx * 1.1, ry * 1.04, rz * 1.1], { n: hi ? 12 : 6, rings: hi ? 4 : 2, phi0: 0, phi1: Math.PI * 0.38, bone: hb, part: gp, open: true });
+      const rows = [[], []]; // the peak: a bill that sticks 0.5 head widths out in front of the dome and tips down
+      for (let i = 0; i < 5; i++) { const a = (-58 + i * 29) * Math.PI / 180, bx = Math.sin(a) * rx * 1.08, bz = -Math.cos(a) * rz * 1.08; rows[0].push([bx, Cy + 0.23 * hd, bz]); rows[1].push([bx * 1.1, Cy + 0.13 * hd, bz - 0.46 * hd * Math.cos(a)]); }
       B.grid(rows, gp, hb, true); if (hi) B.grid(rows, gp, hb, false);
     } else if (gear === 'bucket') {
       ellipsoid(B, top, [rx * 1.1, ry * 1.04, rz * 1.1], { n: hi ? 10 : 6, rings: hi ? 4 : 2, phi0: 0, phi1: Math.PI * 0.42, bone: hb, part: gp, open: true });
@@ -215,7 +215,7 @@ function hairAndGear(B, bd, W, o, hi, nH, Cy, HR) {
       const rg = [[1.0, 0, 1.0], [1.5, -0.06 * hd, 1.5], [1.55, -0.08 * hd, 1.55], [1.1, -0.01 * hd, 1.1]].map(s => ({ c: [0, y0 + s[1], top[2]], r: [rx * 1.1 * r0 * s[0], rz * 1.1 * r0 * s[2]], b0: hb }));
       B.loft('y', rg, { n: hi ? 10 : 6, parts: gp });
     } else { // helmet
-      ellipsoid(B, top, [rx * 1.14, ry * 1.08, rz * 1.14], { n: hi ? 10 : 6, rings: hi ? 5 : 3, phi0: 0, phi1: Math.PI * 0.44, bone: hb, part: gp, open: true });
+      ellipsoid(B, top, [rx * 1.14, ry * 1.08, rz * 1.14], { n: hi ? 12 : 6, rings: hi ? 5 : 3, phi0: 0, phi1: Math.PI * 0.44, bone: hb, part: gp, open: true });
       if (hi) {
         for (const sx of [-1, 1]) {
           ellipsoid(B, [sx * 0.42 * hd, Cy - 0.01 * hd, 0.03 * hd], [0.05 * hd, 0.1 * hd, 0.09 * hd], { n: 6, rings: 2, bone: hb, part: gp });
@@ -229,12 +229,9 @@ function hairAndGear(B, bd, W, o, hi, nH, Cy, HR) {
   if (hair === 'long' || hair === 'short' || hair === 'bun') {
     if (!gear && hair !== 'cap') ellipsoid(B, hc, hr, { n: hi ? 10 : 6, rings: hi ? 4 : 2, phi0: 0, phi1: Math.PI * 0.62, bone: hb, part: hairCol, open: true });
     else {
-      // the hair that shows under a cap or helmet: a shell behind and beside the head (never in front of the face), tufts over the ears and a fringe under the peak
-      ellipsoid(B, [0, Cy - 0.02 * hd, 0.26 * rz], [rx * 1.12, ry * 0.82, rz * 0.86], { n: hi ? 12 : 6, rings: hi ? 4 : 2, bone: hb, part: hairCol });
-      if (hi) {
-        for (const sx of [-1, 1]) ellipsoid(B, [sx * 0.37 * hd, Cy + 0.12 * hd, 0.0], [0.06 * hd, 0.1 * hd, 0.15 * hd], { n: 5, rings: 3, bone: hb, part: hairCol });
-        if (gear === 'cap') ellipsoid(B, [0, Cy + 0.2 * hd, -rz * 0.8], [0.26 * hd, 0.06 * hd, 0.08 * hd], { n: 6, rings: 2, bone: hb, part: hairCol });
-      }
+      // the hair that shows under a cap or helmet: a volume that wraps the back and the sides of the skull from the ears back (never in front of the face or over the cheeks) down to the nape, a little larger than the head
+      ellipsoid(B, [0, Cy + 0.0 * hd, 0.3 * rz], [rx * 1.07, ry * 0.7, rz * 0.9], { n: hi ? 12 : 6, rings: hi ? 4 : 2, bone: hb, part: hairCol });
+      if (hi && gear === 'cap') ellipsoid(B, [0, Cy + 0.17 * hd, -rz * 0.86], [0.26 * hd, 0.05 * hd, 0.07 * hd], { n: 6, rings: 2, bone: hb, part: hairCol }); // a fringe under the peak
     }
   }
   if (hair === 'long') { // the ponytail on its own bone: hangs from the back of the head

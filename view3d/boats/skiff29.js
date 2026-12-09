@@ -16,21 +16,17 @@ export const ROW = {
   jib: { foot: 1.75, luff: 4.3, headX: 0.04, headH: 4.3, tackY: 0.45, stayZ: -1.95, rake: 0.256 },
   kite: { kind: 'asym', area: 12.5, sprit: 1.2 },
   crew: [{ role: 'helm', seat: 'hiking, aft rail', hike: 'strap, hard' }, { role: 'crew', seat: 'trapeze (wire from the hounds)', hike: 'out to 1.3 m' }],
-  eye: { h0: [0.742566, 1.118344, 1.1], h1: [1.227096, 0.96091, 1.15] },
+  eye: { h0: [0.766268, 1.119586, 1.1], h1: [1.435847, 0.83865, 1.15] },
 };
 
 // the helm hikes from the side deck (half beam 0.88, sheer 0.34 at z 1.1), feet under the strap; the crew sits on the deck forward of the helm until the trapeze takes him out (kit.trapezePose)
 const BODY = hikeBody({
-  hb: 0.88, sy: 0.34, z: 1.1, D: 0.68, l0: -4, l1: 40, hipDx: 0.06,
-  sheet: { x: 0.3, dx: 0.25, y: 0.72, z: 0.78 }, tiller: { x: 0.45, dx: 0.45, y: 0.56, z: 1.0 },
+  hb: 0.88, sy: 0.34, z: 1.1, D: 0.68, l0: -2, l1: 52, legR: 1.2,
   knee0: [[0.58, 0.58, 1.02], [0.68, 0.58, 1.06]], foot0: [[0.38, -0.04, 1.04], [0.52, -0.04, 1.08]],
-  knee1: [[0.46, 0.55, 1.0], [0.56, 0.55, 1.04]], foot1: [[0.16, -0.04, 1.02], [0.3, -0.04, 1.06]],
 });
 const CREW = Object.assign(hikeBody({
-  hb: 0.88, sy: 0.34, z: 0.0, D: 0.7, l0: -2, l1: 22,
-  sheet: { x: 0.3, dx: 0.1, y: 0.6, z: -0.3 }, tiller: { x: 0.45, dx: 0.1, y: 0.5, z: 0.1 },
+  hb: 0.88, sy: 0.34, z: 0.0, D: 0.7, l0: -2, l1: 28, legR: 1.2,
   knee0: [[0.56, 0.56, -0.08], [0.66, 0.56, -0.04]], foot0: [[0.36, -0.04, -0.1], [0.5, -0.04, -0.06]],
-  knee1: [[0.46, 0.54, -0.08], [0.56, 0.54, -0.04]], foot1: [[0.18, -0.04, -0.1], [0.32, -0.04, -0.06]],
 }), { kind: 'trap' });
 
 const M = {

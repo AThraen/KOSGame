@@ -79,20 +79,32 @@ export function sailState(b) {
 
 /**
  * hikeBody(o): a body spec (the shape createBodyPoser takes) for a sailor SITTING ON THE SIDE DECK and hiking, computed from the hull at the sailor's z so that the seat is ON the deck (S1, natural sailor poses).
- * o = { hb, sy (the hull's half beam and sheer height at z), z, D (hip-to-eye length of the figure, m), hipIn (the seat bone's distance inboard of the sheer line, default 0.09), seat (hip joint above the deck, 0.1),
- *   l0, l1 (the torso lean from the vertical in degrees at hike 0 and 1; + leans out over the water: -4 .. 35), hipDx, sheet, tiller (hand points as before), knee0 / foot0 (hike 0, two [x, y, z], x multiplied by the side),
- *   knee1 / foot1 (full hike), duck, lean (the vest of the old cylinder body) }.
- * Light wind: the sailor sits upright on the deck with the knees up and the feet on the floor; with the hike the torso leans out (l1) and the legs straighten to the hiking strap (foot1). The spec also carries
- * kneeD / footD (the change at full hike) which createBodyPoser multiplies by the hike.
+ * o = { hb, sy (the hull's half beam and sheer height at z), z, D (hip-to-eye length of the figure, m), hipIn (the seat bone's distance inboard of the sheer line at hike 0, default 0.09), hipDx (the hip slides this far
+ *   outboard with the hike: 0.11, the seat bone then sits on the deck edge), seat (hip joint above the deck, 0.1), l0, l1 (the torso lean from the vertical in degrees at hike 0 and 1; + leans out over the water: -2 .. 50),
+ *   knee0 / foot0 (hike 0: knees up, feet flat on the floor, [x, y, z], x multiplied by the side), legR (leg length over D, 1.12), bend (0.97: at full hike each foot goes to this fraction of the leg length from the hip, about 28 degrees of
+ *   knee bend), strapX (how near the centreline the feet may go, 0.05), sheet / tiller (hand points {x, dx, y, dy, z}; by default the forward hand holds the sheet at lap height and the aft hand the tiller extension in front of the
+ *   stomach, both on the torso axis so they follow the lean), duck, lean (the vest of the old cylinder body) }.
+ * Light wind: the sailor sits upright on the deck with the knees up and the feet on the floor. With the hike the torso leans out about the hip (l1 about 50 degrees: head and shoulders well outboard of the gunwale), the hip slides
+ * to the deck edge and the legs straighten across the cockpit to the hiking strap (feet near the centreline, shins pointing inboard and down). The spec carries kneeD / footD (the change at full hike): createBodyPoser multiplies them by the hike.
  */
 export function hikeBody(o) {
-  const hx = o.hb - (o.hipIn == null ? 0.09 : o.hipIn), hy = o.sy + (o.seat == null ? 0.1 : o.seat), D = o.D, l0 = rad(o.l0 == null ? -4 : o.l0), l1 = rad(o.l1 == null ? 35 : o.l1);
+  const hx = o.hb - (o.hipIn == null ? 0.09 : o.hipIn), hy = o.sy + (o.seat == null ? 0.1 : o.seat), D = o.D, l0 = rad(o.l0 == null ? -2 : o.l0), l1 = rad(o.l1 == null ? 50 : o.l1);
+  const hdx = o.hipDx == null ? 0.11 : o.hipDx, hdy = -0.02, z = o.z;
   const d = (a, c) => a.map((p, i) => [c[i][0] - p[0], c[i][1] - p[1], c[i][2] - p[2]]);
+  // the full-hike legs: each foot goes to 0.97 of the leg length from the hip (about 28 degrees of knee bend), as near the centreline as the strap allows; the knee pole points straight up
+  const Lg = (o.legR || 1.12) * D * (o.bend || 0.97), hx1 = hx + hdx, hy1 = hy + hdy, strapX = o.strapX == null ? 0.05 : o.strapX;
+  const foot1 = o.foot1 || o.foot0.map((f, i) => {
+    const dy = hy1 - (f[1] + 0.05), dz = z - f[2], dh = Math.sqrt(Math.max(0, Lg * Lg - dy * dy)), dxx = Math.sqrt(Math.max(0, dh * dh - dz * dz));
+    return [Math.min(f[0], Math.max(strapX + 0.1 * i, hx1 - dxx)), f[1], f[2]];
+  });
+  const knee1 = o.knee1 || foot1.map((f, i) => [(hx1 + f[0]) / 2, (hy1 + f[1]) / 2 + 0.2, (z + f[2]) / 2 - 0.06 + 0.1 * i]);
+  const kk = f => 0.5 * D * f;
+  const hand = (f, inb, dzz, dyy) => ({ x: hx + kk(f) * Math.sin(l0) - inb, dx: kk(f) * (Math.sin(l1) - Math.sin(l0)) + hdx, y: hy + kk(f) * Math.cos(l0) + dyy, dy: kk(f) * (Math.cos(l1) - Math.cos(l0)) + hdy, z: z + dzz });
   return {
-    head: { x: hx + D * Math.sin(l0), dx: D * (Math.sin(l1) - Math.sin(l0)), y: hy + D * Math.cos(l0), dy: D * (Math.cos(l1) - Math.cos(l0)), z: o.z, dz: o.headDz == null ? 0.05 : o.headDz },
-    hip: { x: hx, dx: o.hipDx == null ? 0.05 : o.hipDx, y: hy, dy: -0.015, z: o.z },
-    sheet: o.sheet, tiller: o.tiller,
-    knee: o.knee0, foot: o.foot0, kneeD: d(o.knee0, o.knee1 || o.knee0), footD: d(o.foot0, o.foot1 || o.foot0),
+    head: { x: hx + D * Math.sin(l0), dx: D * (Math.sin(l1) - Math.sin(l0)) + hdx, y: hy + D * Math.cos(l0), dy: D * (Math.cos(l1) - Math.cos(l0)) + hdy, z, dz: o.headDz == null ? 0.05 : o.headDz },
+    hip: { x: hx, dx: hdx, y: hy, dy: hdy, z },
+    sheet: o.sheet || hand(0.75, 0.1, -0.3, 0), tiller: o.tiller || hand(1.0, 0.06, -0.1, 0),
+    knee: o.knee0, foot: o.foot0, kneeD: d(o.knee0, knee1), footD: d(o.foot0, foot1),
     hipOff: [[0, 0, -0.1], [0, 0, 0.12]],
     shF: [-0.12, -0.3, -0.12], shA: [-0.02, -0.3, 0.18], vest: [0.05, -0.38, 0.02], lean: o.lean || [0.3, 0.6], duck: o.duck == null ? 0.3 : o.duck, dip: o.dip == null ? 0.2 : o.dip,
   };
@@ -101,10 +113,8 @@ export function hikeBody(o) {
 /** Body spec of the Optimist: a kid sitting on the side deck of the 1.1 m wide hull (half beam 0.55 and sheer 0.31 at z = 0.42), the feet under the strap. Every point is boat-local metres; `x` is multiplied by the side (+1 starboard, -1 port),
  *  `d*` is the extra at full hike (hike 0..1). Other classes pass their own spec (spec 6.4): head = the eye point of the table in spec 5.1. */
 export const OPTI_BODY = hikeBody({
-  hb: 0.55, sy: 0.31, z: 0.42, D: 0.56, l0: -4, l1: 32,
-  sheet: { x: 0.22, dx: 0.1, y: 0.5, z: 0.08 }, tiller: { x: 0.3, dx: 0.25, y: 0.48, z: 0.32 },
+  hb: 0.55, sy: 0.31, z: 0.42, D: 0.56, l0: -2, l1: 50, legR: 1.0,
   knee0: [[0.26, 0.5, 0.36], [0.34, 0.5, 0.4]], foot0: [[0.12, -0.02, 0.4], [0.24, -0.02, 0.44]],
-  knee1: [[0.22, 0.42, 0.34], [0.3, 0.44, 0.38]], foot1: [[0.04, -0.02, 0.38], [0.14, -0.02, 0.42]],
 });
 
 /** The side/duck/hike state machine and the body points of one sailor (a pure function of the physics boat). pose(b, dt) -> points. */
@@ -129,8 +139,8 @@ export function createBodyPoser(spec) {
       hike, side: s,
       head: new THREE.Vector3(s * (H.x + H.dx * hike), H.y + H.dy * hike - duck - dip, H.z + H.dz * hike),
       hip: new THREE.Vector3(s * (P.x + (P.dx || 0) * hike), P.y + (P.dy || 0) * hike - dip, P.z),
-      sheetHand: new THREE.Vector3(s * (SH.x + SH.dx * hike), SH.y - duck * 0.5 - dip * 0.5, SH.z),
-      tillerHand: new THREE.Vector3(s * (T.x + T.dx * hike), T.y - duck * 0.5 - dip * 0.5, T.z),
+      sheetHand: new THREE.Vector3(s * (SH.x + SH.dx * hike), SH.y + (SH.dy || 0) * hike - duck * 0.5 - dip * 0.5, SH.z),
+      tillerHand: new THREE.Vector3(s * (T.x + T.dx * hike), T.y + (T.dy || 0) * hike - duck * 0.5 - dip * 0.5, T.z),
     };
     const sg = Math.sign(sideF) || 1;
     p.sg = sg;
