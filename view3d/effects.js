@@ -5,10 +5,10 @@ function foamTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d');
   g.fillStyle = '#000'; g.fillRect(0, 0, 128, 128);
-  // fine bubbly foam: tiny specks and soft blobs
-  for (let i = 0; i < 1400; i++) {
-    const x = Math.random() * 128, y = Math.random() * 128, r = 0.3 + Math.random() * 1.1;
-    g.fillStyle = `rgba(255,255,255,${0.15 + Math.random() * 0.5})`;
+  // fine bubbly foam: soft specks and blobs (W2 round 2: larger and fainter, so a calm-water trail reads as a smooth light band, not grey grain)
+  for (let i = 0; i < 900; i++) {
+    const x = Math.random() * 128, y = Math.random() * 128, r = 0.6 + Math.random() * 1.5;
+    g.fillStyle = `rgba(255,255,255,${0.1 + Math.random() * 0.3})`;
     g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
   }
   g.strokeStyle = 'rgba(255,255,255,0.35)';

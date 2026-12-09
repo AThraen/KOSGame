@@ -196,7 +196,9 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg, foamMode) {
         float hwL = seaO.w > 0.5 ? 0.3 : min( 0.0016 * max( 0.5, seaU.y ) * sqrt( ( seaO.x + ( feF.x - seaO.x ) * seaU.w ) / 9.81 ), 0.21 * max( 0.5, seaU.y ) * max( 0.5, seaU.y ) / 9.81 ) * seaU.z; // the local wind sea (m)
         float rk = seaO.w > 0.5 ? 1.0 : mix( 0.3, 1.0, smoothstep( 0.04, 0.3, hwL ) ) * ( 1.0 + 0.45 * smoothstep( 0.3, 1.1, hwL ) ) * mix( 0.25, 1.0, smoothstep( 0.5, 1.5, seaU.y ) );
         float fineK = seaO.w > 0.5 ? 1.0 : mix( 1.7, 1.0, smoothstep( 0.04, 0.3, hwL ) ); // finer ripples in the shelter
-        vec4 noise = getNoise( wxz * size * fineK );`
+        float grazing = smoothstep( 0.0, 0.5, 1.0 - clamp( normalize( camPos - worldPosition.xyz ).y, 0.0, 1.0 ) ); // W2 round 2: at a grazing view the ripple cells stretch along the view direction into sky-coloured streaks: a second, finer octave is blended in there (blended, not re-tiled: no rings) so the reflection breaks into cells again
+        vec4 noise = getNoise( wxz * size * fineK );
+        noise = mix( noise, 0.5 * ( noise + getNoise( wxz * size * fineK * 2.3 + vec2( 0.37, 0.61 ) ) ) * 1.35, 0.7 * grazing );`
     )
     .replace(
       'vec3 surfaceNormal = normalize( noise.xzy * vec3( 1.5, 1.0, 1.5 ) );',
@@ -206,16 +208,18 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg, foamMode) {
         vec2 wh = seaWhite(feF);
         float nk = mix(1.0, 0.18, smoothstep(25.0, 700.0, dist0)); // bee1b23: the ripples fade out towards the horizon
         vec2 windG = hs.yz - seaSwellG;
-        vec2 tilt = windG * 1.6 + seaSwellG * 3.0; // the long swell tilts the shading a little extra: gentle undulation
+        vec2 tilt = ( windG * 1.6 + seaSwellG * 3.0 ) * ( seaO.w > 0.5 ? 1.0 : mix( 0.45, 1.0, smoothstep( 0.04, 0.3, hwL ) ) ); // the long swell tilts the shading a little extra: gentle undulation; a sheltered harbour keeps only a fraction of it (calm, finely glinting)
         vec3 surfaceNormal = normalize( vec3( noise.x * 2.4 * nk * rk - tilt.x, 1.0, noise.y * 2.4 * nk * rk - tilt.y ) );`
     )
     .replace(
       'vec2 distortion = surfaceNormal.xz * ( 0.001 + 1.0 / distance ) * distortionScale;',
-      'float nearBoat = mix( 0.2, 1.0, smoothstep( 5.0, 26.0, length( wxz - boatXZ ) ) ); // W2 review: the boat rides the displaced wave but its mirror image comes from the flat plane, so right around it the distortion is small (no loose fragments of hull and sailor beside it)\n        vec2 distortion = clamp( surfaceNormal.xz * ( 0.001 + 1.0 / distance ) * distortionScale, vec2( -0.045 ) * clamp( rk, 0.5, 1.4 ) * nearBoat, vec2( 0.045 ) * clamp( rk, 0.5, 1.4 ) * nearBoat ); // bee1b23'
+      `float nearBoatX = mix( 0.25, 1.0, smoothstep( 5.0, 26.0, length( wxz - boatXZ ) ) ); // W2 round 2: the boat rides the displaced wave but its mirror image comes from the flat plane: sideways the distortion stays small right around it (no loose fragments beside the hull), vertically it keeps breaking the reflection into ripple bands
+        vec2 distLim = vec2( 0.045 * nearBoatX, 0.045 ) * clamp( rk, 0.35, 1.4 ); // bee1b23 limit scaled by the local sea (a calm harbour distorts less, never a perfect mirror)
+        vec2 distortion = clamp( surfaceNormal.xz * ( 0.001 + 1.0 / distance ) * distortionScale, -distLim, distLim );`
     )
     .replace(
       'vec3 reflectionSample = vec3( texture2D( mirrorSampler, mirrorCoord.xy / mirrorCoord.w + distortion ) );',
-      'vec3 reflectionSample = vec3( texture2D( mirrorSampler, clamp( mirrorCoord.xy / mirrorCoord.w + distortion, vec2( 0.002 ), vec2( 0.998 ) ) ) );'
+      'vec3 reflectionSample = vec3( texture2D( mirrorSampler, clamp( mirrorCoord.xy / mirrorCoord.w + distortion, vec2( 0.002 ), vec2( 0.998 ) ) ) ) * ( 1.0 - 0.5 * smoothstep( 0.8, 1.4, rk ) * ( 1.0 - smoothstep( 5.0, 40.0, length( wxz - boatXZ ) ) ) ); // choppy water: around the boat its reflection is a dark broken patch, not a mirror image (the open sea keeps its full sky reflection)'
     )
     .replace(
       'vec3 scatter = max( 0.0, dot( surfaceNormal, eyeDirection ) ) * waterColor;',

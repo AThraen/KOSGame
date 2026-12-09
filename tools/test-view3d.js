@@ -198,6 +198,8 @@ async function partA() {
     ok(wc && (c & 255) >= ((c >> 16) & 255) + 30, 'W2: the deep water colour is blue-teal (B >= R + 30), not olive: 0x' + (wc && wc[1]));
     ok(oc.includes('waterColor * vec3( 0.8, 1.0, 1.25 )') && oc.includes('sunColor * vec3( 0.7, 0.95, 1.1 ) * diffuseLight'), 'W2: the scatter and the sun-lit diffuse carry a blue-teal bias');
     ok(oc.includes('uniform vec2 boatXZ') && oc.includes('nearBoat') && oc.includes('boatXZ.value.set(centre.x, centre.z)'), 'W2: the mirror distortion is damped near the boat (no loose reflection fragments next to the hull)');
+    ok(oc.includes('vec2 distLim = vec2( 0.045 * nearBoatX, 0.045 )') && !oc.includes('vec2( 0.045 ) * clamp( rk, 0.5, 1.4 ) * nearBoat'), 'W2 round 2: only the sideways distortion is damped near the boat (vertical ripple break-up stays, no oily sail mirror)');
+    ok(oc.includes('1.0 - 0.5 * smoothstep( 0.8, 1.4, rk )') && oc.includes('float grazing = smoothstep( 0.0, 0.5') && oc.includes('mix( 0.45, 1.0, smoothstep( 0.04, 0.3, hwL ) )'), 'W2 round 2: choppy-water reflection dimmed around the boat, finer second octave at grazing views, calmer long-wave tilt in the sheltered harbour');
     ok(oc.includes('smoothstep( 0.2, 0.5, fn2.x + 0.5 ), smoothstep( 120.0, 260.0, dist0 )'), 'W2: far foam breaks up into separate patches');
     const ft = /fadeTrail = 1 - sstep\((\d+) \* dk, (\d+) \* dk, dist\)/.exec(fx);
     ok(ft && +ft[2] <= 10 && !fx.includes('g.lineTo(x + (Math.random() - 0.5) * 8'), 'W2: the dinghy wake trail fades out within ' + (ft && ft[2]) + ' m of the transom and the foam texture has no hairline streaks');

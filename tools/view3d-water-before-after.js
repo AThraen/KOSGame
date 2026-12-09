@@ -13,7 +13,7 @@ const ROWS = [
   { label: 'calm harbour, 8 kn', where: 'harbour', venue: 'harbor', kn: 8 },
   { label: 'bay, 12 kn', where: 'bay', venue: 'bay', kn: 12 },
   { label: 'Sound, 14 kn', where: 'sound', venue: 'sound', kn: 14 },
-  { label: 'storm, 22 kn (dark sky)', where: 'sound', venue: 'sound', kn: 22, k: 1.25, dark: 0.7 },
+  { label: 'storm, 22 kn', where: 'sound', venue: 'sound', kn: 22, k: 1.25, dark: 0.7 },
 ].map(r => Object.assign({ chase: !EYE }, r));
 
 async function shoot(browser, root) {
