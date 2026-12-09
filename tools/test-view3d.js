@@ -193,6 +193,15 @@ async function partA() {
     ok(g3 === 'high' && c3 === Q.PROBE.skip + Q.PROBE.frames, 'probe: a hidden-tab gap restarts the probe (' + c3 + ')');
   }
   ok(Q.PRESETS.med.water === 'reflect' && Q.PRESETS.med.reflectRes === 0.25 && Q.PRESETS.med.shadows === 0 && Q.PRESETS.med.dprCap < Q.PRESETS.high.dprCap && Q.PRESETS.high.reflectRes === 1 && Q.PRESETS.high.water === 'reflect' && Q.PRESETS.low.water === 'flat', 'presets: med is the reflection water at 0.25 and a lower dpr, no shadows; high mirrors at 1024 like the prototype; low unchanged');
+  { // W2 review: the water's surface look stays the crisp round-2 one, blue not olive, with no loose reflections around the boat and a short wake
+    const oc = read('view3d/ocean.js'), fx = read('view3d/effects.js'), wc = /waterColor: 0x([0-9a-f]{6})/.exec(oc), c = wc ? parseInt(wc[1], 16) : 0;
+    ok(wc && (c & 255) >= ((c >> 16) & 255) + 30, 'W2: the deep water colour is blue-teal (B >= R + 30), not olive: 0x' + (wc && wc[1]));
+    ok(oc.includes('waterColor * vec3( 0.8, 1.0, 1.25 )') && oc.includes('sunColor * vec3( 0.7, 0.95, 1.1 ) * diffuseLight'), 'W2: the scatter and the sun-lit diffuse carry a blue-teal bias');
+    ok(oc.includes('uniform vec2 boatXZ') && oc.includes('nearBoat') && oc.includes('boatXZ.value.set(centre.x, centre.z)'), 'W2: the mirror distortion is damped near the boat (no loose reflection fragments next to the hull)');
+    ok(oc.includes('smoothstep( 0.2, 0.5, fn2.x + 0.5 ), smoothstep( 120.0, 260.0, dist0 )'), 'W2: far foam breaks up into separate patches');
+    const ft = /fadeTrail = 1 - sstep\((\d+) \* dk, (\d+) \* dk, dist\)/.exec(fx);
+    ok(ft && +ft[2] <= 10 && !fx.includes('g.lineTo(x + (Math.random() - 0.5) * 8'), 'W2: the dinghy wake trail fades out within ' + (ft && ft[2]) + ' m of the transom and the foam texture has no hairline streaks');
+  }
   ok(['high', 'med', 'low'].every(id => ['dprCap', 'water', 'shadows', 'far', 'buildingsKm', 'trees', 'skyline', 'wake', 'aiDetail', 'aiMax', 'antialias', 'fps'].every(k => k in Q.PRESETS[id])), 'preset table: every spec 13.2 row has a column in every preset');
   const run = (start, ms, sec, cfg) => { // returns {steps, gaveUp, t} after sec seconds of frames at ms
     const out = { steps: [], gaveUp: null }, g = Q.createGovernor({ preset: start, onStep: id => out.steps.push(id), onGiveUp: () => { out.gaveUp = t; } });

@@ -5,14 +5,14 @@ function foamTexture() {
   const c = document.createElement('canvas'); c.width = c.height = 128;
   const g = c.getContext('2d');
   g.fillStyle = '#000'; g.fillRect(0, 0, 128, 128);
-  // fine bubbly foam: many tiny specks, a few lacy streaks along the trail
+  // fine bubbly foam: tiny specks and soft blobs
   for (let i = 0; i < 1400; i++) {
     const x = Math.random() * 128, y = Math.random() * 128, r = 0.3 + Math.random() * 1.1;
     g.fillStyle = `rgba(255,255,255,${0.15 + Math.random() * 0.5})`;
     g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
   }
   g.strokeStyle = 'rgba(255,255,255,0.35)';
-  for (let i = 0; i < 40; i++) { const x = Math.random() * 128; g.lineWidth = 0.5 + Math.random(); g.beginPath(); g.moveTo(x, Math.random() * 128); g.lineTo(x + (Math.random() - 0.5) * 8, Math.random() * 128); g.stroke(); }
+  for (let i = 0; i < 30; i++) { const x = Math.random() * 128, y = Math.random() * 128, r = 2 + Math.random() * 5; const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(255,255,255,0.22)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r); } // soft low-contrast foam blobs; no hairline streaks (they ran as rain-on-glass lines down the trail)
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
@@ -71,8 +71,8 @@ export function createWake(scene, waves, opts) {
         const strength = Math.min(1, p.v / 1.8);
         const sz = scale * (big ? 1.5 * p.s : 1);
         let a;
-        const fadeTrail = 1 - sstep(14 * dk, 30 * dk, dist), fadeArm = 1 - sstep(10 * dk, 24 * dk, dist); // W1: the wake dies out over 15-25 m behind the transom instead of running to the bottom of the frame as two ruled lines
-        if (r.kind === 0) { w = (0.32 + p.age * 0.16) * sz; a = 0.3 * life * strength * fadeTrail; }
+        const fadeTrail = 1 - sstep(3 * dk, 9 * dk, dist), fadeArm = 1 - sstep(5 * dk, 14 * dk, dist); // W2: the wake dies out within about 3 hull lengths of the transom (a dinghy's trail 3-9 m, the arms 5-14 m), not as a fan to the bottom of the frame
+        if (r.kind === 0) { w = (0.32 + p.age * 0.16) * sz; a = 0.17 * life * strength * fadeTrail; }
         else if (r.kind === 2) { w = (0.3 + i * 0.05) * scale * (0.7 + 0.3 * size); a = 0.6 * wash * Math.max(0, 1 - i / NW); } // churned water right behind the transom
         else { const off = r.kind * (0.45 * sz + dist * ARM * (big ? 1.1 + 0.4 * (p.s - 1) : 1)); cx += rx * off; cz += rz * off; w = (0.08 + p.age * 0.1) * sz; a = 0.25 * life * life * strength * fadeArm; if (hist[i] && i < r.n - 1 && a > 0.004) spread = Math.max(spread, Math.abs(off) + w); }
         if (i === r.n - 1 || !hist[i]) a = 0;

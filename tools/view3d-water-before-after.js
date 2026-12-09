@@ -23,6 +23,7 @@ async function shoot(browser, root) {
   await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
   const page = await ctx.newPage();
   page.on('pageerror', e => console.error('pageerror', e.message));
+  page.on('console', m => { if (m.text().includes('sky intensity')) console.log(m.text()); });
   await page.goto(srv.url + '?world=true#perf=3&v3dq=' + PRESET);
   await page.waitForFunction(() => window.KOS && KOS.App && KOS.View3D, null, { timeout: 20000 });
   await page.evaluate(() => { KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true }); KOS.App.play('sail.free.opti', { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro(); });
@@ -45,6 +46,7 @@ async function shoot(browser, root) {
       if (d.waves && d.waves.update) for (let i = 0; i < 80; i++) d.waves.update(0.25);
       for (let i = 0; i < 4; i++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(0.05); }
       window.__v3dView.frame(0.05);
+      console.log(R.label, 'sky intensity', d.scene.backgroundIntensity.toFixed(2));
       return c.toDataURL('image/jpeg', 0.9);
     }, { R }));
   }

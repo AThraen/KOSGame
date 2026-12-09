@@ -159,14 +159,15 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg, foamMode) {
   const geo = polarGrid(190, 256, 0.25, 16000);
   const water = new Water(geo, {
     textureWidth: textureSize, textureHeight: textureSize,
-    waterNormals: normals, sunDirection: sunDir.clone(), sunColor: 0xfff1dc, waterColor: 0x103f42, distortionScale: 5.5, fog: true,
+    waterNormals: normals, sunDirection: sunDir.clone(), sunColor: 0xfff1dc, waterColor: 0x125468, distortionScale: 5.5, fog: true,
   });
   water.rotation.x = -Math.PI / 2;
-    const m = water.material;
+  const m = water.material;
   m.uniforms.size.value = 28;
   Object.assign(m.uniforms, waves.attach(THREE)); // waveA, waveB, seaGrid, seaU, seaO, seaS, seaA, seaB: shared with every water material of these waves
   m.uniforms.wTime = { value: 0 };
   m.uniforms.camPos = { value: new THREE.Vector3() };
+  m.uniforms.boatXZ = { value: new THREE.Vector2(1e6, 1e6) }; // the boat the grid follows: near it the reflection distortion stays small
   m.vertexShader = m.vertexShader
     .replace('#include <common>', '#include <common>\n' + WAVE_GLSL)
     .replace(
@@ -184,7 +185,7 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg, foamMode) {
         gl_Position = projectionMatrix * mvPosition;`
     );
   m.fragmentShader = m.fragmentShader
-    .replace('#include <common>', '#include <common>\n' + WAVE_GLSL)
+    .replace('#include <common>', '#include <common>\nuniform vec2 boatXZ;\n' + WAVE_GLSL)
     .replace(
       'vec4 noise = getNoise( worldPosition.xz * size );',
       // W2: the round-2 look (bee1b23): one ripple tile of the normal map, strong, so the mirror is broken up into crisp glints. The local wind sea (rk) sets how fine and how strong:
@@ -210,7 +211,7 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg, foamMode) {
     )
     .replace(
       'vec2 distortion = surfaceNormal.xz * ( 0.001 + 1.0 / distance ) * distortionScale;',
-      'vec2 distortion = clamp( surfaceNormal.xz * ( 0.001 + 1.0 / distance ) * distortionScale, vec2( -0.045 ) * clamp( rk, 0.5, 1.4 ), vec2( 0.045 ) * clamp( rk, 0.5, 1.4 ) ); // bee1b23'
+      'float nearBoat = mix( 0.2, 1.0, smoothstep( 5.0, 26.0, length( wxz - boatXZ ) ) ); // W2 review: the boat rides the displaced wave but its mirror image comes from the flat plane, so right around it the distortion is small (no loose fragments of hull and sailor beside it)\n        vec2 distortion = clamp( surfaceNormal.xz * ( 0.001 + 1.0 / distance ) * distortionScale, vec2( -0.045 ) * clamp( rk, 0.5, 1.4 ) * nearBoat, vec2( 0.045 ) * clamp( rk, 0.5, 1.4 ) * nearBoat ); // bee1b23'
     )
     .replace(
       'vec3 reflectionSample = vec3( texture2D( mirrorSampler, mirrorCoord.xy / mirrorCoord.w + distortion ) );',
@@ -218,7 +219,7 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg, foamMode) {
     )
     .replace(
       'vec3 scatter = max( 0.0, dot( surfaceNormal, eyeDirection ) ) * waterColor;',
-      `vec3 scatter = max( 0.0, dot( surfaceNormal, eyeDirection ) ) * waterColor;
+      `vec3 scatter = max( 0.0, dot( surfaceNormal, eyeDirection ) ) * waterColor * vec3( 0.8, 1.0, 1.25 ); // W2 review: a blue-teal body, never olive
         float crest = clamp(hs.x * 4.0 + 0.3, 0.0, 1.0);
         scatter += waterColor * vec3(0.25, 0.55, 0.45) * crest * max(0.0, dot(normalize(vec3(-sunDirection.x, 0.4, -sunDirection.z)), eyeDirection) * -1.0 + 0.6);
         scatter *= 1.0 + clamp( seaSwellH * 1.2, -0.4, 0.4 ); // bee1b23 scatter; the long swell bands read as light crests and dark troughs
@@ -235,9 +236,11 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg, foamMode) {
         float brk = mix( 0.15, 1.0, smoothstep( 0.1, 0.9, clamp( 3.0 * ( fn1.x + 0.8 * fn1.y ) + 0.55, 0.0, 1.0 ) ) ); // lacy, soft opacity: no hard-edged holes
         float strk = smoothstep( 0.45, 0.75, 3.0 * ( fn2.y + 0.5 * fn2.x ) + 0.55 ) * smoothstep( 1.3, 1.9, crestK );
         foam = foam * brk + smoothstep( 0.22, 0.55, wh.x ) * mix( 0.2, 0.3, smoothstep( 0.6, 1.0, wh.x ) ) * strk * nearFade * smoothstep( 0.4, 0.7, 3.0 * fn1.y + 0.55 ) * (1.0 - smoothstep(300.0, 1500.0, dist0));
-        foam *= mix( 0.35, 1.0, nearFade );` : ''}
+        foam *= mix( 0.35, 1.0, nearFade );
+        foam *= mix( 1.0, smoothstep( 0.2, 0.5, fn2.x + 0.5 ), smoothstep( 120.0, 260.0, dist0 ) ); // far crests break up into separate patches (no long pale band)` : ''}
         foam = clamp(foam, 0.0, 1.0);`
     )
+    .replace('sunColor * diffuseLight * 0.3', 'sunColor * vec3( 0.7, 0.95, 1.1 ) * diffuseLight * 0.3') // the sun-lit face reads cool, not khaki
     .replace(
       'vec3 outgoingLight = albedo;',
       `albedo = mix(albedo, vec3(1.75), foam * 0.8); // 1.75: the renderer exposure (about 0.5) brings the foam down to a soft white (never a pure white sheet)
@@ -250,6 +253,7 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg, foamMode) {
     m.uniforms.time.value = t * 0.55;
     m.uniforms.wTime.value = t;
     m.uniforms.camPos.value.copy(cam);
+    m.uniforms.boatXZ.value.set(centre.x, centre.z);
     water.position.x = Math.round(centre.x / 0.5) * 0.5; // the grid follows the boat (snapped so the far rings do not swim)
     water.position.z = Math.round(centre.z / 0.5) * 0.5;
   };
