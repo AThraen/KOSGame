@@ -1,5 +1,5 @@
 // view3dmodes suite (M1c onward): 3D for every sea mode and every boat class (docs/superpowers/specs/2026-12-07-view3d-modes-design.md, section 12.1).
-//   Part A (node, no browser): chase formulas, hull share on screen, camera ctx (focus / frame / force), eligible() and offer(), view3dBy normalisation,
+//   Part A (node, no browser): the R7 sailors block (skinned figures, looks, IK, palette materials, anchors), chase formulas, hull share on screen, camera ctx (focus / frame / force), eligible() and offer(), view3dBy normalisation,
 //     scenery independence of the venue, minimap window priority.
 //   Part B (headless Chrome over tools/serve.js, window.__KOS_V3D_TEST): skeleton, grows with every mode step. V3D_ONLY_A=1 skips it.
 // Never opens a window. Later steps add their checks to the marked places.
@@ -22,6 +22,8 @@ async function loadEsm(rel) {
     for (const f of fs.readdirSync(path.join(ROOT, 'view3d'), { withFileTypes: true })) if (f.isFile() && f.name.endsWith('.js')) fs.copyFileSync(path.join(ROOT, 'view3d', f.name), path.join(esmDir, f.name));
     fs.mkdirSync(path.join(esmDir, 'boats'));
     for (const f of fs.readdirSync(path.join(ROOT, 'view3d/boats'))) fs.copyFileSync(path.join(ROOT, 'view3d/boats', f), path.join(esmDir, 'boats', f));
+    fs.mkdirSync(path.join(esmDir, 'sailors'));
+    for (const f of fs.readdirSync(path.join(ROOT, 'view3d/sailors'))) fs.copyFileSync(path.join(ROOT, 'view3d/sailors', f), path.join(esmDir, 'sailors', f));
     fs.mkdirSync(path.join(esmDir, 'layers'));
     for (const f of fs.readdirSync(path.join(ROOT, 'view3d/layers'))) fs.copyFileSync(path.join(ROOT, 'view3d/layers', f), path.join(esmDir, 'layers', f));
   }
@@ -1512,6 +1514,192 @@ async function partA() {
       } finally { globalThis.KOS = prevKOS; if (prevKOS === undefined) delete globalThis.KOS; }
     }
     ok(fs.existsSync(path.join(ROOT, 'view3d/layers/jets.js')) && /layers\/jets\.js/.test(read('view3d/manifest.json')), 'M10: layers/jets.js exists and is in the warm list (view3d/manifest.json)');
+  }
+
+  // ---- R7 sailors: skinned loft figures, looks, IK, palette materials, LOD, anchor contract (design spec 8.1-8.8; the GL checks are in tools/view3d-sailor-shots.js)
+  {
+    const S = await loadEsm('view3d/sailors/index.js'), Body = await loadEsm('view3d/sailors/body.js'), Sk = await loadEsm('view3d/sailors/skeleton.js'), Kit = await loadEsm('view3d/boats/kit.js');
+    const Rig = await loadEsm('view3d/rig.js'), Looks = await loadEsm('view3d/sailors/looks.js'), IK = await loadEsm('view3d/sailors/ik.js'), Qm = await loadEsm('view3d/quality.js');
+    const fin = v => Number.isFinite(v), finV = v => fin(v.x) && fin(v.y) && fin(v.z);
+    // triangle budgets over every build x hair x headgear x shorts combination (the three LODs and the first-person hands)
+    {
+      const mx = [0, 0, 0, 0]; let combos = 0, badW = 0, badBones = 0;
+      for (const b of ['kid', 'youth', 'adult']) for (const hair of Body.HAIR_STYLES) for (const gear of [null, ...Body.HEADGEAR]) for (const shorts of [false, true]) {
+        combos++;
+        for (let l = 0; l < 3; l++) {
+          const g = Body.buildFigure(Sk.BUILDS[b], { hair, gear, shorts, glasses: true, lod: l }), n = g.userData.triangles;
+          mx[l] = Math.max(mx[l], n);
+          const nb = hair === 'long' ? 20 : 19, si = g.attributes.skinIndex.array, sw = g.attributes.skinWeight.array, pt = g.attributes.part.array;
+          for (let i = 0; i < pt.length; i++) { if (sw[i * 4] + sw[i * 4 + 1] < 0.999 || sw[i * 4] + sw[i * 4 + 1] > 1.001 || !(pt[i] >= 0 && pt[i] <= 7)) badW++; if (si[i * 4] >= nb || si[i * 4 + 1] >= nb) badBones++; }
+          g.dispose();
+        }
+        const h = Body.buildFigure(Sk.BUILDS[b], { hands: true }); mx[3] = Math.max(mx[3], h.userData.triangles); h.dispose();
+      }
+      ok(mx[0] <= 1800 && mx[1] <= 600 && mx[2] <= 160 && mx[3] <= 90, 'R7 triangles: worst LOD0 ' + mx[0] + ' <= 1800, LOD1 ' + mx[1] + ' <= 600, LOD2 ' + mx[2] + ' <= 160, first-person hands ' + mx[3] + ' <= 90 (' + combos + ' combinations)');
+      ok(badW === 0 && badBones === 0, 'R7 skinning: every vertex has weights summing to 1, a part 0..7 and bone indices inside the skeleton');
+      const sk = Sk.createSkeleton(Sk.BUILDS.adult, false), skp = Sk.createSkeleton(Sk.BUILDS.adult, true);
+      ok(sk.list.length === 19 && skp.list.length === 20 && Sk.BONES.length === 19 && skp.bones.pony.parent === skp.bones.head, 'R7 skeleton: 19 bones (the ponytail adds a 20th child of the head)');
+      ok(['kid', 'youth', 'adult'].every(b => Math.abs(Sk.BUILDS[b].Hreal - Sk.BUILDS[b].H) < 0.07), 'R7 builds: the proportions of table 8.3 add up to the nominal heights within 7 cm (' + ['kid', 'youth', 'adult'].map(b => Sk.BUILDS[b].Hreal.toFixed(3)).join(' / ') + ')');
+    }
+    // IK: two-bone on reachable and unreachable grids, 6 % stretch, then the whole figure
+    {
+      const out = {}; let n = 0, bad = 0, worstR = 0, worstU = 0, maxK = 0;
+      for (const [l1, l2] of [[0.2, 0.17], [0.3, 0.25], [0.43, 0.42], [0.1, 0.5]]) for (let a = 0; a < 8; a++) for (let e = -3; e <= 3; e++) for (const f of [0.15, 0.4, 0.7, 0.95, 1.0, 1.05, 1.059, 1.2, 1.6, 3]) {
+        const L = l1 + l2, ang = a * Math.PI / 4, el = e * 0.4, D = Math.max(f * L, Math.abs(l1 - l2) + 1e-3) * 1;
+        const tx = D * Math.cos(el) * Math.cos(ang), ty = D * Math.sin(el), tz = D * Math.cos(el) * Math.sin(ang);
+        IK.solveTwoBone(0, 0, 0, tx, ty, tz, 0.3, -1, 0.2, l1, l2, 0.06, out); n++;
+        const m = Math.hypot(out.mx, out.my, out.mz), r = Math.hypot(out.ex - out.mx, out.ey - out.my, out.ez - out.mz), k = out.k;
+        maxK = Math.max(maxK, k);
+        if (!(Math.abs(m - l1 * k) < 1e-9 && Math.abs(r - l2 * k) < 1e-9 && k <= 1.06 + 1e-9 && [out.mx, out.ex, out.my, out.ey, out.mz, out.ez].every(fin))) bad++;
+        const err = Math.hypot(out.ex - tx, out.ey - ty, out.ez - tz);
+        if (D <= L * 1.06 + 1e-12 && D >= Math.abs(l1 - l2) + 1e-4) { worstR = Math.max(worstR, err); if (out.err > 1e-9) bad++; } else if (D > L * 1.06) { worstU = Math.max(worstU, Math.abs(err - (D - L * 1.06))); if (Math.abs(out.err - (D - L * 1.06)) > 1e-9) bad++; }
+      }
+      ok(bad === 0 && worstR < 1e-9 && worstU < 1e-9 && maxK <= 1.06 + 1e-9, 'R7 IK: ' + n + ' two-bone cases (reachable and unreachable): bone lengths kept (x stretch <= 1.06, max ' + maxK.toFixed(4) + '), reachable targets hit to ' + worstR.toExponential(1) + ' m, unreachable ones clamped on the line at 1.06 reach (' + worstU.toExponential(1) + ')');
+      // the whole figure: hands on a grid of targets within and beyond the arm's reach; the grip (the mitten's middle) is read back from the real bones
+      for (const bn of ['kid', 'youth', 'adult']) {
+        const look = S.looksFor({ cls: bn === 'kid' ? 'opti' : bn === 'youth' ? 'zest' : 'hboat', index: 0, sailNo: '1' }), sl = S.createSailor({ look }), bd = sl.rig.bd, s = sl.scale, T = S.newTargets();
+        const grip = (side, v) => { sl.group.updateMatrixWorld(true); const hb = sl.bones['hand' + side], wp = hb.getWorldPosition(new THREE.Vector3()); const d = new THREE.Vector3(0, -1, 0).transformDirection(hb.matrixWorld); return v.copy(wp).addScaledVector(d, 0.5 * bd.hand * s); };
+        let n2 = 0, worstGrip = 0, bigReach = 0, nanB = 0;
+        for (let i = 0; i < 2; i++) for (let a = 0; a < 6; a++) for (let e = -2; e <= 2; e++) for (const f of [0.35, 0.6, 0.8, 0.95, 1.2]) {
+          Object.assign(T.hip, { x: 0, y: 1.0 * s, z: 0 }); Object.assign(T.head, { x: 0, y: (bd.Hreal - 0.5 * bd.head) * s + 0.0, z: 0 });
+          T.handOn[0] = T.handOn[1] = false; for (let k = 0; k < 3; k++) { Object.assign(T.foot[0], { x: -0.1 * s, y: 0, z: 0 }); Object.assign(T.foot[1], { x: 0.1 * s, y: 0, z: 0 }); sl.setPose(T, 1 / 30); } sl.group.updateMatrixWorld(true);
+          const reach = (bd.upper + bd.fore) * s, sh = sl.bones['upperArm' + (i ? 'R' : 'L')].getWorldPosition(new THREE.Vector3()); // the real shoulder joint
+          const ang = a * Math.PI / 3 + (i ? 0 : Math.PI / 6), el = e * 0.45, D = f * reach;
+          T.handOn[i] = true; T.handOn[1 - i] = false;
+          Object.assign(T.hand[i], { x: sh.x + D * Math.cos(el) * Math.sin(ang), y: sh.y + D * Math.sin(el), z: sh.z - D * Math.cos(el) * Math.cos(ang) });
+          for (let k = 0; k < 3; k++) sl.setPose(T, 1 / 30);
+          sl.group.updateMatrixWorld(true); n2++;
+          const g = grip(i ? 'R' : 'L', new THREE.Vector3()), hh = T.hand[i], er = Math.hypot(g.x - hh.x, g.y - hh.y, g.z - hh.z);
+          if (![g.x, g.y, g.z].every(fin)) nanB++;
+          if (f <= 0.8) worstGrip = Math.max(worstGrip, er); else bigReach = Math.max(bigReach, er);
+        }
+        ok(nanB === 0 && worstGrip <= 0.04, 'R7 IK figure (' + bn + '): ' + n2 + ' hand targets, the grip read back from the bones is within ' + (worstGrip * 100).toFixed(1) + ' cm of every target inside the reach (limit 4 cm); the farthest target at 1.2 reach is missed by ' + (bigReach * 100).toFixed(1) + ' cm');
+        sl.dispose();
+      }
+    }
+    // looks: pure, deterministic, allowed builds per class, tolerant of odd profiles, fleets share materials
+    {
+      const L = Looks.looksFor, same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+      ok(same(L({ cls: 'hboat', index: 2, sailNo: '123' }), L({ cls: 'hboat', index: 2, sailNo: '123' })) && !same(L({ cls: 'hboat', index: 2, sailNo: '123' }), L({ cls: 'hboat', index: 3, sailNo: '123' })), 'R7 looks: the same boat, class and crew number always give the same look; another crew number another one');
+      const prof = { age: '14-17', sailNo: '5', avatar: { skin: '#8d5a36', hair: '#e8c170', jacket: '#18a957', style: 'long' } };
+      ok(same(L({ cls: 'opti', index: 0, isPlayer: true, profile: prof }), L({ cls: 'opti', index: 0, isPlayer: true, profile: () => prof })), 'R7 looks: a profile object and a profile function give the same player look');
+      const pl = L({ cls: 'feva', index: 0, isPlayer: true, profile: prof });
+      ok(pl.palette[0] === '#8d5a36' && pl.palette[5] === '#e8c170' && pl.palette[1] === '#18a957' && pl.hairStyle === 'long' && pl.build === 'youth' && Math.abs(pl.scale - 1.04) < 1e-9, 'R7 looks: the avatar sets skin, hair, jacket and hair style, the age 14-17 sets the youth build at 1.04');
+      ok(L({ cls: 'opti', index: 0, isPlayer: true, profile: { age: '18+' } }).build === 'youth' && L({ cls: 'opti', index: 0, isPlayer: true, profile: { age: '8-10' } }).build === 'kid' && L({ cls: 'hboat', index: 0, isPlayer: true, profile: { age: '8-10' } }).build === 'youth' && L({ cls: 'hboat', index: 0, isPlayer: true, profile: { age: '18+' } }).build === 'adult' && L({ cls: 'feva', index: 0, isPlayer: true, profile: { age: '18+' } }).build === 'youth' && L({ cls: 'feva', index: 0, isPlayer: true, profile: { age: '8-10' } }).build === 'youth', 'R7 looks: an 18+ player in an Optimist is youth, a kid in an H-boat is youth, an adult in a Feva is youth');
+      // the allowed builds per class over every age and every NPC seed
+      const allow = { opti: ['kid', 'youth'], tera: ['kid', 'youth'], feva: ['youth'], zest: ['youth'], ilca: ['youth'], '29er': ['youth'], hboat: ['youth', 'adult'], j70: ['youth', 'adult'], rib: ['youth', 'adult'] };
+      let badB = 0, badS = 0, badH = 0;
+      for (const cls of Object.keys(allow)) for (let i = 0; i < 4; i++) {
+        for (const age of ['8-10', '11-13', '14-17', '18+', '', undefined, 'x']) { const l = L({ cls, index: i, isPlayer: true, profile: { age } }); if (!allow[cls].includes(l.build)) badB++; if (l.scale < 0.88 - 1e-9 || l.scale > 1.12 + 1e-9) badS++; }
+        for (let n = 0; n < 40; n++) { const l = L({ cls, index: i, sailNo: String(n * 37) }); if (!allow[cls].includes(l.build)) badB++; if (l.scale < 0.95 - 1e-9 || l.scale > 1.05 + 1e-9) badS++; if (!(l.H > 1.1 && l.H < 2.0) || Math.abs(l.H - l.hAnchor * l.scale) > 1e-9) badH++; }
+      }
+      ok(badB === 0 && badS === 0 && badH === 0, 'R7 looks: only the allowed builds per class, the scale within 0.88-1.12 for players and +-5 % for NPCs, a sensible final height (' + badB + '/' + badS + '/' + badH + ' bad)');
+      let thrown = 0;
+      const odd = [{ age: '', avatar: null }, { avatar: null }, null, undefined, 5, 'x', { age: 12, avatar: { skin: 5, hair: null, jacket: [], style: 'mohawk' } }, () => { throw new Error('storage'); }, { get age() { throw new Error('getter'); } }, () => null];
+      for (const p of odd) { try { const l = L({ cls: 'zest', index: 1, isPlayer: true, profile: p, sailNo: '7' }); if (!(l.palette.length === 8 && l.palette.every(c => /^#[0-9a-f]{6}$/.test(c)) && l.H > 1)) thrown++; } catch (e) { thrown++; } }
+      ok(thrown === 0, 'R7 looks: age "" / avatar null / odd and throwing profile sources never throw and fall back to the seeded look (' + odd.length + ' cases)');
+      const fleet = []; for (let b = 0; b < 11; b++) for (let c = 0; c < 4; c++) fleet.push(L({ cls: 'j70', index: c, sailNo: String(1000 + b * 13), trim: ['#1f5fbf', '#e8323c', '#18a957', '#f2a900'][b % 4] }));
+      const keys = new Set(fleet.map(l => l.key)), pal = new Set(fleet.map(l => l.palette.slice(0, 4).join()));
+      ok(fleet.length === 44 && keys.size <= 60 && pal.size < 44, 'R7 looks: an 11-boat J/70 fleet (44 crews) needs ' + keys.size + ' palettes (<= 60), and the clothing palette table is shared (' + pal.size + ' distinct of 44)');
+      ok(Looks.NPC_PALETTES === 48 && new Set(Array.from({ length: 48 }, (_, i) => JSON.stringify(Looks.npcPalette(i, false)))).size === 48, 'R7 looks: the NPC palette table has 48 distinct ids');
+      const fl = S.cacheStats(); ok(fl.materials === 0 && fl.geometries === 0, 'R7 caches: empty before any figure is made');
+      const figs = fleet.map(l => S.createSailor({ look: l })), st = S.cacheStats();
+      const meshes = f => { let m = 0; f.group.traverse(o => { if (o.isMesh) m++; }); return m; };
+      ok(figs.every(f => meshes(f) === 1 && f.handsMesh === null && f.mesh.isSkinnedMesh && f.mesh.userData.sailor === true && !Array.isArray(f.mesh.material)), 'R7 draw calls: every figure is ONE skinned mesh with one material (one draw call), tagged userData.sailor');
+      ok(st.materials === keys.size && st.materials <= 60 && st.programs === 1 && figs.every(f => f.material.customProgramCacheKey() === figs[0].material.customProgramCacheKey()), 'R7 materials: ' + st.materials + ' materials for 44 figures (one per distinct palette, <= 60), one program key');
+      ok(st.materialRefs === 44 && st.geometryRefs === 44 && st.geometries <= 44, 'R7 caches: ' + st.geometries + ' shared geometries for 44 figures, refcounts 44 / 44');
+      figs.slice(0, 20).forEach(f => f.dispose()); const mid = S.cacheStats();
+      ok(mid.materialRefs === 24 && mid.geometryRefs === 24 && figs.slice(20).every(f => f.mesh.geometry.index && f.mesh.geometry.attributes.position.count > 100), 'R7 caches: disposing 20 figures leaves the other 24 usable (refs ' + mid.materialRefs + ')');
+      figs.forEach(f => f.dispose()); figs.forEach(f => f.dispose()); // twice: harmless
+      const z = S.cacheStats(); ok(z.materials === 0 && z.geometries === 0 && z.materialRefs === 0 && z.geometryRefs === 0, 'R7 caches: after every figure is disposed (twice) the refcounts are zero and nothing is cached');
+      const pf = S.createSailor({ look: L({ cls: 'opti', index: 0, isPlayer: true, profile: prof }) });
+      ok(pf.handsMesh && pf.handsMesh.isSkinnedMesh && pf.mesh.layers.isEnabled(1) && !pf.mesh.layers.isEnabled(0) && pf.handsMesh.layers.isEnabled(0) && !pf.handsMesh.layers.isEnabled(1) && pf.handsMesh.skeleton === pf.mesh.skeleton, 'R7 first person: the player figure has a second small mesh (hands) on layer 0 on the same skeleton, the body on layer 1');
+      pf.dispose();
+    }
+    // ghost and dispose isolation between boats, wet look, LOD
+    {
+      const L = Looks.looksFor, look = L({ cls: 'hboat', index: 0, sailNo: '11' });
+      const rootA = new THREE.Group(), rootB = new THREE.Group(), A = S.createSailor({ look }), B = S.createSailor({ look });
+      rootA.add(A.group); rootB.add(B.group);
+      let gd = 0, md = 0; B.mesh.geometry.addEventListener('dispose', () => gd++); B.material.addEventListener('dispose', () => md++);
+      Kit.ghostTree(rootA, true);
+      ok(A.material.transparent === false && A.material.opacity === 1 && B.material.opacity === 1, 'R7 ghost: kit.ghostTree on one boat leaves its sailors (and every other boat\'s) opaque');
+      A.setGhost(true);
+      ok(A.material.transparent && A.material.opacity === 0.5 && A.material.depthWrite === false && B.material.transparent === false && B.material.opacity === 1 && A.material !== B.material, 'R7 ghost: sailor.setGhost(true) ghosts that figure only; the same palette on another boat stays opaque');
+      A.setGhost(false); ok(A.material === B.material, 'R7 ghost: and the opaque material is shared again after setGhost(false)');
+      Kit.disposeTree(rootA);
+      ok(gd === 0 && md === 0 && B.mesh.geometry.attributes.position.count > 100 && S.cacheStats().geometryRefs === 2, 'R7 dispose: kit.disposeTree on one boat frees no sailor geometry or material (the other boat\'s figure keeps both)');
+      A.dispose(); ok(gd === 0 && md === 0 && B.group.parent === rootB, 'R7 dispose: sailor.dispose() of one figure leaves the other\'s geometry and material alive');
+      // wet: monotone, setWet(0) restores the exact palette
+      const lumOf = hex => { const c = new THREE.Color(hex); return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; };
+      const dry = B.palette(); let mono = true, prev = null;
+      for (let k = 0; k <= 8; k++) { B.setWet(k / 8); const p = B.palette(), t = p.reduce((a, h) => a + lumOf(h), 0); if (prev !== null && t > prev + 1e-9) mono = false; prev = t; }
+      ok(mono && prev < dry.reduce((a, h) => a + lumOf(h), 0), 'R7 wet: the palette gets darker monotonically with setWet(k)');
+      B.setWet(0); ok(JSON.stringify(B.palette()) === JSON.stringify(look.palette) && B.material === (() => { const c = S.createSailor({ look }); const m = c.material; c.dispose(); return m; })(), 'R7 wet: setWet(0) restores the exact palette and the dry material');
+      B.setLod(1); const t1 = B.mesh.geometry.userData.triangles; B.setLod(2); const t2 = B.mesh.geometry.userData.triangles; B.setLod(3); const hid = !B.group.visible; B.setLod(0);
+      ok(t1 <= 600 && t2 <= 160 && hid && B.group.visible && B.mesh.geometry.userData.triangles <= 1800 && B.mesh.geometry.userData.triangles > t1, 'R7 LOD: setLod swaps the geometry (' + B.mesh.geometry.userData.triangles + ' / ' + t1 + ' / ' + t2 + ' triangles), 3 hides the figure');
+      B.dispose();
+      ok(S.cacheStats().geometries === 0 && S.cacheStats().materials === 0, 'R7 caches: all freed again');
+      const Pq = Qm.PRESETS;
+      ok(JSON.stringify(Pq.high.sailors) === '{"lod0":30,"lod1":80,"lod2":160}' && Pq.med.sailors.lod0 === 15 && Pq.med.sailors.lod1 === 50 && Pq.med.sailors.lod2 === 120 && Pq.low.sailors.lod0 === 0, 'R7 quality: sailors thresholds per preset (high 30/80/160, med 15/50/120, low none)');
+      const lf = S.lodFor;
+      ok(lf(10, Pq.high) === 0 && lf(30, Pq.high) === 0 && lf(31, Pq.high) === 1 && lf(80, Pq.high) === 1 && lf(150, Pq.high) === 2 && lf(161, Pq.high) === 3 && lf(16, Pq.med) === 1 && lf(121, Pq.med) === 3 && lf(5, Pq.low) === 3 && lf(500, Pq.high, true) === 0 && lf(500, Pq.med, true) === 0 && lf(1, Pq.low, true) === 1, 'R7 LOD: distance -> LOD per preset (design 8.8), the player ignores distance (LOD 0 at high / med, 1 at low), no AI crews at low');
+    }
+    // the anchor contract and the poses
+    {
+      const A = S.newAnchors(), Rr = Rig.createBodyPoser(Rig.OPTI_BODY);
+      const b = { tack: 'starboard', hike: 0.8, rudder: 0.4, boom: -0.5, jibAng: 0.6, throttle: 0.5 };
+      for (let i = 0; i < 60; i++) Rr.pose(b, 0.05);
+      const p = Rr.pose(b, 0.05);
+      const R = { boom: 3.4, boomY: 1.5, mastZ: -1.45, jib: { foot: 2.5, tackY: 0.75, stayZ: -3.7 } };
+      const view = { poser: p, tiller: { y: 0.88, z: 3.7, len: 1.6 }, jibSt: { boom: 0.6 }, trap: { hook: { x: 1, y: 0.8, z: 0 }, hounds: { x: 0, y: 4.8, z: -1 } }, rail: { x: 0.9, y: 0.7 }, rib: { wheel: [0, 0.93, 0.26], lever: [0.3, 0.86, 0.12] }, mastFoot: [0, 0.3, -1.45], hoist: 0.5 };
+      const A2 = S.poseAnchors(b, view, R, A);
+      const all = ['tillerEnd', 'tillerGrip', 'sheetHand', 'tillerHand', 'jibClew', 'jibClew2', 'jibHand', 'jibHand2', 'boomHand', 'trapGrip', 'trapHook', 'lifeline', 'wheelL', 'wheelR', 'throttle', 'halyard', 'hip', 'head', 'shF', 'shA'];
+      ok(A2 === A && all.every(k => finV(A[k])) && A.foot.every(finV) && A.knee.every(finV) && A.hipA.every(finV), 'R7 anchors: poseAnchors fills the given object (no new one) and every target is finite');
+      const th = 0.4 * 0.55, zl = -1.6 + 0.1;
+      ok(Math.abs(A.tillerEnd.x - zl * Math.sin(th)) < 1e-9 && Math.abs(A.tillerEnd.z - (3.7 + zl * Math.cos(th))) < 1e-9 && Math.abs(A.tillerEnd.y - 0.88) < 1e-9, 'R7 anchors: tillerEnd follows b.rudder about the rudder post (the end swings to x = ' + A.tillerEnd.x.toFixed(3) + ')');
+      ok(Math.abs(A.boomHand.x - Math.sin(-0.5) * 0.45 * 3.4) < 1e-9 && Math.abs(A.boomHand.z - (-1.45 + Math.cos(-0.5) * 0.45 * 3.4)) < 1e-9 && Math.abs(A.boomHand.y - (1.5 - 0.02)) < 1e-9, 'R7 anchors: boomHand is 0.45 along the boom from b.boom and R.boomY');
+      ok(Math.abs(A.jibClew.x - Math.sin(0.6) * 2.5) < 1e-9 && Math.abs(A.jibClew.z - (-3.7 + Math.cos(0.6) * 2.5)) < 1e-9, 'R7 anchors: jibClew from the jib sheet angle and the jib row');
+      ok(Math.abs(Math.hypot(A.trapGrip.x - A.trapHook.x, A.trapGrip.y - A.trapHook.y, A.trapGrip.z - A.trapHook.z) - 0.5) < 1e-9 && A.trapGrip.y > A.trapHook.y, 'R7 anchors: trapGrip sits 0.5 m up the wire from trapHook');
+      ok(Math.abs(A.lifeline.x - 0.9 * p.sg) < 1e-9 && Math.abs(A.lifeline.z - p.hip.z) < 1e-9 && Math.abs(A.halyard.y - (0.3 + 1.1 + 0.35 * 0.5)) < 1e-9 && A.throttle.y > 0.86 && A.wheelL.x < 0 && A.wheelR.x > 0, 'R7 anchors: lifeline, halyard (raised by the hoist), RIB wheel and throttle');
+      const src = f => f.toString();
+      ok(!/\bnew\b|\.clone\(|\.concat\(|\.map\(|\.slice\(/.test(src(S.poseAnchors)) && !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(IK.solveTwoBone)) && !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(IK.solveFigure)) && !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(S.helmHike)) && !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(S.railSit)), 'R7 anchors / IK / poses: poseAnchors, solveTwoBone, solveFigure, helmHike and railSit allocate nothing (no new, clone, map, slice in the source)');
+      // the pose library
+      ok(Object.keys(S.POSES).join() === 'helmHike,railSit,crewSide,trapeze,bowHoist,crossing,floating,ribStand,ribSit,outboardSit' && S.POSES.helmHike.status === 'ready' && S.POSES.railSit.status === 'ready' && S.poseFor('trapeze', A, b, {}, S.newTargets(), S.newPoseState(), 0.05) === null, 'R7 poses: the library lists all ten named poses of 8.7; helmHike and railSit are built, the others (R8) return null');
+      // helmHike on the Optimist and railSit on a rail seat: targets finite, hands within 4 cm (the grip read back from the bones), no NaN over hike x rudder x boom
+      const cases = [
+        { name: 'opti helmHike', cls: 'opti', kind: 'helmHike', spec: Rig.OPTI_BODY, view: { tiller: { y: 0.38, z: 1.0, len: 0.75 } }, R: { boom: 1.4, boomY: 0.6, mastZ: -0.3 } },
+        { name: 'hboat helm railSit', cls: 'hboat', kind: 'railSit', spec: Kit.railBody({ hipX: 0.75, hipDx: 0.05, hipY: 0.74, z: 1.5, headX: 0.55, headDx: 0.2, headY: 1.55, headDy: -0.1, headZ: 1.45, headDz: 0.05, soleY: 0.3, sheet: { x: 0.28, dx: 0.05, y: 1.05, z: 1.1 }, tiller: { x: 0.28, dx: 0.1, y: 0.98, z: 1.85 } }), view: { tiller: { y: 0.88, z: 3.7, len: 1.6 } }, R, idx: 0 },
+        { name: 'hboat jibman railSit', cls: 'hboat', kind: 'railSit', spec: Kit.railBody({ hipX: 0.92, hipDx: 0.04, hipY: 0.74, z: 0.5, headX: 0.84, headDx: 0.1, headY: 1.38, soleY: 0.3, sheet: { x: 0.5, dx: 0.05, y: 0.98, z: 0.2 } }), view: { jibSt: { boom: 0.5 } }, R, idx: 1 },
+      ];
+      for (const c of cases) {
+        const look = Looks.looksFor({ cls: c.cls, index: c.idx || 0, sailNo: '3' }), sl = S.createSailor({ look }), poser = Rig.createBodyPoser(c.spec), Tg = S.newTargets(), st = S.newPoseState(), An = S.newAnchors();
+        let nan = 0, n = 0, worst = 0, headDrift = 0;
+        const grip = side => { const hb = sl.bones['hand' + side], wp = hb.getWorldPosition(new THREE.Vector3()), d = new THREE.Vector3(0, -1, 0).transformDirection(hb.matrixWorld); return wp.addScaledVector(d, 0.5 * sl.rig.bd.hand * sl.scale); };
+        for (const hike of [0, 0.5, 1]) for (const tack of ['starboard', 'port']) for (const rud of [-0.6, 0, 0.6]) for (const boom of [-0.8, 0.8]) {
+          const bb = { tack, hike, rudder: rud, boom, heel: 0.1 * hike, trim: 1 - Math.abs(boom) * 0.5 }, pv = Object.assign({}, c.view);
+          let pp; for (let i = 0; i < 40; i++) pp = poser.pose(bb, 0.05);
+          pv.poser = pp; S.poseAnchors(bb, pv, c.R, An);
+          for (let i = 0; i < 8; i++) { S.poseFor(c.kind, An, bb, look, Tg, st, 0.05); sl.setPose(Tg, 0.05); }
+          sl.group.updateMatrixWorld(true); n++;
+          const bad = [Tg.hip, Tg.head, ...Tg.hand, ...Tg.foot, ...Tg.knee].some(v => !finV(v)) || !fin(Tg.yaw) || !fin(Tg.lookYaw);
+          let finiteBones = true; sl.group.traverse(o => { if (o.isBone && !(fin(o.matrixWorld.elements[12]) && fin(o.matrixWorld.elements[13]))) finiteBones = false; });
+          if (bad || !finiteBones) nan++;
+          for (let i = 0; i < 2; i++) if (Tg.handOn[i]) { const g = grip(i ? 'R' : 'L'); worst = Math.max(worst, Math.hypot(g.x - Tg.hand[i].x, g.y - Tg.hand[i].y, g.z - Tg.hand[i].z)); }
+          sl.group.updateMatrixWorld(true);
+          { const hb = sl.bones.head, c = new THREE.Vector3(0, 0.5 * sl.rig.bd.head, 0).applyMatrix4(hb.matrixWorld); headDrift = Math.max(headDrift, Math.hypot(Tg.head.x - c.x, Tg.head.y - c.y, Tg.head.z - c.z)); }
+        }
+        console.log('     R7 pose ' + c.name + ': ' + n + ' states, worst hand-to-target ' + (worst * 100).toFixed(1) + ' cm, head anchor drift ' + (headDrift * 100).toFixed(1) + ' cm');
+        ok(nan === 0, 'R7 poses: ' + c.name + ' over hike x tack x rudder x boom (' + n + ' states): all targets and bones finite');
+        ok(worst <= 0.04, 'R7 poses: ' + c.name + ': the hands reach their anchors within 4 cm (worst ' + (worst * 100).toFixed(2) + ' cm)');
+        ok(headDrift <= 0.45, 'R7 poses: ' + c.name + ': the head stays within 45 cm of its anchor (torso lean limit 0.6 torso lengths; worst ' + (headDrift * 100).toFixed(1) + ' cm; retune in R8 if it shows)');
+        sl.dispose();
+      }
+      // no network, no assets in the sailor sources
+      const srcs = ['index', 'skeleton', 'body', 'looks', 'ik', 'poses'].map(f => read('view3d/sailors/' + f + '.js')).join('\n');
+      ok(!/\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|new Image|TextureLoader|GLTFLoader|FBXLoader|OBJLoader|\bimport\s*\(|https?:\/\//.test(srcs), 'R7 hard rules: the sailor sources make no network call, load no model or texture and import only local modules');
+      ok(!/Math\.random|Date\.now|performance\.now/.test(srcs.replace(/\/\/[^\n]*/g, '')), 'R7 looks: nothing in sailors/ reads Math.random or the clock');
+    }
   }
 
   // ---- draw-cost budget skeleton (grows with every mode step): the base race scene sets the bar
