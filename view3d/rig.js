@@ -95,19 +95,29 @@ export function hikeBody(o) {
   const Lg = (o.legR || 1.12) * D * (o.bend || 0.97), hx1 = hx + hdx, hy1 = hy + hdy, strapX = o.strapX == null ? 0.05 : o.strapX;
   const foot1 = o.foot1 || o.foot0.map((f, i) => {
     const dy = hy1 - (f[1] + 0.05), dz = z - f[2], dh = Math.sqrt(Math.max(0, Lg * Lg - dy * dy)), dxx = Math.sqrt(Math.max(0, dh * dh - dz * dz));
-    return [Math.min(f[0], Math.max(strapX + 0.1 * i, hx1 - dxx)), f[1], f[2]];
+    return [Math.min(f[0], Math.max(strapX + 0.04 * i, hx1 - dxx)), f[1], f[2]];
   });
   const knee1 = o.knee1 || foot1.map((f, i) => [(hx1 + f[0]) / 2, (hy1 + f[1]) / 2 + 0.2, (z + f[2]) / 2 - 0.06 + 0.1 * i]);
-  const kk = f => 0.5 * D * f;
-  const hand = (f, inb, dzz, dyy) => ({ x: hx + kk(f) * Math.sin(l0) - inb, dx: kk(f) * (Math.sin(l1) - Math.sin(l0)) + hdx, y: hy + kk(f) * Math.cos(l0) + dyy, dy: kk(f) * (Math.cos(l1) - Math.cos(l0)) + hdy, z: z + dzz });
+  const hand = (L0, a0, L1, a1, dzz) => shoulderHand({ hx, hy, hdx, hdy, z, D, l0, l1 }, L0, a0, L1, a1, dzz);
   return {
     head: { x: hx + D * Math.sin(l0), dx: D * (Math.sin(l1) - Math.sin(l0)) + hdx, y: hy + D * Math.cos(l0), dy: D * (Math.cos(l1) - Math.cos(l0)) + hdy, z, dz: o.headDz == null ? 0.05 : o.headDz },
     hip: { x: hx, dx: hdx, y: hy, dy: hdy, z },
-    sheet: o.sheet || hand(0.65, 0.1, -0.2, 0), tiller: o.tiller || hand(0.55, 0.05, -0.1, 0),
+    sheet: o.sheet || hand(0.62, 66, 0.72, 40, -0.24), tiller: o.tiller || hand(0.58, 70, 0.68, 46, -0.06),
     knee: o.knee0, foot: o.foot0, kneeD: d(o.knee0, knee1), footD: d(o.foot0, foot1),
     hipOff: [[0, 0, -0.1], [0, 0, 0.12]],
     shF: [-0.12, -0.3, -0.12], shA: [-0.02, -0.3, 0.18], vest: [0.05, -0.38, 0.02], lean: o.lean || [0.3, 0.6], duck: o.duck == null ? 0.3 : o.duck, dip: o.dip == null ? 0.2 : o.dip,
   };
+}
+
+/**
+ * S1 (review 2): a hand point that hangs from the shoulder like a real sailor's: the arm points inboard and DOWN (gravity), never up to the chest or the head. g = { hx, hy (the hip at hike 0), hdx, hdy (the hip slide to hike 1), z, D (hip-to-eye), l0, l1 (the torso
+ * lean from the vertical at hike 0 and 1, radians, + out) }. The point is the shoulder (0.8 of the torso up the spine) plus an arm of L x D metres at angle a degrees below the horizontal towards the inboard side, with the fore-aft offset dzz (the sheet forward, the
+ * tiller extension beside the hip): at hike 0 the hands rest low in the lap, at full hike the arms are nearly straight and the forearm below the elbow. Returns a spec hand { x, dx, y, dy, z } (x multiplied by the side, dx / dy the change at hike 1).
+ */
+export function shoulderHand(g, L0, a0, L1, a1, dzz) {
+  const at = (l, hs, hsy, L, an) => [g.hx + hs + g.D * 0.8 * Math.sin(l) - Math.sqrt(Math.max(0.0025, (L * Math.cos(an)) ** 2 - dzz * dzz)), g.hy + hsy + g.D * 0.8 * Math.cos(l) - L * Math.sin(an)];
+  const p0 = at(g.l0, 0, 0, L0 * g.D, rad(a0)), p1 = at(g.l1, g.hdx, g.hdy, L1 * g.D, rad(a1));
+  return { x: p0[0], dx: p1[0] - p0[0], y: p0[1], dy: p1[1] - p0[1], z: g.z + dzz };
 }
 
 /** Body spec of the Optimist: a kid sitting on the side deck of the 1.1 m wide hull (half beam 0.55 and sheer 0.31 at z = 0.42), the feet under the strap. Every point is boat-local metres; `x` is multiplied by the side (+1 starboard, -1 port),

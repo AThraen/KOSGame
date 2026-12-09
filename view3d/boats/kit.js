@@ -13,7 +13,7 @@
 //   railBody(o) trapezePose(...) prism(...) finKeel(...) railBox(...)   keelboat and crew helpers (M3)
 // Boat-local frame: origin mid-hull on the waterline, -Z = bow, +X = starboard, +Y = up.
 import * as THREE from '../vendor/three.module.min.js';
-import { stretch, hullPose, sailState, createCockpitBody, createBodyPoser } from '../rig.js';
+import { stretch, hullPose, sailState, createCockpitBody, createBodyPoser, shoulderHand } from '../rig.js';
 import { createSailor, looksFor, poseAnchors, newAnchors, newTargets, newPoseState, helmHike, railSit, crewSide, crossing, trapeze, bowHoist, floating, waveCoupling, lodFor, beyondCrew } from '../sailors/index.js';
 
 // The classes whose crews are skinned sailors (R8a dinghies, R8b the 29er, hboat and j70, R8c the player's own body in first person too); the RIB and the Optimist build their own sailors (boats/rib.js, opti.js).
@@ -489,11 +489,12 @@ export function railSitBody(o) {
   const knee0 = [[hx - 0.3, hy + 0.12, z - 0.25], [hx - 0.34, hy + 0.12, z - 0.05]], foot0 = [[hx - 0.56, sole, z - 0.3], [hx - 0.6, sole, z - 0.1]];
   const knee1 = [[o.hb + 0.14, hy + 0.02, z - 0.15], [o.hb + 0.16, hy + 0.02, z + 0.05]], foot1 = [[o.hb + 0.2, o.sy - 0.3, z - 0.22], [o.hb + 0.24, o.sy - 0.32, z - 0.02]];
   const d = (p, q) => p.map((v, i) => [q[i][0] - v[0], q[i][1] - v[1], q[i][2] - v[2]]);
+  const g = { hx, hy, hdx: o.hipDx == null ? 0.04 : o.hipDx, hdy: -0.01, z, D, l0, l1 };
   return Object.assign({
     head: { x: hx + D * Math.sin(l0), dx: D * (Math.sin(l1) - Math.sin(l0)), y: hy + D * Math.cos(l0), dy: D * (Math.cos(l1) - Math.cos(l0)), z: z, dz: 0.05 },
     hip: { x: hx, dx: o.hipDx == null ? 0.04 : o.hipDx, y: hy, dy: -0.01, z },
-    sheet: o.sheet || { x: hx - 0.1, dx: 0.12, y: hy + 0.36, z: z - 0.36 }, // the hands stay near the seat: the torso leans out and an arm is 0.6 m
-    tiller: o.tiller || { x: hx - 0.2, dx: 0.1, y: hy + 0.3, z: z },
+    // S1 (review 2): the hands hang from the shoulder, low and in front of the hips (the sheet at lap height forward of the seat, the tiller beside the hip), never up at the chest or the face
+    sheet: o.sheet || shoulderHand(g, 0.58, 56, 0.7, 32, -0.28), tiller: o.tiller || shoulderHand(g, 0.54, 62, 0.66, 38, -0.04),
     knee: knee0, foot: foot0, kneeD: d(knee0, knee1), footD: d(foot0, foot1),
     kind: o.kind || 'rail', hoistZ: o.hoistZ, dip: o.dip == null ? 0.1 : o.dip,
   }, BODY_COMMON);

@@ -16,15 +16,15 @@ export const ROW = {
   jib: { foot: 1.6, luff: 3.0, headX: 0.04, headH: 3.0, tackY: 0.52, stayZ: -1.72, rake: 0.34 },
   kite: { kind: 'asym', area: 8.0, sprit: 0.9 },
   crew: [{ role: 'helm', seat: 'side deck, aft', hike: 'strap' }, { role: 'crew', seat: 'side deck, forward (bow to hoist)', hike: 'strap' }],
-  eye: { h0: [0.56906, 1.039634, 0.95], h1: [1.159627, 0.805673, 1] },
+  eye: { h0: [0.56906, 1.039634, 0.95], h1: [1.199627, 0.805673, 1] },
 };
 
 const BODY = hikeBody({
-  hb: 0.68, sy: 0.34, z: 0.95, D: 0.6, l0: -2, l1: 50, legR: 1.15,
+  hb: 0.68, sy: 0.34, z: 0.95, D: 0.6, l0: -2, l1: 50, legR: 1.25, hipDx: 0.15, strapX: 0.0,
   knee0: [[0.36, 0.53, 0.88], [0.46, 0.53, 0.92]], foot0: [[0.2, -0.04, 0.92], [0.32, -0.04, 0.96]],
 });
 const CREW = hikeBody({
-  hb: 0.7, sy: 0.335, z: -0.1, D: 0.6, l0: -2, l1: 50, legR: 1.15,
+  hb: 0.7, sy: 0.335, z: -0.1, D: 0.6, l0: -2, l1: 50, legR: 1.25, hipDx: 0.15, strapX: 0.0,
   knee0: [[0.38, 0.53, -0.17], [0.48, 0.53, -0.13]], foot0: [[0.22, -0.04, -0.19], [0.34, -0.04, -0.15]],
 });
 

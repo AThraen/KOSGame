@@ -21,7 +21,7 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 const V = () => ({ x: 0, y: 0, z: 0 });
 const set = (v, x, y, z) => { v.x = x; v.y = y; v.z = z; return v; };
-const PUMP = V();
+const PUMP = V(), SH2 = V();
 const cp = (d, s) => { d.x = s.x; d.y = s.y; d.z = s.z; return d; };
 
 export function newAnchors() {
@@ -34,7 +34,7 @@ export function newAnchors() {
 /** The targets of the IK (sailors/ik.js solveFigure): positions in boat-local metres. hand[i] / foot[i] / knee[i]: i = 0 the figure's left, 1 its right. */
 export function newTargets() {
   return {
-    yaw: 0, hip: V(), head: V(), arch: 0.3, lookYaw: 0, lookPitch: 0, chestRoll: 0, headRoll: 0, headPitch: 0, ponyDrive: 0, elbowOut: 0.6, poleK: 0, footYaw: 0,
+    yaw: 0, hip: V(), head: V(), arch: 0.3, lookYaw: 0, lookPitch: 0, chestRoll: 0, headRoll: 0, headPitch: 0, headUp: 0.35, ponyDrive: 0, elbowOut: 0.6, poleK: 0, footYaw: 0,
     hand: [V(), V()], handOn: [false, false], foot: [V(), V()], knee: [V(), V()], kneeOn: [false, false],
   };
 }
@@ -64,7 +64,7 @@ export function poseAnchors(b, view, R, out) {
     set(out.jibClew, sa * J.foot, cy, J.stayZ + ca * J.foot);
     set(out.jibClew2, sa * (J.foot - 0.12), cy - 0.02, J.stayZ + ca * (J.foot - 0.12));
     // the sheet runs from the clew to the crew: the hands hold it 0.2 and 0.45 m from the crew's own sheet point towards the clew (the clew itself is out of any sitting sailor's reach)
-    if (p) { const dx = out.jibClew.x - p.sheetHand.x, dy = out.jibClew.y - p.sheetHand.y, dz = out.jibClew.z - p.sheetHand.z, l = Math.hypot(dx, dy, dz) || 1, k1 = Math.min(l, 0.1) / l, k2 = Math.min(l, 0.28) / l; set(out.jibHand, p.sheetHand.x + dx * k1, p.sheetHand.y + dy * k1, p.sheetHand.z + dz * k1); set(out.jibHand2, p.sheetHand.x + dx * k2, p.sheetHand.y + dy * k2, p.sheetHand.z + dz * k2); } else { cp(out.jibHand, out.jibClew); cp(out.jibHand2, out.jibClew2); }
+    if (p) { const dx = out.jibClew.x - p.sheetHand.x, dy = out.jibClew.y - p.sheetHand.y, dz = out.jibClew.z - p.sheetHand.z, l = Math.hypot(dx, dy, dz) || 1, k1 = Math.min(l, 0.05) / l, k2 = Math.min(l, 0.16) / l; set(out.jibHand, p.sheetHand.x + dx * k1, p.sheetHand.y + dy * k1 - 0.14, p.sheetHand.z + dz * k1); set(out.jibHand2, p.sheetHand.x + dx * k2, p.sheetHand.y + dy * k2 - 0.22, p.sheetHand.z + dz * k2); } else { cp(out.jibHand, out.jibClew); cp(out.jibHand2, out.jibClew2); }
   }
   has.boomHand = !!(R && R.boom);
   if (R && R.boom) { const a = b.boom || 0, d = 0.45 * R.boom; set(out.boomHand, Math.sin(a) * d, R.boomY - 0.02, R.mastZ + Math.cos(a) * d); }
@@ -136,7 +136,7 @@ export function helmHike(T, A, b, look, st, dt) {
   legs(T, A);
   glance(T, st, s * 0.35, -s * 0.3, 9);
   T.ponyDrive = clamp((b.heel || 0) * 2 + (b.rudder || 0) * 0.5, -1, 1);
-  T.elbowOut = 0.2; T.poleK = 1; T.footYaw = 0;
+  T.elbowOut = 0.04; T.poleK = 1; T.footYaw = 0; T.headUp = 0.35 - 0.35 * hike; // S1: the head stays upright whatever the lean: the face looks level at the luff and the waves, not at the sky
   return T;
 }
 
@@ -164,7 +164,7 @@ export function limitReach(T, look, kReach) {
 export function crewSide(T, A, b, look, st, dt) {
   const s = A.sg, hike = clamp(A.hike || 0, 0, 1);
   st.t += dt;
-  T.yaw = -s * 0.2;
+  T.yaw = -s * (0.4 + 1.15 * sstep(0, 0.7, hike)); // S1 (review 2): like the helm, the crew turns inboard with the hike so the lean is a lean BACK with level shoulders
   cp(T.hip, A.hip); cp(T.head, A.head);
   T.arch = 0.35 + 0.45 * hike;
   if (A.has.jibClew) twoHands(T, A.jibHand, A.jibHand2); else twoHands(T, A.sheetHand, A.tillerHand);
@@ -172,7 +172,7 @@ export function crewSide(T, A, b, look, st, dt) {
   limitReach(T, look);
   glance(T, st, s * 0.15, -s * 0.5, 6);
   T.ponyDrive = clamp((b.heel || 0) * 2, -1, 1);
-  T.elbowOut = 0.25; T.poleK = 1; T.footYaw = 0;
+  T.elbowOut = 0.04; T.poleK = 1; T.footYaw = 0; T.headUp = 0.35 - 0.3 * hike;
   return T;
 }
 
@@ -218,23 +218,23 @@ export function crossing(T, A, b, look, st, dt) {
 export function railSit(T, A, b, look, st, dt) {
   const s = A.sg, hike = clamp(A.hike || 0, 0, 1), role = st.role || (look && look.index === 0 ? 'helm' : look && look.index === 1 ? 'jib' : 'third');
   st.t += dt;
-  T.yaw = -s * (0.12 + 0.7 * hike); // light wind: facing forward and a little inboard; hiking: turned inboard so the lean out is a lean back against the lifeline (level shoulders), not a lean forward over the side
+  T.yaw = -s * (0.05 + 0.25 * hike); // S1 (review 2): facing forward and only a little inboard (15 degrees at full hike): the torso leans straight out against the lifeline, it never turns aft-diagonal into the next sailor's space
   cp(T.hip, A.hip); cp(T.head, A.head);
   T.arch = 0.5 + 0.3 * hike;
   if (role === 'helm' && A.has.tillerEnd) twoHands(T, A.tillerGrip, A.sheetHand);
   else if (role === 'jib' && A.has.jibClew) twoHands(T, A.jibHand, A.jibHand2);
-  else if (A.has.lifeline) { set(PUMP, A.lifeline.x, A.lifeline.y, A.lifeline.z + 0.18); twoHands(T, A.lifeline, PUMP); }
+  else if (A.has.lifeline) { const ly = Math.min(A.lifeline.y, A.hip.y + 0.14); set(SH2, A.lifeline.x, ly, A.lifeline.z); set(PUMP, A.lifeline.x, ly, A.lifeline.z + 0.18); twoHands(T, SH2, PUMP); } // S1: both hands on the lifeline or deck edge beside the hips, never up at the face
   else twoHands(T, A.sheetHand, A.tillerHand);
   legs(T, A);
   if (role !== 'helm') limitReach(T, look, role === 'jib' ? 0.78 : REACH_K); // the jib sheet a hiking trimmer holds can lie further than an arm (the hand then holds it as near as the arm allows); the helm's tiller and sheet are within the IK's reach
   glance(T, st, s * 0.12, role === 'jib' ? -s * 0.5 : -s * 0.3, role === 'jib' ? 5 : 9);
   T.ponyDrive = clamp((b.heel || 0) * 1.5, -1, 1);
-  T.elbowOut = 0.25; T.poleK = 1; T.footYaw = 0;
+  T.elbowOut = 0.06; T.poleK = 1; T.footYaw = 0; T.headUp = 0.35 - 0.2 * hike;
   return T;
 }
 
 // ------------------------------------------------------------------ trapeze, bowHoist, floating (R8b)
-const TB = newTargets(), SH2 = V();
+const TB = newTargets();
 const mix = (a, c, w) => { a.x += (c.x - a.x) * w; a.y += (c.y - a.y) * w; a.z += (c.z - a.z) * w; };
 const BO = { bd: BUILDS.youth, sc: 1 };
 const bodyOf = look => { BO.bd = (look && BUILDS[look.build]) || BUILDS.youth; BO.sc = look && look.H ? look.H / BO.bd.Hreal : 1; return BO; }; // a shared record: allocation-free
@@ -254,7 +254,7 @@ export function trapeze(T, A, b, look, st, dt) {
   set(SH2, hk.x + dr.x * 0.15, hk.y + dr.y * 0.15, hk.z + dr.z * 0.15);
   const jx = A.has.jibClew ? A.jibHand.x - hk.x : -s, jz = A.has.jibClew ? A.jibHand.z - hk.z : -0.3, jl = Math.hypot(jx, jz) || 1;
   set(PUMP, hk.x + jx / jl * 0.3, hk.y - 0.08, hk.z + jz / jl * 0.12);
-  T.yaw += (-s * 0.9 - T.yaw) * w; T.arch += (0.45 - T.arch) * w; T.elbowOut += (0.45 - T.elbowOut) * w; T.poleK += (0.7 - T.poleK) * w;
+  T.yaw += (-s * 0.55 - T.yaw) * w; T.arch += (0.45 - T.arch) * w; T.elbowOut += (0.45 - T.elbowOut) * w; T.poleK += (0.7 - T.poleK) * w;
   T.lookYaw += (0 - T.lookYaw) * w; T.lookPitch += (0.1 - T.lookPitch) * w; T.ponyDrive += (0 - T.ponyDrive) * w;
   for (let i = 0; i < 2; i++) {
     const t = i === inb ? SH2 : PUMP, h = T.hand[i];
@@ -286,7 +286,7 @@ export function bowHoist(T, A, b, look, st, dt) {
     set(T2.knee[i], hx + sg * gap, kneeY + 0.02, hz + 0.02);
     set(T2.foot[i], hx + sg * gap, deck + 0.05 * sc, hz - (bd.shin + bd.ankle) * sc * 0.92);
     const pull = 0.09 * Math.sin(st.t * 6 + i * Math.PI);
-    set(T2.hand[i], A.halyard.x + sg * 0.05, A.halyard.y - 0.3 + pull * Math.min(1, A.hoist * 2), A.halyard.z + 0.02);
+    set(T2.hand[i], A.halyard.x + sg * 0.05, deck + (0.6 + 0.08 * A.hoist) * sc + pull * Math.min(1, A.hoist * 2), A.halyard.z + 0.04); // S1: hand over hand on the halyard at chest height (below the shoulder, well clear of the face)
   }
   st.t += dt;
   T.yaw += (T2.yaw - T.yaw) * w; T.arch += (T2.arch - T.arch) * w; T.elbowOut += (T2.elbowOut - T.elbowOut) * w;

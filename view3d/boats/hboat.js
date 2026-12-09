@@ -22,8 +22,8 @@ export const ROW = {
 const BODY = railSitBody({
   hb: 1.02, sy: 0.6, z: 1.5, D: 0.7, l1: 24, sole: 0.3,
 });
-const JIBMAN = railSitBody({ hb: 1.09, sy: 0.62, z: 0.5, D: 0.7, l1: 34, sole: 0.3 });
-const THIRD = railSitBody({ hb: 1.06, sy: 0.63, z: -0.6, D: 0.7, l1: 34, sole: 0.5 });
+const JIBMAN = railSitBody({ hb: 1.09, sy: 0.62, z: 0.5, D: 0.7, l1: 26, sole: 0.3 });
+const THIRD = railSitBody({ hb: 1.06, sy: 0.63, z: -0.6, D: 0.7, l1: 26, sole: 0.5 });
 
 const M = {
   id: 'hboat', rail: { x: 0.98, y: 0.88, z0: -1.3, z1: 0.7 }, L: 8.28, B: 2.18, row: ROW, body: BODY, crews: [JIBMAN, THIRD], keelboat: true, kiteColor: 0xe9d24a, kiteE1: [4.2, 0, 0.9], kiteRoach: { leech: 0.2, foot: 0.18 }, poleLen: 2.4, poleY: 1.4,

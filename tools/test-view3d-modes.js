@@ -573,7 +573,7 @@ async function partA() {
       globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => gS1 }) };
       const optiMod = await loadEsm('view3d/boats/opti.js');
       const mods = Object.assign({ opti: optiMod }, modules);
-      const arm = [], tr = [], kb = [], tz = [];
+      const arm = [], tr = [], kb = [], tz = [], fup = [], hh = [], gaze = [], knee = [], t29 = [];
       const P3 = (f, nm, inv) => f.bones[nm].getWorldPosition(new T3.Vector3()).applyMatrix4(inv);
       for (const id of ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70']) for (const hike of [0, 0.5, 1]) {
         const bb = Object.assign(mkBoat(id), { hike }), vv = mods[id].build(null, { boat: bb, isPlayer: id !== 'opti' });
@@ -582,6 +582,21 @@ async function partA() {
         const inv = vv.root.matrixWorld.clone().invert(), figs = (vv.info.sailorFigs ? vv.info.sailorFigs().map(f => f.sailor) : []);
         if (vv.info.cockpitSailor) figs.unshift(vv.info.cockpitSailor); else if (!figs.length && vv.info.sailor) figs.push(vv.info.sailor);
         const pts = figs.map(f => { const o = {}; for (const n of ['pelvis', 'neck', 'head', 'upperArmL', 'foreArmL', 'handL', 'upperArmR', 'foreArmR', 'handR']) o[n] = P3(f, n, inv); return o; });
+        const isCrew29 = (n) => id === '29er' && n === pts.length - 1, isBow = (n) => id === 'j70' && n === pts.length - 1;
+        pts.forEach((q, n) => { // S1 review 2: forearm below the elbow along the torso, hands clear of the sailor's own head and (rail crew) below the shoulder, level gaze, open knees
+          const upv = q.neck.clone().sub(q.pelvis).normalize(), tag = id + ' ' + hike + ' #' + n;
+          for (const S of ['L', 'R']) {
+            const fore = q['hand' + S].clone().sub(q['foreArm' + S]);
+            if (hike >= 0.5 && !isCrew29(n) && id !== 'hboat' && id !== 'j70') fup.push({ tag: tag + S, v: fore.dot(upv) });
+            if (!isCrew29(n) && !isBow(n)) hh.push({ tag: tag + S, head: q.head.distanceTo(q['hand' + S]), below: q['upperArm' + S].y - q['hand' + S].y, rail: id === 'hboat' || id === 'j70' });
+          }
+          if (hike === 1 && !isCrew29(n) && !isBow(n) && !(id === 'j70' || id === 'hboat')) {
+            const hd = figs[n].bones.head, fwd = new T3.Vector3(0, 0, -1).applyQuaternion(hd.getWorldQuaternion(new T3.Quaternion())).transformDirection(inv); // the face direction in boat-local space
+            gaze.push({ tag, el: Math.asin(Math.max(-1, Math.min(1, fwd.y))) * 180 / Math.PI });
+          }
+        });
+        if (hike === 1 && ['ilca', 'zest', 'feva', '29er'].includes(id)) for (const S of ['L', 'R']) { const T = figs[0].bones, th = P3(figs[0], 'thigh' + S, inv), sh = P3(figs[0], 'shin' + S, inv), ft = P3(figs[0], 'foot' + S, inv); knee.push({ tag: id + S, v: 180 - sh.clone().sub(th).angleTo(ft.clone().sub(sh)) * 180 / Math.PI }); }
+        if (id === '29er' && hike === 1) { const c = pts[pts.length - 1], hm = pts[0]; t29.push({ head: c.head.distanceTo(hm.head), footX: Math.abs(P3(figs[figs.length - 1], 'footL', inv).x), rakeZ: Math.abs(c.head.z - P3(figs[figs.length - 1], 'footL', inv).z), outX: Math.abs(c.head.x - P3(figs[figs.length - 1], 'footL', inv).x), hmFoot: pts[0].pelvis.z }); }
         pts.forEach((q, n) => {
           const up = q.neck.clone().sub(q.pelvis).normalize(), lat = q.upperArmR.clone().sub(q.upperArmL).normalize();
           for (const S of ['L', 'R']) {
@@ -594,24 +609,31 @@ async function partA() {
         if (id === 'hboat' || id === 'j70') {
           const crew = pts.slice(0, id === 'j70' ? 3 : pts.length); // the bow person of the J/70 kneels at the mast
           if (hike === 1) crew.forEach((q, n) => { const lean = Math.atan2(Math.hypot(q.neck.x - q.pelvis.x, q.neck.z - q.pelvis.z), q.neck.y - q.pelvis.y) * 180 / Math.PI; kb.push({ tag: id + ' #' + n, lean }); });
-          let minHead = 9, minHand = 9;
+          let minHead = 9, minHand = 9, minSh = 9;
           for (let i = 0; i < pts.length; i++) for (let j = 0; j < pts.length; j++) if (i !== j) {
             minHead = Math.min(minHead, pts[i].head.distanceTo(pts[j].head));
+            for (const a of ['upperArmL', 'upperArmR']) for (const c of ['upperArmL', 'upperArmR']) minSh = Math.min(minSh, pts[i][a].distanceTo(pts[j][c]));
             const seg = new T3.Line3(pts[j].pelvis, pts[j].head), tmp = new T3.Vector3();
             for (const S of ['L', 'R']) { seg.closestPointToPoint(pts[i]['hand' + S], true, tmp); minHand = Math.min(minHand, tmp.distanceTo(pts[i]['hand' + S])); }
           }
-          kb.push({ tag: id + ' ' + hike + ' spacing', minHead, minHand });
+          kb.push({ tag: id + ' ' + hike + ' spacing', minHead, minHand, minSh });
         }
         vv.dispose();
       }
-      const badArm = arm.filter(a => !(a.below >= 0.08 && a.lat <= (a.bow ? 0.25 : 0.2)));
-      ok(arm.length >= 90 && badArm.length === 0, 'S1 arms: at hikes 0 / 0.5 / 1 every elbow of every sailor of every class (' + arm.length + ' arms) hangs at least 0.08 m below its shoulder along the torso and within 0.2 m of the shoulder-hip sagittal plane: no chicken wing (worst ' + (badArm[0] ? badArm[0].tag + ' below ' + badArm[0].below.toFixed(2) + ' lateral ' + badArm[0].lat.toFixed(2) : 'none') + ')');
-      ok(Math.min(...arm.map(a => a.below)) >= 0.1 && Math.max(...arm.filter(a => !a.bow).map(a => a.lat)) <= 0.18, 'S1 arms: tightest elbow ' + Math.min(...arm.map(a => a.below)).toFixed(2) + ' m below the shoulder, widest ' + Math.max(...arm.filter(a => !a.bow).map(a => a.lat)).toFixed(2) + ' m off the plane');
+      const badArm = arm.filter(a => !(a.below >= 0.08 && a.lat <= (a.bow ? 0.25 : 0.16)));
+      ok(arm.length >= 90 && badArm.length === 0, 'S1 arms: at hikes 0 / 0.5 / 1 every elbow of every sailor of every class (' + arm.length + ' arms) hangs at least 0.08 m below its shoulder along the torso and within 0.16 m of the shoulder-hip sagittal plane: no chicken wing (worst ' + (badArm[0] ? badArm[0].tag + ' below ' + badArm[0].below.toFixed(2) + ' lateral ' + badArm[0].lat.toFixed(2) : 'none') + ')');
+      ok(Math.min(...arm.map(a => a.below)) >= 0.08 && Math.max(...arm.filter(a => !a.bow).map(a => a.lat)) <= 0.16, 'S1 arms: widest ' + arm.slice().sort((a, b) => b.lat - a.lat).slice(0, 3).map(a => a.tag + ' ' + a.lat.toFixed(3)).join(', ') + '; tightest elbow ' + Math.min(...arm.map(a => a.below)).toFixed(2) + ' m below the shoulder, widest ' + Math.max(...arm.filter(a => !a.bow).map(a => a.lat)).toFixed(2) + ' m off the plane');
       ok(tr.length === 2 && tr.every(a => a.head >= 0.25 && a.dy <= 0.03 && a.below > 0.1), '29er trapeze (S1): the crew\'s hands are at least 0.25 m from the head and both elbows hang below the shoulder (' + tr.map(a => a.tag + ' hand-head ' + a.head.toFixed(2) + ' elbow dy ' + a.dy.toFixed(2)).join(', ') + ')');
       ok(tz.length === 1 && tz[0] > 0.3, '29er trapeze (S1): the crew stands out from the side (neck ' + tz[0].toFixed(2) + ' m outboard of the hip)');
       const leans = kb.filter(k => k.lean != null), sp = kb.filter(k => k.minHead != null);
       ok(leans.length === 6 && leans.every(k => k.lean >= 20), 'S1 keelboats: at hike 1 the rail crew lean out at least 20 degrees (' + leans.map(k => k.tag + ' ' + k.lean.toFixed(0)).join(', ') + ')');
       ok(sp.length === 6 && sp.every(k => k.minHead >= 0.55 && k.minHand >= 0.15), 'S1 keelboats: heads at least 0.55 m apart and no hand within 0.15 m of another sailor\'s torso-head line (' + sp.map(k => k.tag + ' ' + k.minHead.toFixed(2) + '/' + k.minHand.toFixed(2)).join(', ') + ')');
+      ok(sp.every(k => k.minSh >= 0.45), 'S1 keelboats (review 2): no two sailors\' shoulders closer than 0.45 m at hikes 0 / 0.5 / 1, so heads and shoulders never overlap (' + sp.map(k => k.tag + ' ' + k.minSh.toFixed(2)).join(', ') + ')');
+      ok(fup.length >= 30 && fup.every(a => a.v < -0.01), 'S1 arms (review 2): at hike 0.5 and 1 every dinghy forearm (helms and crews, not the trapeze crew) points down the torso, the hand BELOW the elbow along the torso axis: no bodybuilder flex, no hand up at the chest (' + fup.length + ' forearms, highest ' + fup.slice().sort((a, b) => b.v - a.v).slice(0, 3).map(a => a.tag + ' ' + a.v.toFixed(3)).join(', ') + ' m)');
+      ok(hh.length >= 80 && hh.every(a => a.head >= 0.3) && hh.filter(a => a.rail).every(a => a.below >= 0.05), 'S1 hands (review 2): no hand within 0.3 m of its own head and the rail crew\'s hands below their shoulders at every hike (' + hh.length + ' hands, nearest head ' + Math.min(...hh.map(a => a.head)).toFixed(2) + ' m, lowest rail margin ' + Math.min(...hh.filter(a => a.rail).map(a => a.below)).toFixed(2) + ' m)');
+      ok(gaze.length >= 5 && gaze.every(g => g.el <= 25 && g.el >= -25), 'S1 gaze (review 2): the hiking dinghy helm looks level ahead, not at the sky (face elevation ' + gaze.map(g => g.tag + ' ' + g.el.toFixed(0)).join(', ') + ' degrees)');
+      ok(knee.length === 8 && knee.every(k => k.v >= 125), 'S1 legs (review 2): at full hike the ILCA, Zest, Feva and 29er helm\'s knees are open to at least 125 degrees (' + knee.map(k => k.tag + ' ' + k.v.toFixed(0)).join(', ') + ')');
+      ok(t29.length === 1 && t29[0].head >= 0.8 && Math.abs(t29[0].footX - 0.86) <= 0.1 && t29[0].rakeZ <= Math.tan(15 * Math.PI / 180) * t29[0].outX, '29er trapeze (review 2): crew and helm heads at least 0.8 m apart (' + (t29[0] && t29[0].head.toFixed(2)) + '), the crew\'s feet on the gunwale line (' + (t29[0] && t29[0].footX.toFixed(2)) + ' m from the centreline, hull half beam 0.86) and the body out perpendicular, raked aft at most 15 degrees (head ' + (t29[0] && t29[0].rakeZ.toFixed(2)) + ' m aft of the feet over ' + (t29[0] && t29[0].outX.toFixed(2)) + ' m out)');
       // the cap peak sits on the dome's lower rim: every inner-edge vertex is within 5 mm of a vertex of the real dome mesh, and tips down towards the front
       for (const [bn, lod] of [['kid', 0], ['youth', 0], ['adult', 0], ['youth', 1]]) {
         const g = Body.buildFigure(Sk.BUILDS[bn], { hair: 'short', gear: 'cap', lod }), rows = g.userData.capPeak, pos = g.attributes.position, part = g.attributes.part;
@@ -1983,7 +2005,7 @@ async function partA() {
           b.spinnaker = true; step(110, 3);
           const deck = f.A.mastFoot.y, kneeH = Math.max(f.T.knee[0].y, f.T.knee[1].y) - deck, hy = f.T.hand.map(h => h.y);
           ok(f.A.hoist > 0.9 && kneeH < 0.12 && f.T.hip.y - deck < 0.55, 'R8b bowHoist ' + id + ': kneeling on the deck while the kite goes up (knees ' + (kneeH * 100).toFixed(0) + ' cm above the deck, hip ' + (f.T.hip.y - deck).toFixed(2) + ' m)');
-          ok(Math.abs(f.T.hip.z - R.mastZ) < 0.8 && f.T.hand.every(h => Math.abs(h.z - R.mastZ) < 0.1 && Math.abs(h.x) < 0.2 && h.y > deck + 0.8) && handErr(f, root) <= 0.04, 'R8b bowHoist ' + id + ': both hands up at the halyard on the mast within 4 cm (hands ' + hy.map(q => (q - deck).toFixed(2)).join(' / ') + ' m above the deck)');
+          ok(Math.abs(f.T.hip.z - R.mastZ) < 0.8 && f.T.hand.every(h => Math.abs(h.z - R.mastZ) < 0.1 && Math.abs(h.x) < 0.2 && h.y > deck + 0.5 && h.y < deck + 0.95 && Math.hypot(h.x - f.T.head.x, h.y - f.T.head.y, h.z - f.T.head.z) >= 0.3) && handErr(f, root) <= 0.04, 'R8b bowHoist ' + id + ': both hands on the halyard on the mast within 4 cm, at chest height (0.5 to 0.95 m above the deck) and at least 0.3 m from the face (hands ' + hy.map(q => (q - deck).toFixed(2)).join(' / ') + ' m above the deck)');
           const ys = new Set(); for (let i = 0; i < 100; i++) { step(1, 5 + i * 0.016); ys.add(Math.round(f.T.hand[0].y * 100)); }
           ok(ys.size > 3, 'R8b bowHoist ' + id + ': the hands haul hand over hand while the hoist runs (' + ys.size + ' heights in 1.6 s)');
           step(500, 8); ok(f.A.hoist < 0.01 && Math.abs(f.T.hip.z - x0) < 0.05 && handErr(f, root) <= 0.04, 'R8b bowHoist ' + id + ': after the hoist the crew is back on the rail (hoist ' + f.A.hoist.toFixed(2) + ', hip z ' + f.T.hip.z.toFixed(2) + ' vs ' + x0.toFixed(2) + ')');

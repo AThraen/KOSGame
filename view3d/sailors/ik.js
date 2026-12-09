@@ -104,7 +104,7 @@ export function solveFigure(rig, T, dt) {
   st.lookYaw += (clamp(T.lookYaw || 0, -HEAD_YAW, HEAD_YAW) - st.lookYaw) * (1 - Math.exp(-dt / HEAD_TAU));
   st.lookPitch += (clamp(T.lookPitch || 0, -HEAD_PITCH, HEAD_PITCH) - st.lookPitch) * (1 - Math.exp(-dt / HEAD_TAU));
   E1.set(0, 1, 0); // chest up
-  { const m = QCH; E3.set(0, 1, 0).applyQuaternion(m); E1.lerp(E3, 0.35).normalize(); }
+  { const m = QCH; E3.set(0, 1, 0).applyQuaternion(m); E1.lerp(E3, T.headUp == null ? 0.35 : T.headUp).normalize(); } // S1: T.headUp = how much the head follows the chest's lean (0 = upright whatever the lean: a hiker looks level ahead)
   frameQuat(QH, E1.x, E1.y, E1.z, -fx, 0, -fz);
   QD.setFromAxisAngle(VY, -st.lookYaw); QH.premultiply(QD); // yaw about the world up
   QC.setFromAxisAngle(VX, st.lookPitch); QH.multiply(QC);

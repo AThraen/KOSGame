@@ -16,17 +16,17 @@ export const ROW = {
   jib: { foot: 1.75, luff: 4.3, headX: 0.04, headH: 4.3, tackY: 0.45, stayZ: -1.95, rake: 0.256 },
   kite: { kind: 'asym', area: 12.5, sprit: 1.2 },
   crew: [{ role: 'helm', seat: 'hiking, aft rail', hike: 'strap, hard' }, { role: 'crew', seat: 'trapeze (wire from the hounds)', hike: 'out to 1.3 m' }],
-  eye: { h0: [0.766268, 1.119586, 1.1], h1: [1.435847, 0.83865, 1.15] },
+  eye: { h0: [0.766268, 1.119586, 1.3], h1: [1.475847, 0.83865, 1.35] },
 };
 
 // the helm hikes from the side deck (half beam 0.88, sheer 0.34 at z 1.1), feet under the strap; the crew sits on the deck forward of the helm until the trapeze takes him out (kit.trapezePose)
 const BODY = hikeBody({
-  hb: 0.88, sy: 0.34, z: 1.1, D: 0.68, l0: -2, l1: 52, legR: 1.2,
-  knee0: [[0.58, 0.58, 1.02], [0.68, 0.58, 1.06]], foot0: [[0.38, -0.04, 1.04], [0.52, -0.04, 1.08]],
+  hb: 0.88, sy: 0.34, z: 1.3, D: 0.68, l0: -2, l1: 52, legR: 1.3, hipDx: 0.15, strapX: 0.0,
+  knee0: [[0.58, 0.58, 1.22], [0.68, 0.58, 1.26]], foot0: [[0.38, -0.04, 1.24], [0.52, -0.04, 1.28]],
 });
 const CREW = Object.assign(hikeBody({
-  hb: 0.88, sy: 0.34, z: 0.0, D: 0.7, l0: -2, l1: 28, legR: 1.2,
-  knee0: [[0.56, 0.56, -0.08], [0.66, 0.56, -0.04]], foot0: [[0.36, -0.04, -0.1], [0.5, -0.04, -0.06]],
+  hb: 0.86, sy: 0.34, z: -0.5, D: 0.7, l0: -2, l1: 28, legR: 1.2,
+  knee0: [[0.54, 0.56, -0.58], [0.64, 0.56, -0.54]], foot0: [[0.34, -0.04, -0.6], [0.48, -0.04, -0.56]],
 }), { kind: 'trap' });
 
 const M = {
@@ -45,7 +45,7 @@ const M = {
     bulk.position.set(0, hull.sheerAt(0.3) - 0.1, z0); boat.add(bulk);
     for (const side of [-1, 1]) {
       const hs = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.012, 1.7), mats.strap); // hiking straps
-      hs.position.set(side * 0.1, -0.02, 0.45); hs.rotation.x = 0.03; boat.add(hs);
+      hs.position.set(side * 0.1, -0.02, 0.6); hs.rotation.x = 0.03; boat.add(hs);
       const wing = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.03, 1.5), mats.carbon); // the gunwale rail the crew stands on
       wing.position.set(side * (hull.halfAt(0.5) + 0.02), hull.sheerAt(0.5) + 0.03, hull.zAt(0.52)); wing.castShadow = true; boat.add(wing);
     }
