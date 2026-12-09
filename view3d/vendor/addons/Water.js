@@ -323,6 +323,8 @@ class Water extends Mesh {
 			renderer.xr.enabled = false; // Avoid camera modification and recursion
 			renderer.shadowMap.autoUpdate = false; // Avoid re-computing shadows
 
+			mirrorCamera.layers.mask = camera.layers.mask; // [KOS patch] the mirror sees the layers the camera sees (the player body is on layer 1)
+
 			renderer.setRenderTarget( renderTarget );
 
 			renderer.state.buffers.depth.setMask( true ); // make sure the depth buffer is writable so it can be properly cleared, see #18897

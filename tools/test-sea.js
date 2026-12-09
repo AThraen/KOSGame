@@ -52,6 +52,15 @@ function variantChecks(variant) {
   ok(a.at(10, 10, smp) === smp, tag + 'at(x, y, out) returns out');
   const bp = W.anchor('bay', 'schoolCentre');
   ok(a.at(bp.x, bp.y, smp) === smp && typeof smp.wind.fetch === 'number' && smp.wind.fetch > 0, tag + 'wind.fetch present on open water');
+
+  // ---- R9: no whitecaps inside the sheltered harbour (shoreline foam): 22 kn from the east, south and west at a free mooring buoy (short fetch) gives white 0
+  if (variant === 'true') {
+    const pb = W.anchor('pier', 'mooringBuoys', []).find(q => !S.solidAt(q.x, q.y));
+    if (pb) for (const deg of [90, 180, 270]) {
+      const sh = S.bind(wind(deg, 22), { venue: 'harbor' }).at(pb.x, pb.y, S.makeSample());
+      ok(sh.white === 0, tag + 'R9 harbour buoy, 22 kn from ' + deg + ': no whitecaps (white ' + sh.white + ', fetch ' + sh.wind.fetch.toFixed(0) + ' m)');
+    }
+  }
 }
 
 // ---- item 4: formula checks, the reference table of 2.2 with the uniform fetch values of the table (shelter 0, openKm = F, no swell)

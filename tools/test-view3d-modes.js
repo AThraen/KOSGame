@@ -2775,11 +2775,12 @@ async function partB() {
           KOS.View3D.frame(0.5); out.between = S.phase === 'between' && Z().live.length > 0 && Z().live.every(o => o.meshes.every(m => !m.visible));
           for (let k = 0; k < 60 * 200 && S.si === 0; k++) i.update(KOS.DT);
           for (let k = 0; k < 6; k++) { i.update(KOS.DT); KOS.View3D.frame(0.5); }
-          out.s1 = snap(); out.changed = f.boats !== b0; out.oldGone = oldViews.length === 2 && oldViews.every(q => !q.parent); out.mapMoved = Math.hypot(f.mapWindow.cx - i.stages[1].target.x, f.mapWindow.cy - i.stages[1].target.y) < 1e-9 && f.mapWindow.half === 70;
+          out.s1 = snap(); out.figs = (() => { const roots = [...v.debug.views.values()].map(e => e.model.root); let inScene = 0, owned = 0; v.debug.scene.traverse(o => { if (o.isMesh && o.userData && o.userData.sailor) { inScene++; let q = o; while (q && !roots.includes(q)) q = q.parent; if (q) owned++; } }); return { inScene, owned }; })(); out.changed = f.boats !== b0; out.oldGone = oldViews.length === 2 && oldViews.every(q => !q.parent); out.mapMoved = Math.hypot(f.mapWindow.cx - i.stages[1].target.x, f.mapWindow.cy - i.stages[1].target.y) < 1e-9 && f.mapWindow.half === 70;
           return out;
         });
         ok(r.s0.si === 0 && r.s0.views === 3 && r.s0.ids === 'generic,generic,zest' && r.s0.same, 'M6 B: stage 1 of 2: the Zest and two Optimist neighbours are drawn (' + r.s0.ids + ')');
         ok(r.s1.si === 1 && r.s1.views === 3 && r.s1.ids === 'hboat,j70,zest' && r.s1.same && r.changed && r.oldGone, 'M6 B: stage 2 of 2: the Optimists are pruned (their models are out of the scene: ' + r.oldGone + ') and the j70 and the hboat of the box row are drawn (' + r.s1.ids + ')');
+        ok(r.figs.inScene === r.figs.owned, 'R9: no figure is left in the scene after a stage change: every skinned sailor sits under a drawn boat (' + r.figs.inScene + ' in the scene, ' + r.figs.owned + ' owned)');
         ok(r.mapMoved, 'M6 B: the minimap window follows the stage: the stage target +/- 70 m');
         ok(r.between, 'M6 B: the berth decals are hidden between stages, as the 2D target is');
       }
