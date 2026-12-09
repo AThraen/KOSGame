@@ -1,9 +1,10 @@
 // Final contact-sheet shots (developer aid): one 3D chase/cockpit frame per mode family, high quality.
 // usage: node tools/view3d-final-shots.js [outDir]   -> final-mode-<id>.jpg
+// (xmas.lucia stands for the halloween family: the hunt itself is closed outside its season window)
 const path = require('path'), fs = require('fs');
 const ROOT = path.resolve(__dirname, '..');
 const OUT = process.argv[2] || path.join(ROOT, 'docs', 'superpowers', 'specs', 'view3d-shots');
-const MODES = process.argv[3] ? process.argv[3].split(',') : ['sail.free.opti', 'sail.rings', 'race.j70.1', 'school.steer', 'dock.opti.jetty', 'rib.tow', 'nav.buoys', 'soslag.duel1', 'halloween.hunt', 'rowschool.r10'];
+const MODES = process.argv[3] ? process.argv[3].split(',') : ['sail.free.opti', 'sail.rings', 'race.j70.1', 'school.steer', 'dock.opti.jetty', 'rib.tow', 'nav.buoys', 'soslag.duel1', 'xmas.lucia', 'rowschool.r10'];
 (async () => {
   const { chromium } = require(path.join(ROOT, 'node_modules', 'playwright'));
   const { serve } = require(path.join(ROOT, 'tools', 'serve'));
