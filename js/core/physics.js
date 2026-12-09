@@ -65,6 +65,17 @@
   function idealJib(boat) { return idealSheet(boat); }
 
   let nextId = 1;
+  let seaTmp = null;
+  const seaEff = { f: 1, loss: 0, gain: 0 };
+  /** The bound sea of this step's environment (env.sea or env.wind.sea), or null (none bound, or KOS.Sea switched off). */
+  function seaOf(env) {
+    const K = KOS.Sea;
+    if (!K || K.enabled === false) return null;
+    const se = env.sea || (env.wind && env.wind.sea);
+    if (!se) return null;
+    if (!seaTmp) seaTmp = K.makeSample();
+    return se;
+  }
   function createBoat(classId, o) {
     o = o || {};
     const cls = KOS.Boats.get(classId);
@@ -81,7 +92,7 @@
       sailNo: o.sailNo !== undefined ? o.sailNo : '', name: o.name || cls.name,
       colors: Object.assign({}, cls.colors, o.colors || {}),
       isPlayer: !!o.isPlayer, crewNames: o.crewNames || [],
-      rudder: 0, throttle: 0, power: 0, targetKn: 0,
+      rudder: 0, throttle: 0, power: 0, targetKn: 0, seaF: 1, seaHs: 0,
       grounded: false, groundT: 0, r13: false, maneuverT: 0, wakeSize: 0, skid: 0, depower: 0,
       board: 1, jib: 0.5, jibAng: 0, jibManual: false, jibTrim: 1, jibLuffing: false, jibStalled: false,
       _init: false, _wakeT: 0, _warnT: 0, _groundCd: 0,
@@ -335,6 +346,13 @@
     const heelF = 1 - 0.35 * Math.pow(U.clamp(excess / span, 0, 1), 1.4);
     tKn *= heelF;
     if (boat.maneuverT > 0) tKn *= 0.92;
+    const se = seaOf(env); // the gentle sea state effect (KOS.Sea, spec section 6): none when no sea is bound
+    if (se) {
+      const e = KOS.Sea.effect(cls, se.at(boat.x, boat.y, seaTmp), boat.heading, boat.speed, seaEff);
+      tKn *= e.f;
+      tKn = Math.min(tKn, cls.maxKn * (cls.hasSpinnaker !== 'none' ? 1.05 : 1) * (1 + KOS.Sea.bMax(cls)));
+      boat.seaF = e.f; boat.seaHs = seaTmp.hs;
+    }
     if (boat.pace) tKn *= boat.pace; // AI helms of lower skill are a little slower overall (KOS.AI.paceFor); players and default boats: 1
     if (boat.capsized) tKn = 0;
     boat.targetKn = tKn;
@@ -415,7 +433,13 @@
     const T = boat.throttle;
     const maxF = U.ms(m.maxKn), maxR = U.ms(m.reverseKn);
     let u = boat.speed, v = boat.slip;
-    const target = T >= 0 ? T * maxF : T * maxR;
+    const se = seaOf(env);
+    let seaFm = 1;
+    if (se) { // the effect first: a RIB pushing into chop loses a little, reverse is unchanged
+      const e = KOS.Sea.effect(cls, se.at(boat.x, boat.y, seaTmp), boat.heading, boat.speed, seaEff);
+      seaFm = e.f; boat.seaF = e.f; boat.seaHs = seaTmp.hs;
+    }
+    const target = (T >= 0 ? T * maxF : T * maxR) * (T > 0 ? seaFm : 1);
     if ((target > u && u >= -0.1 && T > 0.02) || (target < u && u <= 0.1 && T < -0.02)) {
       // engine pushing: thrust tapers near top speed, with a "hump" before the hull gets on the plane
       const k = U.kn(Math.abs(u));

@@ -14,6 +14,7 @@
 //     { x0, y0, cell, nx, ny, key, fetchA, fetchB, u, swellE, params }   (x0, y0 = lattice corner; cell centres at x0 + (i + 0.5) cell)
 //   sea.layers() -> { x0, y0, cell, nx, ny, id, sector(s), exposure() } the raw sector / exposure arrays (null until computed) for the 3D water's own blend
 //   KOS.Sea.effect(cls, sample, heading, speedMs, out?) -> { f, loss, gain }   the speed factor (section 6)
+//   KOS.Sea.refFactor(wind, cls, x?, y?) -> mean f over 16 headings (par times; 1 without a bound sea)
 //   KOS.Sea.setLive(obj|null) / KOS.Sea.live, KOS.Sea.setClock(fn)              the Open-Meteo Marine slot (interface only, no fetch)
 //   KOS.Sea.fingerprint(variant?)  KOS.Sea.enabled (default true; #sea=0 in the page URL turns it off)
 //   KOS.Sea.raster() / lattice() / solidAt() / fetchAt() / exposureAt() / probeRay() / reset() / EDGE_KM   geometry, for the tests and the 3D bundle
@@ -158,6 +159,19 @@
     const gain = U.clamp(Math.max(gw, gs), 0, bMax);
     o.loss = loss; o.gain = gain; o.f = 1 - loss + gain;
     return o;
+  }
+
+  /** Mean speed factor over 16 headings at one point (default: the origin, the course centre in game coordinates) at half the class top speed:
+   *  the factor for par times (R6). 1 when no sea is bound to `wind` or the sea is off. */
+  let refSample = null;
+  function refFactor(wind, cls, x, y) {
+    const se = wind && wind.sea;
+    if (!se || !Sea.enabled || !cls) return 1;
+    const smp = se.at(x || 0, y || 0, refSample || (refSample = makeSample()));
+    const sp = U.ms((cls.maxKn || 6) * 0.5), o = { f: 1, loss: 0, gain: 0 };
+    let sum = 0;
+    for (let k = 0; k < 16; k++) sum += effect(cls, smp, k * Math.PI / 8, sp, o).f;
+    return sum / 16;
   }
 
   // ---------------------------------------------------------------- live data slot (spec 2.8, interface only)
@@ -605,7 +619,7 @@
 
   const Sea = {
     enabled: true,
-    bind, effect, setLive, setClock, fingerprint,
+    bind, effect, refFactor, setLive, setClock, fingerprint,
     get live() { return live; },
     bMax: bMaxOf, capLoss: capLossOf,
     // data for the 3D water and the tests
