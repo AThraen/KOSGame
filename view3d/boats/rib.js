@@ -7,7 +7,7 @@
 // Boat-local frame: origin mid-hull on the waterline, -Z = bow, +X = starboard, +Y = up. Reads only physics fields (x y heading speed heel throttle planing rudder colors sailNo capsized) and nothing mode-added.
 import * as THREE from '../vendor/three.module.min.js';
 import { hullPose, createSailorBody } from '../rig.js';
-import { looksFor, ribDrive, lodFor } from '../sailors/index.js';
+import { looksFor, ribDrive, lodFor, beyondCrew } from '../sailors/index.js';
 import { disposeTree, ghostTree } from './kit.js';
 
 export const dims = { length: 4.8, beam: 2.1 };
@@ -186,7 +186,7 @@ export function build(_THREE, opts) {
     update(b, dt, ctx) {
       const st = hullPose(ctx.waves, b, view, dt, ctx.t);
       view.slam = st.slam;
-      const low = !isPlayer && (ctx.quality.aiDetail === 'low' || (ctx.quality.aiDetail === 'lod120' && ctx.dist > 120));
+      const low = !isPlayer && (ctx.quality.aiDetail === 'low' || (ctx.quality.aiDetail === 'lod120' && ctx.dist > 120) || beyondCrew(ctx.dist, ctx.quality, view.lod));
       if (low !== view.lod) { view.lod = low; lod.visible = low; boat.visible = !low; }
       const k = 1 - Math.exp(-dt / 0.35);
       const planing = !!b.planing && !b.capsized;
@@ -195,7 +195,7 @@ export function build(_THREE, opts) {
       root.rotation.x += pitchX; // the bow rides up while planing (smoothed), on top of the wave pitch hullPose set
       root.position.y += 0.05 * planeK;
       head.y = ROW.eye.h0[1] + 0.1 * planeK;
-      if (low) return;
+      if (low) { if (!isPlayer) sailor.setLod(3); return; }
       { const lv = lodFor(ctx.dist || 0, ctx.quality, isPlayer); sailor.setLod(lv); sailor.mesh.castShadow = !!(ctx.quality && ctx.quality.shadows); }
       helm.pose(b, dt, st);
       thr += ((b.throttle || 0) - thr) * (1 - Math.exp(-dt / 0.12));

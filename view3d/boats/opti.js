@@ -9,7 +9,7 @@
 // The hull pose is visual only (waves.height); the sail follows the physics boom / awa / aws (rig.js sailState).
 import * as THREE from '../vendor/three.module.min.js';
 import { stretch, hullPose, sailState, createCockpitBody, createSailorBody, OPTI_BODY } from '../rig.js';
-import { looksFor, helmHike, lodFor } from '../sailors/index.js';
+import { looksFor, helmHike, lodFor, beyondCrew } from '../sailors/index.js';
 
 export const OPTI = {
   L: 2.31, bowZ: -1.155, sternZ: 1.155,
@@ -410,12 +410,12 @@ export function build(_THREE, opts) {
       }
       const st = hullPose(ctx.waves, b, view, dt, ctx.t);
       view.slam = st.slam;
-      const low = !isPlayer && (ctx.quality.aiDetail === 'low' || (ctx.quality.aiDetail === 'lod120' && ctx.dist > 120));
+      const low = !isPlayer && (ctx.quality.aiDetail === 'low' || (ctx.quality.aiDetail === 'lod120' && ctx.dist > 120) || beyondCrew(ctx.dist, ctx.quality, view.lod));
       if (low !== view.lod) { view.lod = low; lod.visible = low; full.boat.visible = !low; }
-      if (low) { lod.userData.pivot.rotation.y = b.boom || 0; return; } // 12 triangles: the boom angle is all it shows
+      if (low) { lod.userData.pivot.rotation.y = b.boom || 0; if (!isPlayer) sailor.setLod(3); return; } // 12 triangles: the boom angle is all it shows
       const t = ctx.t;
       if (!isPlayer) { const lv = lodFor(ctx.dist || 0, ctx.quality, false); sailor.setLod(lv); sailor.mesh.castShadow = !!(ctx.quality && ctx.quality.shadows); }
-      const sp = body.pose(b, dt);
+      const sp = body.pose(b, dt, st);
       if (cockpit) head.copy(sp.head);
       full.updateSail(sailState(b), t, { sheet: sp.sheetHand });
       full.updateHelm(b.rudder || 0, { tiller: sp.tillerHand });

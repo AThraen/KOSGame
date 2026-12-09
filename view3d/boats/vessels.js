@@ -8,6 +8,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { loft, prism, disposeTree } from './kit.js';
 import { ride } from '../layers/common.js';
+import { createSailor, looksFor, newAnchors, newTargets, newPoseState, outboardSit, lodFor } from '../sailors/index.js';
 
 export const KINDS = ['motor', 'fish', 'ferry', 'ship'];
 export const NOMINAL = { motor: { L: 7, B: 2.6 }, fish: { L: 5.6, B: 2.2 }, ferry: { L: 60, B: 13 }, ship: { L: 70, B: 12 } };
@@ -22,7 +23,7 @@ const STATIONS = {
   ship: H => [{ f: 0, half: 0, keel: -1.4, sheer: 5.6 }, { f: 0.06, half: 0.45 * H, keel: -2.8, sheer: 5.0 }, { f: 0.2, half: 0.9 * H, keel: -3.4, sheer: 4.5 }, { f: 0.5, half: H, keel: -3.5, sheer: 4.3 }, { f: 0.85, half: 0.95 * H, keel: -3.4, sheer: 4.3 }, { f: 1, half: 0.8 * H, keel: -3.0, sheer: 4.3 }],
 };
 
-/** build(THREE, opts) -> vessel view. opts = { kind, L, B, color } (L, B default to the nominal size of the kind; color = hull colour, css or number). */
+/** build(THREE, opts) -> vessel view. opts = { kind, L, B, color, sailor } (L, B default to the nominal size of the kind; color = hull colour, css or number; sailor: true seats a skinned helmsman aft on a motor or fish boat, the optional outboardSit pose of design 8.7, off by default). */
 export function build(_THREE, opts) {
   opts = opts || {};
   const kind = KINDS.indexOf(opts.kind) >= 0 ? opts.kind : 'motor', nom = NOMINAL[kind];
@@ -127,6 +128,17 @@ export function build(_THREE, opts) {
   const foam = new THREE.Mesh(foamGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
   foam.frustumCulled = false; foam.visible = false; foam.renderOrder = 5; root.add(foam);
 
+  // the optional helmsman (outboardSit): a skinned sailor in the unscaled root, seated aft at the nominal seat scaled with the hull; solved with the figure LOD of the preset
+  let crew = null;
+  if (opts.sailor && (kind === 'motor' || kind === 'fish')) {
+    const seat = kind === 'motor' ? [0, 0.5, 2.55] : [0, 0.5, 2.3], tl = kind === 'motor' ? [0.3, 0.62, 2.3] : [0.3, 0.6, 2.05]; // the tiller end sits beside the helmsman's right hip, 0.25 m ahead of the seat
+    const look = looksFor({ cls: 'generic', index: 0, isPlayer: false, sailNo: kind });
+    const sailor = createSailor({ look, firstPerson: false }), A = newAnchors(), T = newTargets(), pst = newPoseState();
+    A.seat.x = seat[0] * sx; A.seat.y = seat[1] * sy; A.seat.z = seat[2] * sz; A.tillerEnd.x = tl[0] * sx; A.tillerEnd.y = tl[1] * sy; A.tillerEnd.z = tl[2] * sz; A.floorY = 0.1 * sy; A.has.tillerEnd = true;
+    if (kind === 'fish') box(M.wood, 1.0, 0.06, 0.35, 0, 0.42, 2.3); // a thwart to sit on
+    box(M.dark, 0.04, 0.04, 1.0, 0.3, 0.58, tl[2] + 0.5); // the tiller bar from the aft end to the hand
+    root.add(sailor.group); crew = { sailor, A, T, pst };
+  }
   const st = { y: 0, pitch: 0, roll: 0 }, cur = { y: 0, pitch: 0, roll: 0 };
   let started = false, nightK = 0;
   const view = {
@@ -144,13 +156,14 @@ export function build(_THREE, opts) {
       root.position.set(v.x, cur.y, v.y);
       root.rotation.set(cur.pitch, -(v.heading || 0), cur.roll, 'YXZ');
       view.pose = cur;
+      if (crew) { const lv = lodFor(ctx.dist || 0, ctx.quality, false); crew.sailor.setLod(lv); if (lv < 3) { outboardSit(crew.T, crew.A, v, crew.sailor.look, crew.pst, dt); crew.sailor.setPose(crew.T, dt); } }
       view.setNight(ctx.night || 0);
       const sp = Math.abs(v.speed || 0), len = clamp(sp * (0.45 + L * 0.02), 0, 0.5 * L);
       foam.visible = ctx.foam !== false && sp > 0.6;
       if (foam.visible) { foam.position.set(0, 0.06, -L / 2); foam.scale.set(len, 1, len); foam.material.opacity = clamp(sp / 3, 0.2, 1); }
     },
-    dispose() { disposeTree(root); },
+    dispose() { if (crew) crew.sailor.dispose(); disposeTree(root); },
   };
-  view.info = { kind, L, B, nominal: nom, scale: [sx, sy, sz], body, foam, lights, meshes: meshes.length, mastTop };
+  view.info = { kind, L, B, crew: crew ? crew.sailor : null, nominal: nom, scale: [sx, sy, sz], body, foam, lights, meshes: meshes.length, mastTop };
   return view;
 }

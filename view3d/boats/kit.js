@@ -14,7 +14,7 @@
 // Boat-local frame: origin mid-hull on the waterline, -Z = bow, +X = starboard, +Y = up.
 import * as THREE from '../vendor/three.module.min.js';
 import { stretch, hullPose, sailState, createCockpitBody, createBodyPoser } from '../rig.js';
-import { createSailor, looksFor, poseAnchors, newAnchors, newTargets, newPoseState, helmHike, railSit, crewSide, crossing, trapeze, bowHoist, floating, lodFor } from '../sailors/index.js';
+import { createSailor, looksFor, poseAnchors, newAnchors, newTargets, newPoseState, helmHike, railSit, crewSide, crossing, trapeze, bowHoist, floating, waveCoupling, lodFor, beyondCrew } from '../sailors/index.js';
 
 // The classes whose crews are skinned sailors (R8a dinghies, R8b the 29er, hboat and j70, R8c the player's own body in first person too); the RIB and the Optimist build their own sailors (boats/rib.js, opti.js).
 const SAILOR_CLASSES = { tera: 1, ilca: 1, zest: 1, feva: 1, '29er': 1, hboat: 1, j70: 1 };
@@ -658,7 +658,7 @@ export function buildDinghy(opts, M) {
       setPose(p, b, dt, hoist) {
         if (!sailor.group.visible) return;
         aview.poser = p; aview.hoist = hoist || 0; aview.floatW = floatW; if (aview.trap) aview.trap.w = kind === 'trap' ? trapW : 0;
-        poseAnchors(b, aview, R, A); solve(T, A, b, look, st, dt); crossing(T, A, b, look, st, dt); if (floatW > 0) floating(T, A, b, look, st, dt);
+        poseAnchors(b, aview, R, A); solve(T, A, b, look, st, dt); crossing(T, A, b, look, st, dt); if (floatW > 0) floating(T, A, b, look, st, dt); waveCoupling(T, A, b, look, st, dt);
         this.err = sailor.setPose(T, dt);
       },
       dispose() { sailor.dispose(); },
@@ -829,8 +829,8 @@ export function buildDinghy(opts, M) {
     crewOf(i) { return i === 0 ? lastPose : (extras[i - 1] && extras[i - 1].pose) || null; },
     update(b, dt, ctx) {
       if (heelLimit && (b.capsized || Math.abs(b.heel || 0) > heelLimit)) b = Object.assign({}, b, { capsized: false, heel: clamp(b.heel || 0, -heelLimit, heelLimit) }); // a keelboat never lies down
-      const st = hullPose(ctx.waves, b, view, dt, ctx.t);
-      view.slam = st.slam;
+      const st = hullPose(ctx.waves, b, view, dt, ctx.t), hull = st; // hull: the hull motion (the cockpit and crew poses read it); st is shadowed by the rig state below
+      view.slam = st.slam; aview.wave = hull;
       if (heelLimit) view.root.rotation.z = clamp(view.root.rotation.z, -heelLimit - 0.06, heelLimit + 0.06);
       if (M.turtle && !isPlayer) { // the player's own boat keeps the lying-on-its-side camera
         const want = b.capsized && (b.capsizeT || 0) > (cls.recoverTime || 0) * 0.5 ? 1 : 0;
@@ -838,13 +838,13 @@ export function buildDinghy(opts, M) {
         if (turtleK > 0) view.root.rotation.z += (-(Math.sign(b.heel) || 1) * 170 * Math.PI / 180 - view.root.rotation.z) * smooth01(0, 1, turtleK);
       }
       floatW = turtleK > 0.02 ? smooth01(0.2, 0.9, turtleK) : 0;
-      const low = !isPlayer && (ctx.quality.aiDetail === 'low' || (ctx.quality.aiDetail === 'lod120' && ctx.dist > 120));
+      const low = !isPlayer && (ctx.quality.aiDetail === 'low' || (ctx.quality.aiDetail === 'lod120' && ctx.dist > 120) || beyondCrew(ctx.dist, ctx.quality, view.lod));
       if (low !== view.lod) { view.lod = low; lod.visible = low; boat.visible = !low; }
-      if (low) { lod.userData.pivot.rotation.y = b.boom || 0; return; }
+      if (low) { lod.userData.pivot.rotation.y = b.boom || 0; for (const sl of sailors) sl.setLod(3); return; }
       const t = ctx.t;
       if (sailors.length) { const lv = lodFor(ctx.dist || 0, ctx.quality, false), sh = !!(ctx.quality && ctx.quality.shadows); for (const sl of sailors) { sl.setLod(lv); sl.mesh.castShadow = sh; } }
       if (cockpit) {
-        const sp = cockpit.pose(b, dt); head.copy(sp.head); lastPose = sp;
+        const sp = cockpit.pose(b, dt, hull); head.copy(sp.head); lastPose = sp;
         const st = updateRig(b, t, { sheet: sp.sheetHand });
         updateHelm(b.rudder || 0, { tiller: sp.tillerHand }, sp.sg);
         updateCrew2(b, st, t, dt);
@@ -865,7 +865,7 @@ export function buildDinghy(opts, M) {
   const bb = hullOut.geometry.boundingBox;
   view.info = { id: M.id, length: bb.max.z - bb.min.z, beam: bb.max.x - bb.min.x, mainArea: SAIL.area, jibArea: JIB ? JIB.area : 0, meshArea: () => { SAIL.update(Object.assign(sailState0(), {}), 0); return SAIL.meshArea(); }, jibMeshArea: () => { if (!JIB) return 0; JIB.update(sailState0(), 0); return JIB.meshArea(); }, mastTop, boomLen, sail: SAIL, jib: JIB, board: boardMesh,
     crew: R.crew.length, figures: (fig ? 1 : 0) + extras.length, sailors, playerLook, sailorFigs: () => [fig, ...extras.map(e => e.fig)].filter(f => f && f.sailor), kite: KITE, kiteArea: KR ? KR.area : 0, kiteKind: KR ? KR.kind : null, kiteState: () => kiteState, kiteFlatArea: () => kiteArea, kiteBag: bag, sprit, jibMesh: JIB ? JIB.meshes[0] : null,
-    cockpitSailor: cockpit && cockpit.sailor ? cockpit.sailor : null, trapeze: TRAP, trapWire, crewGroups: [fig && fig.group, ...extras.map(e => e.fig.group)].filter(Boolean), cockpitBody: cockpit ? cockpit.body : null, mats, keel: keelFin, rudder: blade, coachroof: !!M.coachroof, turtle: () => turtleK, heelLimit, rootGroup: boat, maxHeelFlog: () => maxHeelFlog };
+    cockpitSailor: cockpit && cockpit.sailor ? cockpit.sailor : null, cockpitSt: cockpit && cockpit.st ? cockpit.st : null, trapeze: TRAP, trapWire, crewGroups: [fig && fig.group, ...extras.map(e => e.fig.group)].filter(Boolean), cockpitBody: cockpit ? cockpit.body : null, mats, keel: keelFin, rudder: blade, coachroof: !!M.coachroof, turtle: () => turtleK, heelLimit, rootGroup: boat, maxHeelFlog: () => maxHeelFlog };
   return view;
 }
 // A neutral sail state (boom on the centreline, no wind): the flat cloth, for measuring the modelled area.
