@@ -105,6 +105,8 @@ the sailing is identical in both. It needs a normal web address (not a file open
 you first tap it (about 0.9 MB compressed, then cached for offline). Settings can hide the button. Map and building data in the 3D view is
 (c) OpenStreetMap contributors (ODbL); see `view3d/CREDITS.md`.
 
+The sea has a state: wind, fetch (how far the wind has blown over open water) and a separate swell decide the wave height and direction, so the open Sound is rougher than the sheltered harbour and a gale shows whitecaps. In 3D the boats rock on the waves they sail on, and the crews are friendly figures that hike, trim and steer (the player's figure looks like their profile). The sea also slows a boat a little when it sails into waves, and gives a small boost running with them (the same in 2D and 3D, `#sea=0` turns it off). Everything is built in code: no downloaded models or textures, no network.
+
 ## Install and offline play (PWA)
 
 Open the game over https (the GitHub Pages link above) or `http://localhost` and use the browser's *Install app* /

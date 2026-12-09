@@ -1,6 +1,6 @@
 # Sea state (wave height, direction, swell) and friendly sailors for the 3D view
 
-Date: 2026-12-08. Branch `view-3d` (worktree `C:\Projects\KOSGame-view3d`). Builds on `2026-12-06-view3d-design.md` (the base spec) and `2026-12-07-view3d-modes-design.md` (the modes spec). Status: design, no product code yet.
+Date: 2026-12-08. Branch `view-3d` (worktree `C:\Projects\KOSGame-view3d`). Builds on `2026-12-06-view3d-design.md` (the base spec) and `2026-12-07-view3d-modes-design.md` (the modes spec). Status: **implemented (R1a-R9, 2026-12-09, branch `view-3d`)**; deviations and the open points are in section 14, the notes for the server-v2 merge in section 11 and 14.
 
 Calls marked **(designer's call)** are decisions I made; the user can overrule them. Everything else is a requirement from the user or from the agreed scope.
 
@@ -568,6 +568,8 @@ All run headless. Slow suites one at a time.
 4. **Sailor hair and faces.** Friendly cartoon features are specified (big eyes, a smile line); if the user prefers faceless figures, drop the part 7 geometry (a one-line change).
 5. **Reusing the figure for the coach / dock-hand / SUP rider** (`people` layer) is optional in R8.
 
+(R9 note: none of these five was asked for during the build; every default stands. The 3D bundle is 2.71 MB raw against the 3.25 MB budget, so the 3.5 MB raise was not needed.)
+
 ---
 
 ## 13. Implementation steps
@@ -575,6 +577,18 @@ All run headless. Slow suites one at a time.
 The ordered steps, with files, data shapes, acceptance and test commands, are in `docs/superpowers/plans/2026-12-08-view3d-seastate-sailors-plan.md`. Order, strictly sequential with one builder (R3, R5, R7, R8 all edit `quality.js` and the two view3d test files; R4 and R8 both edit `rig.js`):
 
 R1a (model, tables, `effect`, `bind`, uniform-fetch `at`) -> R1b (raster, lattice, sectors, exposure, tuning) -> R2 (bind eight modes, overrides, `--sea=0` in the tools, pinned baseline worktree and `base.txt`) -> R3a (waves.js, 10-component shader, parity) -> R3b (lattice textures, sector blend, continuity) -> R3c (foam per preset, spray, shots) -> R4 (boat motion) -> R5 (2D water, audio; runs `liverace` and `livestate`) -> R6a (physics, kill-switch proof, integration tests) -> R6b (golden re-record, explanations, `refFactor` decision; runs `livereconnect`, `liverace`, `smoke`) -> R7 (sailor core, palette spike, anchor contract) -> R8a (dinghy crews, helmHike, crewSide, crossing, test migration) -> R8b (trapeze, railSit, bowHoist, floating, wet) -> R8c (Opti body, RIB driver and seat, first-person layer split) -> R8d (LOD, wave coupling, shots) -> R9.
+
+---
+
+## 14. Status after R9 (2026-12-09)
+
+**Implemented:** sea state core (`js/core/sea.js`), ten-component 3D waves with fetch lattice and whitecaps, boat motion on the wave plane, 2D water and audio, the gentle speed effect in physics (same in 2D and 3D), skinned friendly sailors for every class, the RIB and the Optimist, profile look for the player, LOD and wave coupling. All sea modes bind the sea (rowschool deliberately not).
+
+**Integration fixes in R9.** (1) The sailor was missing from the planar reflection: `Water.js` builds its mirror camera with the default layer mask and the player's body is on layer 1; the mirror camera now copies the camera's layer mask (`[KOS patch]` in `vendor/addons/Water.js`). (2) Foam at the shoreline: checked, whitecaps are gated by the fetch-limited wind sea height, so a harbour berth with the wind blowing off the quay (or from the sheltered quarters) has white = 0 and only a berth open to a long fetch in 22 kn or more shows foam; no code change, a test now pins white = 0 for the sheltered harbour quarters. (3) A figure left behind after a dock stage change: a test now counts the skinned sailors in the scene after a stage change and requires every one to sit under a drawn boat.
+
+**For the server-v2 merge (do not forget).** (a) `kos-api` plausibility checks on race times: the surf boost allows up to 6 % above polar, so a lower bound on race time that assumes polar speed as the ceiling can reject a legal surf run. (b) The slow-down shifts leaderboard times by 3-8 % in the Sound (small boats most), so old personal bests become harder to beat; `KOS.Sea.refFactor` exists but is deliberately not applied to personal-best comparison. Decide at the merge whether old bests keep (they will stand as hard targets) or leaderboards are split by a physics version. (c) `KOS.Sea.setLive` is the Open-Meteo Marine slot: no fetch exists in this branch, the server-v2 weather client calls it.
+
+**Deviations.** None from the sea design in substance. The view3d budget stays 3.25 MB (measured 2.71 MB). Applying `refFactor` to personal bests was not adopted (Appendix B).
 
 ---
 
