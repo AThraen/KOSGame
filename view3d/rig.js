@@ -6,6 +6,7 @@
 //   stretch(mesh, a, b)              place a unit-height cylinder between two points
 // Boat-local frame: origin mid-hull on the waterline, -Z = bow, +X = starboard, +Y = up. Game frame: x east, y south; 3D: X = x, Z = y.
 import * as THREE from './vendor/three.module.min.js';
+import { ride } from './layers/common.js';
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const rad = d => d * Math.PI / 180;
@@ -21,21 +22,40 @@ export function stretch(mesh, a, b) {
   if (len > 1e-6) mesh.quaternion.setFromUnitVectors(UP, tmpA.multiplyScalar(1 / len));
 }
 
-/** Rides the hull on the waves; mutates view.pose and the root's position and rotation. */
+const G = 9.81;
+const rideTmp = { y: 0, pitch: 0, roll: 0 };
+
+/** Rides the hull on the waves (spec 4); mutates view.pose and the root's position and rotation.
+ *  Nine hull samples (hl = 0.45 L, hw = 0.4 B) -> least-squares plane; mass gain g, class time constants, heaveAcc, and the slam from the bow's vertical speed
+ *  relative to the water. view.pose = { heave, pitch, roll, prevPitch, slam, kick, heaveAcc, ... }: pitch is the smoothed wave pitch, kick (<= 0) the slam's extra bow-down. */
 export function hullPose(waves, b, view, dt, t) {
-  const fx = Math.sin(b.heading), fy = -Math.cos(b.heading), rx = -fy, ry = fx; // forward and starboard unit vectors (game frame)
-  const hb = waves.height(b.x + fx, b.y + fy, t), hs = waves.height(b.x - fx, b.y - fy, t);
-  const hp = waves.height(b.x - rx * 0.5, b.y - ry * 0.5, t), hr = waves.height(b.x + rx * 0.5, b.y + ry * 0.5, t);
-  const hc = waves.height(b.x, b.y, t);
-  const st = view.pose || (view.pose = { heave: hc, pitch: 0, roll: 0, prevPitch: 0, slam: 0 });
-  const k = 1 - Math.exp(-dt / 0.18), k2 = 1 - Math.exp(-dt / 0.28);
-  st.heave += ((hb + hs + hp + hr + hc) / 5 - 0.06 - (b.capsized ? 0.15 : 0) - st.heave) * k;
+  const cls = b.cls || {}, L = cls.length || 2.31, B = cls.beam || 1.13, mass = cls.mass == null ? 75 : cls.mass;
+  const hl = 0.45 * L, hw = 0.4 * B;
+  const g = (1.05 - 0.5 * clamp((mass - 75) / 1700, 0, 1)) * (waves.red ? 0.5 : 1); // reduced motion halves the gains
+  const r = ride(rideTmp, waves, b.x, b.y, b.heading, t, hl, hw);
+  const st = view.pose || (view.pose = { heave: r.y, pitch: 0, roll: 0, prevPitch: 0, slam: 0, kick: 0, heaveAcc: 0, heaveV: 0, bowRel: null });
+  const dts = Math.max(dt, 1e-3);
+  const kH = 1 - Math.exp(-dts / (0.10 + 0.035 * L)), kA = 1 - Math.exp(-dts / (0.16 + 0.05 * L));
+  const prevHeave = st.heave;
+  st.heave += (r.y - 0.06 - (b.capsized ? 0.15 : 0) - st.heave) * kH;
+  // heave acceleration (m/s^2), bounded and low-passed (0.1 s): the sailors' knees follow it
+  const vh = (st.heave - prevHeave) / dts;
+  st.heaveAcc += (clamp((vh - st.heaveV) / dts, -40, 40) - st.heaveAcc) * (1 - Math.exp(-dts / 0.1));
+  st.heaveV = vh;
   st.prevPitch = st.pitch;
-  st.pitch += (Math.atan2(hb - hs, 2.0) * 0.9 + clamp(b.speed, 0, 3) * 0.008 - st.pitch) * k2;
-  st.roll += (Math.atan2(hr - hp, 1.0) * 0.7 - st.roll) * k2;
-  st.slam = Math.max(0, -(st.pitch - st.prevPitch) / Math.max(dt, 1e-3) - 0.12) * Math.min(1, b.speed / 1.5);
+  st.pitch += (r.pitch * g + clamp(b.speed || 0, 0, 3) * 0.008 - st.pitch) * kA;
+  st.roll += (r.roll * g - st.roll) * kA;
+  // slam: the bow point's vertical speed relative to the water surface; it drops into a trough faster than 0.12 sqrt(g L) while the boat has way on
+  const fx = Math.sin(b.heading), fy = -Math.cos(b.heading);
+  const rel = st.heave + hl * Math.sin(st.pitch + st.kick) - waves.height(b.x + fx * hl, b.y + fy * hl, t);
+  const vb = st.bowRel == null ? 0 : (rel - st.bowRel) / dts;
+  st.bowRel = rel;
+  const sg = Math.sqrt(G * L);
+  st.slam = clamp((-vb - 0.12 * sg) / (0.25 * sg), 0, 1) * Math.min(1, (b.speed || 0) / 1.5);
+  // the kick: -0.05 rad per unit slam, falling to nothing in 0.25 s
+  st.kick = Math.min(0, Math.max(st.kick + 0.05 * dts / 0.25, -0.05 * st.slam));
   view.root.position.set(b.x, st.heave, b.y);
-  view.root.rotation.set(st.pitch, -b.heading, -(b.heel || 0) + st.roll, 'YXZ');
+  view.root.rotation.set(st.pitch + st.kick, -b.heading, -(b.heel || 0) + st.roll, 'YXZ');
   return st;
 }
 

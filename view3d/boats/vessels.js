@@ -137,9 +137,9 @@ export function build(_THREE, opts) {
       for (const k of ['r', 'g', 'w']) GM[k].opacity = 0.35 * nightK;
     },
     update(v, dt, ctx) {
-      ride(st, ctx.waves, v.x, v.y, v.heading || 0, ctx.t, L * 0.4, B * 0.4);
+      ride(st, ctx.waves, v.x, v.y, v.heading || 0, ctx.t, L * 0.45, B * 0.4);
       const k = started ? 1 - Math.exp(-dt / (0.3 + L * 0.03)) : 1; started = true;
-      const damp = 1 / (1 + L / 25); // a long ship barely follows the short waves
+      const damp = 1; // the nine-sample plane fit over the real hull (hl = 0.45 L) already averages the short waves out of a long ship
       cur.y += (st.y * (0.5 + 0.5 * damp) - cur.y) * k; cur.pitch += (st.pitch * damp - cur.pitch) * k; cur.roll += (st.roll * damp - cur.roll) * k;
       root.position.set(v.x, cur.y, v.y);
       root.rotation.set(cur.pitch, -(v.heading || 0), cur.roll, 'YXZ');

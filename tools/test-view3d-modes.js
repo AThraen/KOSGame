@@ -783,6 +783,39 @@ async function partA() {
     }
     // common.js
     { const st = Common.ride(null, { height: (x, y) => 0.5 * x }, 0, 0, 0, 0, 1, 1); ok(Math.abs(st.roll - Math.atan2(1, 2)) < 1e-9 && Math.abs(st.pitch) < 1e-9, 'M4 common.ride: a slope across the beam gives roll, none along the hull gives no pitch'); }
+    // R4: hullPose / ride on the nine-sample least-squares plane (spec 4)
+    {
+      const T = await loadEsm('view3d/vendor/three.module.min.js'), RG = await loadEsm('view3d/rig.js');
+      // planar field h = c + gx x + gz z: the fit equals the analytic plane for any heading
+      let worst = 0;
+      for (const hd of [0, 0.7, 2.2, -1.4]) {
+        const gx = 0.21, gz = -0.13, c = 0.4, W = { height: (x, y) => c + gx * x + gz * y }, x0 = 5, y0 = -3, fx = Math.sin(hd), fy = -Math.cos(hd), rx = -fy, ry = fx;
+        const r = Common.ride(null, W, x0, y0, hd, 0, 1.04, 0.45);
+        worst = Math.max(worst, Math.abs(r.y - (c + gx * x0 + gz * y0)), Math.abs(r.pitch - Math.atan(gx * fx + gz * fy)), Math.abs(r.roll - Math.atan(gx * rx + gz * ry)));
+      }
+      ok(worst < 1e-6, 'R4 ride: the nine-sample plane fit equals the analytic plane on a planar field for four headings (worst ' + worst.toExponential(1) + ')');
+      const gain = m => 1.05 - 0.5 * Math.min(1, Math.max(0, (m - 75) / 1700));
+      const opti = { length: 2.31, beam: 1.13, mass: 75 }, hb = { length: 8.28, beam: 2.18, mass: 1720 };
+      const wave = { height: (x, y, t) => 0.6 * Math.sin(2 * Math.PI * x / 12 - t) }; // 12 m wave along x, Hs about 0.85
+      const run = (cls, w, speed, dt, n, t0, red) => {
+        const view = { root: new T.Object3D() }, b = { x: 1.5, y: 0, heading: Math.PI / 2, speed, heel: 0, cls }; let st, ms = 0; const ww = Object.assign({}, w, red ? { red: true } : {});
+        for (let i = 0; i < n; i++) { st = RG.hullPose(ww, b, view, dt, t0 == null ? 0 : t0 + i * dt); ms = Math.max(ms, st.slam); }
+        return { st, view, ms };
+      };
+      const A = run(opti, { height: (x, y) => 0.6 * Math.sin(2 * Math.PI * x / 12) }, 0, 0.05, 200), H = run(hb, { height: (x, y) => 0.6 * Math.sin(2 * Math.PI * x / 12) }, 0, 0.05, 200);
+      ok(Math.abs(A.st.pitch) > Math.abs(H.st.pitch) && Math.abs(A.st.pitch) > 0.02, 'R4 hullPose: an Opti pitches more than an H-boat on the same 12 m wave (' + A.st.pitch.toFixed(4) + ' vs ' + H.st.pitch.toFixed(4) + ' rad)');
+      const rO = Common.ride(null, { height: (x, y) => 0.6 * Math.sin(2 * Math.PI * x / 12) }, 1.5, 0, Math.PI / 2, 0, 0.45 * opti.length, 0.4 * opti.beam);
+      ok(near(A.st.pitch, rO.pitch * gain(opti.mass), 1e-6), 'R4 hullPose: the settled pitch is the plane-fit pitch times the mass gain g = ' + gain(opti.mass).toFixed(3) + ' (Opti)');
+      const Z = run(opti, { height: () => 0 }, 0, 0.05, 100);
+      ok(Z.st.pitch === 0 && Z.st.roll === 0 && Z.st.slam === 0, 'R4 hullPose: no pitch, roll or slam in a flat sea (hs = 0)');
+      const R2 = run(opti, { height: (x, y) => 0.6 * Math.sin(2 * Math.PI * x / 12) }, 0, 0.05, 200, 0, true);
+      ok(near(R2.st.pitch, A.st.pitch / 2, 1e-6), 'R4 hullPose: reduced motion halves the angles');
+      const rest = run(opti, wave, 0, 0.016, 600, 0), fall = run(opti, { height: (x, y, t) => 3 * t }, 2, 0.016, 40, 0);
+      ok(rest.ms === 0 && fall.ms > 0.5 && fall.st.kick <= 0, 'R4 hullPose: slam is 0 at rest and peaks at ' + fall.ms.toFixed(2) + ' when the water rises 3 m/s past the bow of a boat under way (kick ' + fall.st.kick.toFixed(3) + ' rad)');
+      let fin = true;
+      for (const dt of [0.001, 0.1, 0]) for (const cls of [opti, hb]) { const q = run(cls, wave, 3, dt, 300, 0, false); const s = q.st; for (const k of ['heave', 'pitch', 'roll', 'slam', 'heaveAcc', 'kick']) if (!Number.isFinite(s[k])) fin = false; if (!Number.isFinite(q.view.root.rotation.x) || !Number.isFinite(q.view.root.position.y)) fin = false; }
+      ok(fin, 'R4 hullPose: no NaN at dt 0.001, 0.1 and 0 (Opti and H-boat on a moving 12 m wave)');
+    }
     delete globalThis.KOS;
   }
 

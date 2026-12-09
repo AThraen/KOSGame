@@ -1,21 +1,29 @@
 // KØS SEJL 3D - layers/common.js: helpers shared by the layer renderers (spec 3.2). Pure three.js, no DOM, no mode knowledge.
-//   ride(out, waves, x, y, heading, t, hl, hw)   heave, pitch and roll of a floating body of half-length hl and half-width hw on the waves (game x, y; heading in radians)
+//   ride(out, waves, x, y, heading, t, hl, hw)   heave, pitch and roll of a floating body of half-length hl and half-width hw on the waves: a nine-sample least-squares plane (game x, y; heading in radians)
 //   applyRide(obj, st, ...)                       place an Object3D from a ride result (rotation order YXZ: heading, pitch, roll)
 //   makeKit(THREE)                                a per-layer cache of shared geometries and materials (one dispose() frees everything the layer made)
 //   removeFrom(obj)                               detach an object from its parent
 // Frames: game (x east, y south) -> three (X = x, Z = y); heading h -> rotation.y = -h; boat-local -Z is forward.
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
-/** Fills out = { y, pitch, roll } (created on first use) for a body floating at (x, y). Smoothing is the caller's business (dt-based k in applyRide). */
+// The nine hull samples of spec 4 as fractions of hl (along, +z = stern) and hw (across, +x = starboard): centreline -1, -1/2, 0, 1/2, 1 and the four corners (+-1, -1/2), (+-1, +1/2).
+const SZ = [-1, -0.5, 0, 0.5, 1, -0.5, -0.5, 0.5, 0.5], SX = [0, 0, 0, 0, 0, -1, 1, -1, 1];
+const SUM_ZZ = SZ.reduce((a, z) => a + z * z, 0), SUM_XX = SX.reduce((a, x) => a + x * x, 0);
+
+/** Least-squares plane through the nine hull samples (each is one waves.height, i.e. one waves.ampAt): out = { y, pitch, roll } (created on first use).
+ *  y = mean, pitch = bow-up angle (rotation.x of a YXZ object), roll = starboard-up angle. Smoothing and gains are the caller's business. */
 export function ride(out, waves, x, y, heading, t, hl, hw) {
   const fx = Math.sin(heading), fy = -Math.cos(heading), rx = -fy, ry = fx;
-  const hb = waves.height(x + fx * hl, y + fy * hl, t), hs = waves.height(x - fx * hl, y - fy * hl, t);
-  const hp = waves.height(x - rx * hw, y - ry * hw, t), hr = waves.height(x + rx * hw, y + ry * hw, t);
-  const hc = waves.height(x, y, t);
+  let sh = 0, sz = 0, sx = 0;
+  for (let i = 0; i < 9; i++) {
+    const z = SZ[i] * hl, a = SX[i] * hw; // z along the hull (+ = stern), a across (+ = starboard)
+    const h = waves.height(x + rx * a - fx * z, y + ry * a - fy * z, t);
+    sh += h; sz += z * h; sx += a * h;
+  }
   out = out || { y: 0, pitch: 0, roll: 0 };
-  out.y = (hb + hs + hp + hr + hc) / 5;
-  out.pitch = Math.atan2(hb - hs, 2 * hl);
-  out.roll = Math.atan2(hr - hp, 2 * hw);
+  out.y = sh / 9;
+  out.pitch = SUM_ZZ * hl * hl > 1e-12 ? -Math.atan(sz / (SUM_ZZ * hl * hl)) : 0; // water rising towards the stern pitches the bow down
+  out.roll = SUM_XX * hw * hw > 1e-12 ? Math.atan(sx / (SUM_XX * hw * hw)) : 0;
   return out;
 }
 
