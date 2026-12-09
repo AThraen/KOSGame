@@ -690,6 +690,8 @@ async function loadEsm(rel) {
     for (const f of fs.readdirSync(path.join(ROOT, 'view3d/layers'))) fs.copyFileSync(path.join(ROOT, 'view3d/layers', f), path.join(esmDir, 'layers', f));
     fs.mkdirSync(path.join(esmDir, 'boats'));
     for (const f of fs.readdirSync(path.join(ROOT, 'view3d/boats'))) fs.copyFileSync(path.join(ROOT, 'view3d/boats', f), path.join(esmDir, 'boats', f));
+    fs.mkdirSync(path.join(esmDir, 'sailors')); // rig.js imports the sailors (R8c)
+    for (const f of fs.readdirSync(path.join(ROOT, 'view3d/sailors'))) fs.copyFileSync(path.join(ROOT, 'view3d/sailors', f), path.join(esmDir, 'sailors', f));
   }
   const f = rel.replace(/^view3d\//, '');
   return import(require('url').pathToFileURL(path.join(esmDir, f)).href);

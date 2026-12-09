@@ -3183,13 +3183,13 @@ async function partB() {
           const cock = new TH.PerspectiveCamera(), chase = new TH.PerspectiveCamera(); chase.layers.enable(1);
           const seen = (root, cam) => { const o = []; root.traverse(m => { if (m.isSkinnedMesh && m.layers.test(cam.layers)) o.push(m.name); }); return o.sort().join(); };
           // hand-to-target read back from the bones: the grip point is the hand bone plus half a mitten along the forearm (the IK's own return value also counts the spine's head drift)
-          const handErr = hv => { hv.sailor.group.updateMatrixWorld(true); const bd = SS.BUILDS[hv.look.build], sc = hv.look.H / bd.Hreal; let e = 0; for (const [i, hn, fn] of [[0, 'handL', 'foreArmL'], [1, 'handR', 'foreArmR']]) { const p = new TH.Vector3(), f = new TH.Vector3(); hv.sailor.bones[hn].getWorldPosition(p); hv.sailor.bones[fn].getWorldPosition(f); p.addScaledVector(p.clone().sub(f).normalize(), bd.hand * 0.5 * sc); e = Math.max(e, p.distanceTo(new TH.Vector3(hv.T.hand[i].x, hv.T.hand[i].y, hv.T.hand[i].z))); } return e; };
+          const handErr = hv => { const boat = hv.sailor.group.parent.parent; boat.parent.updateMatrixWorld(true); const bd = SS.BUILDS[hv.look.build], sc = hv.look.H / bd.Hreal; let e = 0; for (const [i, hn, fn] of [[0, 'handL', 'foreArmL'], [1, 'handR', 'foreArmR']]) { const p = new TH.Vector3(), f = new TH.Vector3(); hv.sailor.bones[hn].getWorldPosition(p); hv.sailor.bones[fn].getWorldPosition(f); p.addScaledVector(p.clone().sub(f).normalize(), bd.hand * 0.5 * sc); boat.worldToLocal(p); e = Math.max(e, p.distanceTo(new TH.Vector3(hv.T.hand[i].x, hv.T.hand[i].y, hv.T.hand[i].z))); } return e; };
           const o = { cockpit: seen(pl.info.cockpitBody, cock), chase: seen(pl.info.cockpitBody, chase), ai: seen(ai.full.sailorG, cock), aiGroup: ai.full.sailorG.isGroup, hands: pl.info.sailor.handsMesh.geometry.index.count / 3, err: 0, hipX: [], capsule: 0, head: [] };
           for (const tack of ['starboard', 'port', 'starboard']) {
             for (let k = 0; k < 90; k++) { const b = mkb({ tack, hike: k < 45 ? 0.2 : 1, rudder: Math.sin(k / 9) }); pl.update(b, 0.016, cx({ isPlayer: true })); ai.update(b, 0.016, cx()); for (const hv of [pl.info.helm, ai.info.helm]) o.err = Math.max(o.err, handErr(hv)); }
             o.hipX.push(ai.info.helm.T.hip.x); o.head.push(pl.head.x);
           }
-          for (const v of [pl, ai]) v.root.traverse(m => { if (m.geometry && m.geometry.type === 'CapsuleGeometry') o.capsule++; });
+          for (const g of [pl.info.cockpitBody, ai.full.sailorG]) g.traverse(m => { if (m.geometry && m.geometry.type === 'CapsuleGeometry') o.capsule++; }); // the buoyancy bags are capsules, the sailor is not
           ai.update(mkb(), 0.016, cx({ dist: 100, quality: { aiDetail: 'full', sailors: { lod0: 30, lod1: 80, lod2: 160 } } })); o.lod = ai.info.sailor.lod;
           ai.setCrewMood('wet', 100); o.wet = ai.info.sailor.wet; ai.setCrewMood('normal'); o.dry = ai.info.sailor.wet;
           ai.setGhost(true); o.ghost = ai.info.sailor.ghost && ai.info.sailor.material.transparent; ai.setGhost(false); o.ghostOff = !ai.info.sailor.ghost && ai.info.sailor.material.opacity === 1;
