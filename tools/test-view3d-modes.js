@@ -674,7 +674,7 @@ async function partA() {
     ai.update(mkRib(), 0.016, ctx({ isPlayer: false, quality: { aiDetail: 'lod120' }, dist: 50 })); ok(ai.lod === false, 'M4 RIB lod120: full model within 120 m');
     ai.update(mkRib(), 0.016, ctx({ isPlayer: false, quality: { aiDetail: 'lod120' }, dist: 200 })); ok(ai.lod === true, 'M4 RIB lod120: the low model beyond 120 m');
     { const pl = RIB.build(null, { boat: mkRib(), isPlayer: true }); pl.update(mkRib(), 0.016, ctx({ quality: { aiDetail: 'low' } })); ok(pl.lod === false, 'M4 RIB: the player\'s own RIB never drops to the low model');
-      let hid = 0; pl.info.body.children.forEach(o => { if (o.layers.isEnabled(1) && !o.layers.isEnabled(0)) hid++; }); ok(hid >= 7, 'M4 RIB player: the helm body (' + hid + ' parts) is on layer 1, hidden from the cockpit camera; the gloves stay on layer 0'); pl.dispose(); }
+      const sl = pl.info.sailor; ok(sl.mesh.layers.isEnabled(1) && !sl.mesh.layers.isEnabled(0) && sl.handsMesh && sl.handsMesh.layers.isEnabled(0) && !sl.handsMesh.layers.isEnabled(1), 'M4 RIB player: the helm body is on layer 1, hidden from the cockpit camera; the hands mesh stays on layer 0 (R8c)'); pl.dispose(); }
     ai.setHull('#00ff00'); ai.setSailNo('KØS 5');
     let disposed = 0; ai.root.traverse(o => { if (o.geometry) o.geometry.addEventListener('dispose', () => disposed++); }); ai.dispose();
     ok(disposed > 20 && ai.root.parent === null, 'M4 RIB dispose: ' + disposed + ' geometries freed');
@@ -1440,10 +1440,10 @@ async function partA() {
         const lum = c => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
         const mats = []; const take = o => { if (o.isMesh && o.material && o.material.color && !o.userData.sailor && !mats.includes(o.material)) mats.push(o.material); };
         if (v.info.cockpitBody) v.info.cockpitBody.traverse(take); // the player's first-person body has its own materials; the crew are sailors (palette through setWet)
-        const sl = v.info.sailors, lumHex = h => { const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+        const sl = v.info.sailors.concat(v.info.cockpitSailor ? [v.info.cockpitSailor] : []), lumHex = h => { const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
         const sum = () => mats.reduce((s, m) => s + lum(m.color), 0) + sl.reduce((s, x) => s + x.palette().reduce((a, h) => a + lumHex(h), 0), 0), floor = () => lum(v.info.mats.interior.color) + lum(v.info.mats.sole.color);
         const dry = sum(), dryFloor = floor(), L = [0, 10, 20, 40, 60, 80, 100].map(w => { v.setCrewMood('wet', w); return [sum(), floor()]; });
-        ok(sl.length === (isPlayer ? 2 : 3) && mats.length >= (isPlayer ? 3 : 0) && L.every((q, i) => i === 0 || (q[0] < L[i - 1][0] && q[1] < L[i - 1][1])) && near(L[0][0], dry, 1e-9), 'M10 wet look (' + (isPlayer ? 'player' : 'AI') + '): the crew (' + sl.length + ' sailors, ' + mats.length + ' body materials) and the cockpit get strictly darker at 0, 10, 20, 40, 60, 80, 100 (clothes ' + L.map(q => q[0].toFixed(2)).join(' > ') + ')');
+        ok(sl.length === 3 && mats.length === 0 && L.every((q, i) => i === 0 || (q[0] < L[i - 1][0] && q[1] < L[i - 1][1])) && near(L[0][0], dry, 1e-9), 'M10 wet look (' + (isPlayer ? 'player' : 'AI') + '): the crew (' + sl.length + ' sailors, ' + mats.length + ' body materials) and the cockpit get strictly darker at 0, 10, 20, 40, 60, 80, 100 (clothes ' + L.map(q => q[0].toFixed(2)).join(' > ') + ')');
         v.setCrewMood('wet', 80); const w80 = sum(); v.setCrewMood('normal', 0);
         ok(near(sum(), dry, 1e-9) && near(floor(), dryFloor, 1e-9) && w80 < dry - 0.3 && v.wet === 0, 'M10 wet look: back to dry restores the original colours exactly (80 percent was ' + (100 * w80 / dry).toFixed(0) + ' percent of the dry brightness)');
         v.dispose();
@@ -1667,7 +1667,7 @@ async function partA() {
       const src = f => f.toString();
       ok(!/\bnew\b|\.clone\(|\.concat\(|\.map\(|\.slice\(/.test(src(S.poseAnchors)) && !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(IK.solveTwoBone)) && !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(IK.solveFigure)) && !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(S.helmHike)) && !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(S.railSit)) && [S.trapeze, S.bowHoist, S.floating, S.crewSide, S.crossing].every(f => !/\bnew\b|\.clone\(|\.map\(|\.slice\(/.test(src(f))), 'R7 / R8b anchors / IK / poses: poseAnchors, solveTwoBone, solveFigure, helmHike, railSit, crewSide, crossing, trapeze, bowHoist and floating allocate nothing (no new, clone, map, slice in the source)');
       // the pose library
-      ok(Object.keys(S.POSES).join() === 'helmHike,railSit,crewSide,trapeze,bowHoist,crossing,floating,ribStand,ribSit,outboardSit' && S.POSES.helmHike.status === 'ready' && S.POSES.railSit.status === 'ready' && ['trapeze', 'bowHoist', 'floating'].every(k => S.POSES[k].status === 'ready') && ['ribStand', 'ribSit', 'outboardSit'].every(k => S.POSES[k].status === 'planned' && S.poseFor(k, A, b, {}, S.newTargets(), S.newPoseState(), 0.05) === null), 'R7 / R8b poses: the library lists all ten named poses of 8.7; helmHike, railSit, crewSide, crossing, trapeze, bowHoist and floating are built, the RIB and outboard poses (R8c) return null');
+      ok(Object.keys(S.POSES).join() === 'helmHike,railSit,crewSide,trapeze,bowHoist,crossing,floating,ribStand,ribSit,outboardSit' && S.POSES.helmHike.status === 'ready' && S.POSES.railSit.status === 'ready' && ['trapeze', 'bowHoist', 'floating'].every(k => S.POSES[k].status === 'ready') && ['ribStand', 'ribSit'].every(k => S.POSES[k].status === 'ready') && S.POSES.outboardSit.status === 'planned' && S.poseFor('outboardSit', A, b, {}, S.newTargets(), S.newPoseState(), 0.05) === null, 'R7 / R8c poses: the library lists all ten named poses of 8.7; helmHike, railSit, crewSide, crossing, trapeze, bowHoist, floating, ribStand and ribSit are built, outboardSit (R8d, optional) returns null');
       // helmHike on the Optimist and railSit on a rail seat: targets finite, hands within 4 cm (the grip read back from the bones), no NaN over hike x rudder x boom
       const cases = [
         { name: 'opti helmHike', cls: 'opti', kind: 'helmHike', spec: Rig.OPTI_BODY, view: { tiller: { y: 0.38, z: 1.0, len: 0.75 } }, R: { boom: 1.4, boomY: 0.6, mastZ: -0.3 } },
@@ -1973,13 +1973,111 @@ async function partA() {
           if (id === 'hboat') {
             v.setCrewMood('normal', 0); const floor = v.info.mats.interior, c0 = floor.color.getHex(); v.setCrewMood('wet', 100); const c1 = floor.color.getHex(); v.setCrewMood('normal', 0);
             ok(c1 !== c0 && floor.color.getHex() === c0, 'R8b wet hboat: the cockpit interior darkens with the wet meter and restores exactly');
-            const pm = pl.info.cockpitBody, mc = []; pm.traverse(o => { if (o.isMesh && o.material.color && !o.userData.sailor) mc.push(o.material.color.getHex()); });
-            pl.setCrewMood('wet', 100); const mc1 = []; pm.traverse(o => { if (o.isMesh && o.material.color && !o.userData.sailor) mc1.push(o.material.color.getHex()); });
-            pl.setCrewMood('normal', 0); const mc2 = []; pm.traverse(o => { if (o.isMesh && o.material.color && !o.userData.sailor) mc2.push(o.material.color.getHex()); });
-            ok(mc1.join() !== mc.join() && mc2.join() === mc.join(), 'R8b wet hboat: the player\'s first-person body darkens and restores too');
+            const ps = pl.info.cockpitSailor, pal = () => ps.palette().reduce((q, h) => q + lumHex(h), 0), d0 = pal(); // R8c: the player's first-person body is a sailor too (setWet through the kit)
+            pl.setCrewMood('wet', 100); const d1 = pal(); pl.setCrewMood('normal', 0); const d2 = pal();
+            ok(!!ps && d1 < d0 - 0.2 && d2 === d0, 'R8b wet hboat: the player\'s first-person body darkens and restores too (' + d0.toFixed(2) + ' -> ' + d1.toFixed(2) + ' -> ' + d2.toFixed(2) + ')');
           }
           v.dispose(); pl.dispose();
         }
+      }
+    }
+    // ---- R8c: the helm of the RIB (ribStand, ribSit, ribDrive), the player's own body with the layer split, crewOf unchanged (design spec 8.7, 8.9)
+    {
+      const RIBm = await loadEsm('view3d/boats/rib.js'); mods.rib = RIBm;
+      const mkRib = o => Object.assign({ cls: Boats.get('rib'), colors: Object.assign({}, Boats.get('rib').colors), sailNo: 'KOS 3', x: 100, y: 200, heading: 0.5, speed: 0, heel: 0, throttle: 0, planing: false, rudder: 0, capsized: false, yawRate: 0 }, o || {});
+      const near = (a, b, e) => Math.abs(a - b) <= e, deg = r => r * 180 / Math.PI;
+      // the layer split: the cockpit camera (layer 0 only) sees the hands and not the torso, the chase camera (layers 0 and 1) sees the torso; AI figures are one plain mesh on layer 0
+      const cockCam = new THREE.PerspectiveCamera(), chaseCam = new THREE.PerspectiveCamera(); chaseCam.layers.enable(1);
+      const seen = (root, cam) => { const out = []; root.traverse(o => { if (o.isSkinnedMesh && o.layers.test(cam.layers)) out.push(o.name); }); return out; };
+      for (const id of ['tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70', 'rib']) {
+        const pl = mods[id].build(null, { boat: id === 'rib' ? mkRib() : mk(id), isPlayer: true }), ai = mods[id].build(null, { boat: id === 'rib' ? mkRib() : mk(id), isPlayer: false });
+        pl.update(id === 'rib' ? mkRib() : mk(id), 0.016, ctx({ isPlayer: true })); ai.update(id === 'rib' ? mkRib() : mk(id), 0.016, ctx());
+        const sl = pl.info.cockpitSailor || pl.info.sailor, body = pl.info.cockpitBody, ms = sl.handsMesh ? sl.handsMesh.geometry : null;
+        ok(!!sl && sl.mesh.isSkinnedMesh && sl.handsMesh && sl.handsMesh.isSkinnedMesh && sl.handsMesh.skeleton === sl.mesh.skeleton && body && body.isGroup && body.children.includes(sl.group), 'R8c ' + id + ' player: the first-person body is a skinned sailor with a second (hands) mesh on the same skeleton inside info.cockpitBody');
+        ok(seen(body, cockCam).join() === 'sailor-hands' && seen(body, chaseCam).sort().join() === 'sailor-body,sailor-hands' && ms.index.count / 3 <= 130, 'R8c ' + id + ' player: the cockpit camera sees the hands (' + (ms.index.count / 3) + ' triangles) and not the torso, the chase camera sees the torso too');
+        const as = ai.info.sailors[0], aiFig = ai.info.sailorFigs ? ai.info.sailorFigs()[0].sailor : as;
+        ok(!!aiFig && aiFig.handsMesh === null && seen(aiFig.group, cockCam).join() === 'sailor-body', 'R8c ' + id + ' AI: the helm is one mesh on layer 0 (everybody sees it)');
+        pl.dispose(); ai.dispose();
+      }
+      // crewOf unchanged: the fixed point of the RIB, null for any other index, whatever the pose
+      {
+        const v = RIBm.build(null, { boat: mkRib(), isPlayer: true });
+        const c0 = v.crewOf(0), h0 = c0.head.clone(), hip0 = c0.hip.clone();
+        const tri = [];
+        for (const o of [{}, { speed: 8, planing: true, throttle: 0.8, yawRate: 0.5 }, { speed: -2, throttle: -0.6 }]) { for (let i = 0; i < 90; i++) v.update(mkRib(o), 1 / 60, ctx({ isPlayer: true })); tri.push(v.crewOf(0)); }
+        ok(tri.every(c => near(c.hip.x, hip0.x, 1e-12) && near(c.hip.y, 0.98, 1e-12) && near(c.hip.z, 0.37, 1e-12) && c.side === 0 && c.head === c0.head) && v.crewOf(1) === null && near(h0.x, 0, 1e-12) && near(h0.z, 0.35, 1e-12), 'R8c RIB crewOf: the fixed point (hip 0, 0.98, 0.37, side 0), head = the camera eye, nothing else, in every pose');
+        ok(near(v.head.x, 0, 1e-9) && near(v.head.z, 0.35, 1e-9) && near(v.head.y, 1.55, 0.01), 'R8c RIB view.head: the eye point of the table (0, 1.55, 0.35) when not planing, whatever the body does (' + v.head.y.toFixed(3) + ')');
+        v.dispose();
+      }
+      // the poses on synthetic anchors: knees, hips, lean, hands, reverse, seat
+      {
+        const look = S.looksFor({ cls: 'rib', index: 0, isPlayer: false, sailNo: 'KOS 3' }), bd = S.BUILDS[look.build], sc = look.H / bd.Hreal, leg = (bd.thigh + bd.shin) * sc;
+        const view = o => ({ rib: { wheel: [0, 1.08, 0.26], lever: [0.3, 1.01, 0.12], seat: RIBm.SEAT, floorY: RIBm.FLOOR_Y, standZ: RIBm.STAND_Z }, wave: { heaveAcc: o.h || 0, slam: o.s || 0 } });
+        const base = { rudder: 0, throttle: 0.8, speed: 8, planing: true, yawRate: 0 };
+        const solve = (fn, o, bo, secs) => { const A = S.newAnchors(), T = S.newTargets(), st = S.newPoseState(), b = Object.assign({}, base, bo); for (let i = 0; i < (secs || 1) * 50; i++) { S.poseAnchors(b, view(o || {}), null, A); fn(T, A, b, look, st, 0.02); } return { A, T, st }; };
+        const flex = r => deg(2 * Math.acos((r.T.hip.y - r.A.floorY - bd.ankle * sc) / leg));
+        const r0 = solve(S.ribStand), r1 = solve(S.ribStand, { h: 1 }), r2 = solve(S.ribStand, { h: 20 }), r3 = solve(S.ribStand, { s: 1 }), rl = solve(S.ribStand, {}, { yawRate: 0.5 }), rr = solve(S.ribStand, {}, { yawRate: -0.5 });
+        ok(near(r0.T.foot[0].x, -0.18, 1e-9) && near(r0.T.foot[1].x, 0.18, 1e-9) && near(r0.T.foot[0].y, 0.2, 1e-9), 'R8c ribStand: the feet stand apart at x +-0.18 on the floor');
+        ok(near(flex(r0), 8, 0.05) && near(flex(r1), 8 + deg(0.8 / 9.81), 0.05) && near(flex(r2), 25, 0.05), 'R8c ribStand: knees flexed 8 degrees, plus 0.8 * heaveAcc / g (' + flex(r1).toFixed(2) + ' deg at 1 m/s2), at most 25 (' + flex(r2).toFixed(2) + ' deg at 20)');
+        ok(near(r0.T.hip.y - r3.T.hip.y, 0.07, 1e-9) && r3.T.hip.y < r0.T.hip.y, 'R8c ribStand: the hips drop 7 cm on a full slam');
+        ok(rl.T.head.x > 0.08 && rr.T.head.x < -0.08 && near(rl.T.head.x, -rr.T.head.x, 1e-9) && r0.T.head.x === 0 && r0.T.head.z < r0.T.hip.z - 0.1, 'R8c ribStand: leans into the corner by the yaw rate (head x ' + rl.T.head.x.toFixed(2) + ' / ' + rr.T.head.x.toFixed(2) + ') and forward');
+        const gap = (T, p, i) => Math.hypot(T.hand[i].x - p.x, T.hand[i].y - p.y, T.hand[i].z - p.z);
+        ok(gap(r0.T, r0.A.gripL, 0) <= 0.04 && gap(r0.T, r0.A.throttle, 1) <= 0.04 && r0.T.handOn[0] && r0.T.handOn[1], 'R8c ribStand: left hand on the wheel, right hand on the throttle (' + gap(r0.T, r0.A.gripL, 0).toFixed(3) + ' / ' + gap(r0.T, r0.A.throttle, 1).toFixed(3) + ' m)');
+        const rv = solve(S.ribStand, {}, { throttle: -0.6, speed: -2, planing: false }, 1), rv2 = solve(S.ribStand, {}, { throttle: -0.04, speed: -2, planing: false }, 1);
+        ok(near(deg(Math.abs(rv.T.yaw) + Math.abs(rv.T.lookYaw)), 150, 0.01) && Math.sign(rv.T.yaw) === Math.sign(rv.T.lookYaw) && r0.T.lookYaw === 0 && r0.T.yaw === 0 && rv2.T.lookYaw === 0, 'R8c ribStand: in reverse (throttle < -0.05) the head turns 150 degrees back (' + deg(rv.T.yaw).toFixed(0) + ' + ' + deg(rv.T.lookYaw).toFixed(0) + '), not at -0.04 and not ahead');
+        ok(gap(rv.T, rv.A.gripL, 0) <= 0.04 && gap(rv.T, rv.A.throttle, 1) <= 0.04, 'R8c ribStand: the hands stay on the wheel and the throttle while looking back (' + gap(rv.T, rv.A.gripL, 0).toFixed(3) + ' / ' + gap(rv.T, rv.A.throttle, 1).toFixed(3) + ' m)');
+        const rs = solve(S.ribSit, {}, { speed: 0, throttle: 0, planing: false });
+        ok(near(rs.T.hip.z, RIBm.SEAT[2], 1e-9) && rs.T.hip.y > RIBm.SEAT[1] && rs.T.hip.y < RIBm.SEAT[1] + 0.2 && Math.abs(rs.T.knee[0].x - rs.T.knee[1].x) > 0.3 && gap(rs.T, rs.A.gripL, 0) <= 0.04 && gap(rs.T, rs.A.gripR, 1) <= 0.04, 'R8c ribSit: seated on the bolster seat, knees apart (' + (Math.abs(rs.T.knee[0].x - rs.T.knee[1].x)).toFixed(2) + ' m), both hands on the wheel');
+        // the wheel follows b.rudder, the hands follow it by at most 30 degrees and regrip
+        const wl = solve(S.ribStand, {}, { rudder: 1 }), wr = solve(S.ribStand, {}, { rudder: -1 });
+        ok(wl.A.wheelL.x !== wr.A.wheelL.x && gap(wl.T, wl.A.gripL, 0) <= 0.04 && gap(wr.T, wr.A.gripL, 0) <= 0.04, 'R8c ribStand: at full lock either way the left hand holds the rim within 4 cm of its grip point');
+        // ribDrive: the blend, the rule and the hysteresis
+        const drive = (st, A, T, bo, secs) => { const b = Object.assign({ rudder: 0, throttle: 0, speed: 0, planing: false, yawRate: 0 }, bo); for (let i = 0; i < Math.round(secs * 50); i++) { S.poseAnchors(b, view({}), null, A); S.ribDrive(T, A, b, look, st, 0.02); } };
+        {
+          const A = S.newAnchors(), T = S.newTargets(), st = S.newPoseState(); drive(st, A, T, {}, 2);
+          ok(st.sw === 0 && near(T.hip.z, RIBm.SEAT[2], 1e-9), 'R8c ribDrive: at rest (speed 0, throttle 0) the driver sits');
+          drive(st, A, T, { speed: 8, planing: true, throttle: 0.8 }, 0.4); const mid = st.sw; ok(near(mid, 0.5, 0.03), 'R8c ribDrive: the blend takes 0.8 s (half way at 0.4 s: ' + mid.toFixed(2) + ')');
+          drive(st, A, T, { speed: 8, planing: true, throttle: 0.8 }, 0.45); ok(st.sw === 1, 'R8c ribDrive: standing after 0.8 s (' + st.sw + ')');
+          drive(st, A, T, { speed: 2.5, throttle: 0.3 }, 2); ok(st.sw === 1, 'R8c ribDrive: hysteresis: at 2.5 m/s with the throttle on the driver keeps standing');
+          drive(st, A, T, { speed: 1.0, throttle: 0.0 }, 0.8); ok(st.sw === 0 || st.sw < 0.02, 'R8c ribDrive: stopped (|speed| < 1.5, |throttle| < 0.15) the driver sits again in 0.8 s (' + st.sw.toFixed(3) + ')');
+          drive(st, A, T, { speed: 2.5, throttle: 0.3 }, 2); ok(st.sw === 0, 'R8c ribDrive: hysteresis: at 2.5 m/s with the throttle on a seated driver stays seated');
+          drive(st, A, T, { speed: 3.2, throttle: 0.3 }, 2); ok(st.sw === 1, 'R8c ribDrive: faster than 6 kn (3.09 m/s) the driver stands, planing or not');
+        }
+        // allocation-free poses, no network
+        const src = f => f.toString();
+        ok([S.ribStand, S.ribSit, S.ribDrive].every(f => !/\bnew\b|\.clone\(|\.map\(|\.slice\(|\.concat\(/.test(src(f))) && !/fetch\(/.test(read('view3d/sailors/poses.js') + read('view3d/rig.js') + read('view3d/boats/rib.js') + read('view3d/boats/opti.js')), 'R8c: ribStand, ribSit and ribDrive allocate nothing; the changed files make no fetch');
+      }
+      // the real RIB frames: hands within 4 cm, the pose follows the physics fields, shadows / ghost / wet go through the sailor
+      {
+        let worst = 0, nan = 0, states = 0;
+        for (const pl of [true, false]) {
+          const v = RIBm.build(null, { boat: mkRib(), isPlayer: pl }), H = v.info.helm;
+          for (const th of [-1, -0.5, 0, 0.5, 1]) for (const rud of [-1, 0, 1]) for (const [sp, pn] of [[0, false], [2, false], [5, false], [9, true]]) {
+            for (let i = 0; i < 40; i++) v.update(mkRib({ throttle: th, rudder: rud, speed: sp, planing: pn, yawRate: rud * 0.6 }), 1 / 60, ctx({ isPlayer: pl, t: 1 + i / 60 }));
+            states++; worst = Math.max(worst, H.err);
+            const fin3 = q => Number.isFinite(q.x) && Number.isFinite(q.y) && Number.isFinite(q.z);
+            if (![H.T.hip, H.T.head, ...H.T.hand, ...H.T.foot].every(fin3)) nan++;
+          }
+          v.dispose();
+        }
+        ok(nan === 0 && states === 120 && worst < 0.04, 'R8c RIB grid: ' + states + ' states (throttle x rudder x speed, player and AI): every target is finite, the worst end-effector error is ' + (worst * 100).toFixed(1) + ' cm (limit 4)');
+      }
+      {
+        const v = RIBm.build(null, { boat: mkRib(), isPlayer: false }), sl = v.info.sailor;
+        v.update(mkRib({ speed: 8, planing: true, throttle: 0.8 }), 1 / 60, ctx({ dist: 100, quality: { aiDetail: 'full', sailors: { lod0: 30, lod1: 80, lod2: 160 } } }));
+        ok(sl.lod === 2, 'R8c RIB AI: the helm follows quality.sailors by ctx.dist (LOD ' + sl.lod + ' at 100 m)');
+        v.setGhost(true); const gh = sl.ghost && sl.material.transparent; v.setGhost(false);
+        const L = [0, 50, 100].map(w => { v.setCrewMood('wet', w); return sl.wet; });
+        v.setCrewMood('normal', 0);
+        ok(gh && !sl.ghost && L[0] === 0 && L[1] === 0.5 && L[2] === 1 && sl.wet === 0, 'R8c RIB AI: setGhost and setCrewMood(wet) go through the sailor and restore');
+        v.dispose();
+      }
+      {
+        const v = RIBm.build(null, { boat: mkRib(), isPlayer: true }), I = v.info;
+        ok(I.seat && I.seat.isGroup && near(new THREE.Box3().setFromObject(I.seat).max.y, RIBm.SEAT[1] + 0.005 + 0.025, 0.02) && near(I.seat.position.z, RIBm.SEAT[2], 1e-9), 'R8c RIB: a small bolster seat behind the console, top at ' + RIBm.SEAT[1] + ' m');
+        for (const o of [{}, { speed: 8, planing: true, throttle: 0.8 }]) for (let i = 0; i < 90; i++) v.update(mkRib(o), 1 / 60, ctx({ isPlayer: true }));
+        ok(near(I.standW(), 1, 1e-9) && near(v.head.y, 1.55 + 0.1, 0.01), 'R8c RIB: planing the driver stands (stand weight ' + I.standW() + ') and the eye rises 0.1 m as before (' + v.head.y.toFixed(3) + ')');
+        v.dispose();
       }
     }
     if (prevK === undefined) delete globalThis.KOS; else globalThis.KOS = prevK;
@@ -3072,6 +3170,36 @@ async function partB() {
         });
         ok(Math.abs(r.sink - 0.144) < 1e-9 && r.blue && r.sailorOut && Math.abs(r.sinkCap) < 1e-9 && r.restored, 'M7 B: Optimist setCrewMood: swamped sinks 0.18 x water (' + r.sink.toFixed(3) + ') and turns the interior blue; capsized takes the sailor out; normal restores');
         ok(r.r0 < 0.3 && r.r1 > 1.3 && r.r2 < 0.3, 'M7 B: Optimist: a mode boat (water field) lies down when capsized (' + r.r0.toFixed(2) + ' -> ' + r.r1.toFixed(2) + ' rad), a boat without the field keeps the old behaviour (' + r.r2.toFixed(2) + ')');
+      }
+
+      // ---- 9b. R8c: the Optimist's own body (the real model, in the page): a skinned sailor for AI boats and for the player, the layer split, the tack, no capsule left
+      {
+        const r = await pg.evaluate(async () => {
+          const OP = await import('/view3d/boats/opti.js'), TH = await import('/view3d/vendor/three.module.min.js'), SS = await import('/view3d/sailors/index.js');
+          const refs0 = SS.cacheStats();
+          const mkb = o => Object.assign({ x: 0, y: 0, heading: 0, speed: 3, heel: 0.1, boom: -0.5, awa: 1, aws: 6, twa: 1, tws: 6, hike: 0.6, cls: KOS.Boats.get('opti'), colors: { hull: '#ffffff' }, sailNo: 'DEN 2', rudder: 0.2, tack: 'starboard', capsized: false }, o || {});
+          const flat = { height: () => 0 }, cx = o => Object.assign({ waves: flat, t: 0, isPlayer: false, quality: { aiDetail: 'full' }, dist: 5 }, o || {});
+          const pl = OP.build(null, { boat: mkb(), isPlayer: true }), ai = OP.build(null, { boat: mkb(), isPlayer: false });
+          const cock = new TH.PerspectiveCamera(), chase = new TH.PerspectiveCamera(); chase.layers.enable(1);
+          const seen = (root, cam) => { const o = []; root.traverse(m => { if (m.isSkinnedMesh && m.layers.test(cam.layers)) o.push(m.name); }); return o.sort().join(); };
+          // hand-to-target read back from the bones: the grip point is the hand bone plus half a mitten along the forearm (the IK's own return value also counts the spine's head drift)
+          const handErr = hv => { hv.sailor.group.updateMatrixWorld(true); const bd = SS.BUILDS[hv.look.build], sc = hv.look.H / bd.Hreal; let e = 0; for (const [i, hn, fn] of [[0, 'handL', 'foreArmL'], [1, 'handR', 'foreArmR']]) { const p = new TH.Vector3(), f = new TH.Vector3(); hv.sailor.bones[hn].getWorldPosition(p); hv.sailor.bones[fn].getWorldPosition(f); p.addScaledVector(p.clone().sub(f).normalize(), bd.hand * 0.5 * sc); e = Math.max(e, p.distanceTo(new TH.Vector3(hv.T.hand[i].x, hv.T.hand[i].y, hv.T.hand[i].z))); } return e; };
+          const o = { cockpit: seen(pl.info.cockpitBody, cock), chase: seen(pl.info.cockpitBody, chase), ai: seen(ai.full.sailorG, cock), aiGroup: ai.full.sailorG.isGroup, hands: pl.info.sailor.handsMesh.geometry.index.count / 3, err: 0, hipX: [], capsule: 0, head: [] };
+          for (const tack of ['starboard', 'port', 'starboard']) {
+            for (let k = 0; k < 90; k++) { const b = mkb({ tack, hike: k < 45 ? 0.2 : 1, rudder: Math.sin(k / 9) }); pl.update(b, 0.016, cx({ isPlayer: true })); ai.update(b, 0.016, cx()); for (const hv of [pl.info.helm, ai.info.helm]) o.err = Math.max(o.err, handErr(hv)); }
+            o.hipX.push(ai.info.helm.T.hip.x); o.head.push(pl.head.x);
+          }
+          for (const v of [pl, ai]) v.root.traverse(m => { if (m.geometry && m.geometry.type === 'CapsuleGeometry') o.capsule++; });
+          ai.update(mkb(), 0.016, cx({ dist: 100, quality: { aiDetail: 'full', sailors: { lod0: 30, lod1: 80, lod2: 160 } } })); o.lod = ai.info.sailor.lod;
+          ai.setCrewMood('wet', 100); o.wet = ai.info.sailor.wet; ai.setCrewMood('normal'); o.dry = ai.info.sailor.wet;
+          ai.setGhost(true); o.ghost = ai.info.sailor.ghost && ai.info.sailor.material.transparent; ai.setGhost(false); o.ghostOff = !ai.info.sailor.ghost && ai.info.sailor.material.opacity === 1;
+          pl.dispose(); ai.dispose(); const refs1 = SS.cacheStats(); o.leak = refs1.geometryRefs - refs0.geometryRefs + refs1.materialRefs - refs0.materialRefs;
+          return o;
+        });
+        ok(r.cockpit === 'sailor-hands' && r.chase === 'sailor-body,sailor-hands' && r.ai === 'sailor-body' && r.aiGroup && r.hands <= 130, 'R8c Optimist: the player\'s cockpit camera sees the hands (' + r.hands + ' triangles) and not the torso, the chase camera sees the torso; the AI sailor is one mesh on layer 0');
+        ok(r.capsule === 0 && r.err < 0.04, 'R8c Optimist: no capsule is left and the sailor\'s hands reach the tiller and the sheet (worst error ' + (r.err * 100).toFixed(2) + ' cm)');
+        ok(r.hipX[0] > 0.3 && r.hipX[1] < -0.3 && r.hipX[2] > 0.3 && r.head[0] > 0.3 && r.head[1] < -0.3, 'R8c Optimist: the AI sailor and the player\'s eye cross to the windward side with the tack (hip x ' + r.hipX.map(x => x.toFixed(2)).join(' / ') + ', eye x ' + r.head.map(x => x.toFixed(2)).join(' / ') + ')');
+        ok(r.lod === 2 && r.wet === 1 && r.dry === 0 && r.ghost && r.ghostOff && r.leak === 0, 'R8c Optimist: LOD by distance (LOD ' + r.lod + ' at 100 m), wet and ghost through the sailor, and no sailor reference is left after dispose (' + r.leak + ')');
       }
 
       // ---- 10. 2D -> 3D -> 2D: the 2D camera is where it was

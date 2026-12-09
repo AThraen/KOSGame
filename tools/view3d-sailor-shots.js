@@ -7,6 +7,7 @@
 //   draw calls one draw call per figure (renderer.info.render.calls), one program for all of them, no more than one material per distinct palette
 //   joints     every silhouette (rest pose, a hiking pose, arms raised) is ONE connected blob: no gap at the shoulders, elbows, wrists, hips, knees, ankles or neck
 //   no network no request leaves the page except same-origin file loads; no model or texture file is requested
+//   rib        (R8c) docs/screenshots/view3d-sailors/r3-rib-stand-planing.jpg, r3-rib-sit.jpg, r3-rib-cockpit.jpg: the RIB driver standing at the wheel while planing, sitting on the bolster seat, and the cockpit camera's view of the hands
 //   boats      (R8b) docs/screenshots/view3d-sailors/r3-29er-trapeze.jpg, r3-hboat-rail.jpg, r3-j70-bow.jpg: the real game boats in 3D with the crew on the wire, on the rail, hoisting at the mast
 // usage: node tools/view3d-sailor-shots.js [outDir]
 const path = require('path');
@@ -255,6 +256,12 @@ const OUT = process.argv.slice(2).find(a => !a.startsWith('--')) || path.join(RO
     { cls: 'hboat', file: 'r3-hboat-rail.jpg', hike: 1, spi: false, need: 'rail', cam: (b, L, f, r, sg) => ({ x: b.x + sg * r.x * 6.2 - f.x * 1.0, y: b.y + sg * r.y * 6.2 - f.y * 1.0, eye: 1.6, th: 0.9, fov: 54 }) },
     { cls: 'j70', file: 'r3-j70-bow.jpg', hike: 0.6, spi: true, need: 'hoist', cam: (b, L, f, r, sg) => ({ x: b.x + f.x * 2.6 + sg * r.x * 3.4, y: b.y + f.y * 2.6 + sg * r.y * 3.4, eye: 1.7, th: 1.2, fov: 58, ahead: 1.4 }) },
   ];
+  // R8c: the RIB (free sailing as the RIB): the driver standing at the wheel on the plane, sitting on the bolster seat when stopped; the cockpit camera sees the hands and not the torso
+  boatShots.push(
+    { cls: 'rib', file: 'r3-rib-stand-planing.jpg', need: 'stand', set: b => { b.speed = 9; b.planing = true; b.throttle = 0.8; b.rudder = 0.3; b.yawRate = 0.3; }, cam: (b, L, f, r) => ({ x: b.x - f.x * 3.2 + r.x * 2.6, y: b.y - f.y * 3.2 + r.y * 2.6, eye: 1.9, th: 1.3, fov: 52, ahead: -0.5 }) },
+    { cls: 'rib', file: 'r3-rib-sit.jpg', need: 'sit', set: b => { b.speed = 0; b.planing = false; b.throttle = 0; b.rudder = 0; b.yawRate = 0; }, cam: (b, L, f, r) => ({ x: b.x - f.x * 3.0 + r.x * 2.4, y: b.y - f.y * 3.0 + r.y * 2.4, eye: 1.7, th: 1.0, fov: 52, ahead: -0.5 }) },
+    { cls: 'rib', file: 'r3-rib-cockpit.jpg', need: 'cockpit', cockpit: true, set: b => { b.speed = 0; b.planing = false; b.throttle = 0; b.rudder = 0.4; b.yawRate = 0; }, cam: () => ({}) },
+  );
   for (const S of boatShots) {
     const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
     await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
@@ -273,31 +280,38 @@ const OUT = process.argv.slice(2).find(a => !a.startsWith('--')) || path.join(RO
     const m = await pg.evaluate(async S => {
       const v = window.__v3dView, d = v.debug, b = KOS.App.run.inst.boat, L = b.cls.length;
       const fx = Math.sin(b.heading), fy = -Math.cos(b.heading), rx = -fy, ry = fx, sg = b.tack === 'starboard' ? 1 : -1;
-      KOS.View3D.setCam('chase');
+      KOS.View3D.setCam(S.cockpit ? 'cockpit' : 'chase');
+      const setFn = S.set ? new Function('return ' + S.set)() : null;
       const camFn = new Function('return ' + S.cam)();
       const mv = d.views.get(b), model = mv && mv.model;
       const sailors = model.info.sailors, figs = model.info.sailorFigs ? model.info.sailorFigs() : [];
       const out = { sailors: sailors.length, skinned: sailors.every(s => s.mesh.isSkinnedMesh), n: 0, trapW: 0, hoist: 0, hand: 0 };
       for (let i = 0; i < 600; i++) {
         await new Promise(r => requestAnimationFrame(r));
-        b.hike = S.hike; b.speed = Math.min(b.speed, 0.2); if (S.spi) b.spinnaker = true;
+        if (setFn) setFn(b); else { b.hike = S.hike; b.speed = Math.min(b.speed, 0.2); }
+        if (S.spi) b.spinnaker = true;
         const k = camFn(b, L, { x: fx, y: fy }, { x: rx, y: ry }, sg);
-        d.setPose({ x: k.x, y: k.y, eye: k.eye, tx: b.x + fx * (k.ahead || 0) + sg * rx * (k.side || 0), ty: b.y + fy * (k.ahead || 0) + sg * ry * (k.side || 0), th: k.th, fov: k.fov });
+        if (!S.cockpit) d.setPose({ x: k.x, y: k.y, eye: k.eye, tx: b.x + fx * (k.ahead || 0) + sg * rx * (k.side || 0), ty: b.y + fy * (k.ahead || 0) + sg * ry * (k.side || 0), th: k.th, fov: k.fov });
         KOS.View3D.frame(0.5);
         out.n = i; const last = figs[figs.length - 1]; out.trapW = last ? last.A.trapW : 0; out.hoist = last ? last.A.hoist : 0; // the player is the helm (first-person body): the figures are the crew, the last one is the trapeze crew / the bow person
-        if (i > 60 && (S.need === 'trapW' ? out.trapW > 0.99 : S.need === 'hoist' ? out.hoist > 0.95 : true)) break;
+        if (model.info.standW) out.standW = model.info.standW();
+        if (i > 60 && (S.need === 'trapW' ? out.trapW > 0.99 : S.need === 'hoist' ? out.hoist > 0.95 : S.need === 'stand' ? out.standW > 0.99 : S.need === 'sit' ? out.standW < 0.01 : true)) break;
       }
-      for (let i = 0; i < 12; i++) { await new Promise(r => requestAnimationFrame(r)); b.hike = S.hike; if (S.spi) b.spinnaker = true; KOS.View3D.frame(0.5); out.hoist = figs[figs.length - 1] ? figs[figs.length - 1].A.hoist : 0; }
-      out.hand = Math.max(...figs.map(f => f.err || 0));
+      for (let i = 0; i < 12; i++) { await new Promise(r => requestAnimationFrame(r)); if (setFn) setFn(b); else b.hike = S.hike; if (S.spi) b.spinnaker = true; KOS.View3D.frame(0.5); out.hoist = figs[figs.length - 1] ? figs[figs.length - 1].A.hoist : 0; }
+      out.hand = Math.max(...figs.map(f => f.err || 0)); if (model.info.helm) out.hand = Math.max(out.hand, model.info.helm.err);
+      out.standW = model.info.standW ? model.info.standW() : 0; out.sail = model.info.sailor ? 1 : 0;
       const cv = document.getElementById('view3d-canvas'), t = document.createElement('canvas'); t.width = 64; t.height = 36;
       const g = t.getContext('2d'); g.drawImage(cv, 0, 0, 64, 36); const px = g.getImageData(0, 0, 64, 36).data; let s = 0;
       for (let i = 0; i < px.length; i += 4) s += (px[i] + px[i + 1] + px[i + 2]) / 3;
       out.lum = Math.round(s / (px.length / 4)); out.url = cv.toDataURL('image/jpeg', 0.9);
       return out;
-    }, { cls: S.cls, hike: S.hike, spi: S.spi, need: S.need, cam: S.cam.toString() });
+    }, { cls: S.cls, hike: S.hike, spi: S.spi, need: S.need, cam: S.cam.toString(), set: S.set ? S.set.toString() : null, cockpit: !!S.cockpit });
     fs.writeFileSync(path.join(OUT, S.file), Buffer.from(m.url.split(',')[1], 'base64'));
     ok(fs.statSync(path.join(OUT, S.file)).size > 20000 && m.lum > 25 && m.lum < 235, S.file + ': written, not empty, not black, not blown out (luminance ' + m.lum + ')');
-    ok(m.sailors >= 1 && m.skinned, S.cls + ' shot: the crew beside the player are skinned sailors (' + m.sailors + ')');
+    if (S.cls !== 'rib') ok(m.sailors >= 1 && m.skinned, S.cls + ' shot: the crew beside the player are skinned sailors (' + m.sailors + ')');
+    else ok(m.sail === 1 && m.hand < 0.04, S.file + ': the driver is a skinned sailor and the hands reach the wheel and the throttle (error ' + (m.hand * 100).toFixed(2) + ' cm)');
+    if (S.need === 'stand') ok(m.standW > 0.99, S.file + ': the driver stands while planing (stand weight ' + m.standW.toFixed(2) + ')');
+    if (S.need === 'sit') ok(m.standW < 0.01, S.file + ': the driver sits on the bolster seat when stopped (stand weight ' + m.standW.toFixed(2) + ')');
     if (S.need === 'trapW') ok(m.trapW > 0.99, S.file + ': the crew hangs on the wire (weight ' + m.trapW.toFixed(2) + ')');
     if (S.need === 'hoist') ok(m.hoist > 0.9, S.file + ': the bow person is at the mast hauling the halyard (hoist ' + m.hoist.toFixed(2) + ')');
     const foreign2 = preq.filter(u => !u.startsWith(srv.url) && !u.startsWith('data:') && !u.startsWith('blob:'));
