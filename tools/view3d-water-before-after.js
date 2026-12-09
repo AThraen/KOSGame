@@ -1,20 +1,20 @@
-// W1 developer aid: the 3D water side by side, an older checkout (left, e.g. a git worktree of 0b697fb) and this one (right), same poses, headless Chrome.
-//   rows: calm harbour (8 kn), Sound (14 kn), storm (22 kn, darkened sky) at a 2.6 m eye, and the Sound from the chase camera with the boat
-// usage: node tools/view3d-water-before-after.js <beforeDir> [--preset=high|med] [outDir]
-// output: <outDir>/w1-before-after-<preset>.jpg (default docs/superpowers/specs/view3d-shots)
+// W1/W2 developer aid: the 3D water side by side, an older checkout (left, e.g. a git worktree of bee1b23) and this one (right), same poses, headless Chrome.
+//   rows: calm harbour (8 kn), bay (12 kn), Sound (14 kn), storm (22 kn, darkened sky); chase camera with the boat by default, --eye = a 2.6 m eye over the water
+// usage: node tools/view3d-water-before-after.js <beforeDir> [--preset=high|med] [--eye] [--label=bee1b23] [outDir]
+// output: <outDir>/w2-before-after[-eye]-<preset>.jpg (default docs/superpowers/specs/view3d-shots)
 const path = require('path');
 const fs = require('fs');
 const ROOT = path.resolve(__dirname, '..');
 const args = process.argv.slice(2), flag = (k, d) => { const a = args.find(x => x.startsWith('--' + k + '=')); return a ? a.slice(k.length + 3) : d; };
 const pos = args.filter(a => !a.startsWith('--'));
 const BEFORE = path.resolve(pos[0] || ''), OUT = pos[1] || path.join(ROOT, 'docs', 'superpowers', 'specs', 'view3d-shots');
-const PRESET = flag('preset', 'high');
+const PRESET = flag('preset', 'high'), EYE = args.includes('--eye'), LABEL = flag('label', 'bee1b23');
 const ROWS = [
   { label: 'calm harbour, 8 kn', where: 'harbour', venue: 'harbor', kn: 8 },
+  { label: 'bay, 12 kn', where: 'bay', venue: 'bay', kn: 12 },
   { label: 'Sound, 14 kn', where: 'sound', venue: 'sound', kn: 14 },
   { label: 'storm, 22 kn (dark sky)', where: 'sound', venue: 'sound', kn: 22, k: 1.25, dark: 0.7 },
-  { label: 'Sound, 14 kn, chase camera', where: 'sound', venue: 'sound', kn: 14, chase: true },
-];
+].map(r => Object.assign({ chase: !EYE }, r));
 
 async function shoot(browser, root) {
   const { serve } = require(path.join(ROOT, 'tools', 'serve'));
@@ -36,7 +36,7 @@ async function shoot(browser, root) {
       const inst = KOS.App.run.inst, wind = inst.scene.wind, W = KOS.World, d = window.__v3dView.debug, c = document.getElementById('view3d-canvas');
       wind.setBase(0, R.kn);
       if (wind.sea && wind.sea.setOverride) wind.sea.setOverride({ venue: R.venue, k: R.k || 1, swell: undefined });
-      const at = R.where === 'harbour' ? (W.anchor('pier', 'mooringBuoys', []).find(p => !(KOS.Sea && KOS.Sea.solidAt && KOS.Sea.solidAt(p.x, p.y))) || W.venues.pier.spawn) : (W.venues.sound.courseArea || W.anchor('sound', 'courseArea', null));
+      const at = R.where === 'bay' ? (W.anchor('bay', 'schoolCentre', null) || W.anchor('bay', 'courseArea')) : R.where === 'harbour' ? (W.anchor('pier', 'mooringBuoys', []).find(p => !(KOS.Sea && KOS.Sea.solidAt && KOS.Sea.solidAt(p.x, p.y))) || W.venues.pier.spawn) : (W.venues.sound.courseArea || W.anchor('sound', 'courseArea', null));
       const fd = inst.view3dFeed();
       Object.defineProperty(fd, 'sky', { configurable: true, get: () => R.dark ? { dark: R.dark, flash: 0 } : null });
       inst.boat.x = R.chase ? at.x : at.x + 600; inst.boat.y = at.y; inst.boat.speed = 0;
@@ -59,11 +59,11 @@ async function shoot(browser, root) {
   const TW = 640, TH = 360;
   const cell = (u, l) => '<div><img src="' + u + '" style="width:' + TW + 'px;height:' + TH + 'px;display:block"><div style="padding:2px 6px">' + l + '</div></div>';
   const html = '<body style="margin:0;background:#111;font:13px sans-serif;color:#eee"><div style="display:grid;grid-template-columns:' + TW + 'px ' + TW + 'px">' +
-    ROWS.map((R, i) => cell(before[i], 'before (0b697fb): ' + R.label) + cell(after[i], 'now (W1): ' + R.label)).join('') + '</div></body>';
+    ROWS.map((R, i) => cell(before[i], 'before (' + LABEL + '): ' + R.label) + cell(after[i], 'now (W2): ' + R.label)).join('') + '</div></body>';
   const page = await browser.newPage({ viewport: { width: 2 * TW, height: ROWS.length * (TH + 22) } });
   await page.setContent(html);
   await page.waitForFunction(() => [...document.images].every(i => i.complete));
-  const out = path.join(OUT, 'w1-before-after-' + PRESET + '.jpg');
+  const out = path.join(OUT, 'w2-before-after' + (EYE ? '-eye' : '') + '-' + PRESET + '.jpg');
   await page.screenshot({ path: out, type: 'jpeg', quality: 85 });
   await browser.close();
   console.log('wrote', path.relative(ROOT, out));
