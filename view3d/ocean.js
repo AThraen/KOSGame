@@ -203,12 +203,12 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg, foamMode) {
         // whitecaps (R3c, spec 3.5): foam where the local wave is high for the local sea, scaled by the wind-gated white amount
         vec2 wh = seaWhite(${feFragment('worldPosition.xz')});
         float foam = wh.x * smoothstep(0.45, 0.9, hs.x / (0.45 * wh.y + 0.02)) * (1.0 - smoothstep(300.0, 2500.0, dist0));
-        ${foamMode === 'noise' ? 'foam *= clamp(0.35 + 1.1 * (noise.x + 0.5), 0.0, 1.0);' : ''}
+        ${foamMode === 'noise' ? 'vec4 fn2 = getNoise( worldPosition.xz * 2.1 + vec2( time * 0.35, -time * 0.2 ) ); foam = foam * 1.5 * smoothstep( -0.1, 0.7, noise.x + 0.9 * fn2.y + 0.3 );' : ''}
         foam = clamp(foam, 0.0, 1.0);`
     )
     .replace(
       'vec3 outgoingLight = albedo;',
-      `albedo = mix(albedo, vec3(0.9), foam * 0.85);
+      `albedo = mix(albedo, vec3(2.0), foam * 0.95); // 2.0: the renderer exposure (about 0.5) brings the foam down to white
         vec3 outgoingLight = albedo;`
     );
   m.needsUpdate = true;
