@@ -895,6 +895,7 @@ async function partB() {
             const a = looks[li] * Math.PI / 180;
             d.setPose({ x: at.x, y: at.y, eye: 2.6, tx: at.x + Math.sin(a) * 120, ty: at.y - Math.cos(a) * 120, th: 0.4, fov: 62 });
             for (let i = 0; i < (li ? 6 : 90); i++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(li ? 0.05 : 0.5); }
+            if (!li) { for (let i = 0; i < 80; i++) d.waves.update(0.25); for (let i = 0; i < 3; i++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(0.05); } } // W1: settle the visual sea (it eases in game time, which these frames do not advance)
             if (!li) { const t = KOS.App.run.inst.state.time || 0, w = d.waves; let m = 0; for (let i = 0; i < 20; i++) for (let j = 0; j < 20; j++) { hs += Math.abs(w.height(at.x + (i - 10) * 7, at.y + (j - 10) * 7, t)); m++; } hs /= m; white = w.sample(at.x, at.y, null).white; }
             window.__v3dView.frame(0.05);
             for (let e = gl.getError(); e; e = gl.getError()) glErr++;

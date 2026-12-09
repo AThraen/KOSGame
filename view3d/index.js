@@ -131,6 +131,7 @@ export function create(host, feed, opts) {
     // a mode that bound no sea (rowschool, future modes): a visual-only sea so the 3D never shows the old uniform ocean; node tests (plain { base } winds, no KOS.Sea) keep the old ocean
     if (f.wind && !f.wind.sea && globalThis.KOS && globalThis.KOS.Sea && globalThis.KOS.Sea.enabled) globalThis.KOS.Sea.bind(f.wind, { venue: f.venue && f.venue.id, seed: f.seed });
     waves = new Waves(f.wind.sea || null, f.wind);
+    waves.setVisualGain(3.0, 1.7); // W1: the real sea of the spec is low (0.35 m at 14 kn); the view draws and floats on a bolder one
     waves.setReducedSource(() => { try { return !!globalThis.KOS.Storage.settings().reducedMotion; } catch (e) { return false; } });
     if (f.me && isFinite(f.me.x) && isFinite(f.me.y)) waves.setReference(f.me.x, f.me.y); // the uniform fetch is the fetch where the player starts
     windKey = seaKey(f.wind);

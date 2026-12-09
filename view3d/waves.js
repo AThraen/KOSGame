@@ -131,6 +131,8 @@ export function seaGLSL(n) {
     float sig = sqrt(0.5 * sum) + 1e-9;
     for (int i = 0; i < ${NW}; i++) A[i] = min(waveA[i].w * w[i] * hw / (4.0 * sig), 0.28 / waveA[i].z) * (waveB[i].w < ${SHORT_LAM}.0 ? seaS.x : 1.0);
     for (int i = ${NW}; i < ${n}; i++) A[i] = waveA[i].w * hsS;
+    // the view's visual gain (W1): seaS.z wind sea (full for wavelengths above 12 m, none below 3 m: the short chop keeps its real size), seaS.w swell, capped by a steepness of 0.4; 1 (the default) leaves the spec amplitudes alone
+    if (seaS.z != 1.0 || seaS.w != 1.0) for (int i = 0; i < ${n}; i++) A[i] = min(A[i] * (i < ${NW} ? 1.0 + (seaS.z - 1.0) * smoothstep(3.0, 12.0, waveB[i].w) : seaS.w), 0.4 / waveA[i].z);
   }
   // whitecap amount and local significant height at a point (spec 2.2 / 3.5): white = smoothstep(11, 20, kn) * smoothstep(0.15, 0.6, HsW), scaled by seaS.y (reduced motion 0.5); the old uniform ocean has none
   vec2 seaWhite(vec2 fe) {
@@ -190,6 +192,7 @@ export class Waves {
     };
     this.amp0 = new Float64Array(N); // the old uniform ocean's amplitudes (no sea)
     this.legacy = false;
+    this.gainW = 1; this.gainS = 1; // visual gains of the wind sea and the swell (W1, setVisualGain): the view draws and floats on the same exaggerated surface
     this.sea = null; this.wind = null; this.key = null;
     this.rx = 0; this.rz = 0; // reference point of the 1 x 1 fallback fetch
     this.ver = 0;
@@ -221,6 +224,10 @@ export class Waves {
 
   /** The point whose fetch stands for the whole sea until the lattice has been computed: the player's start, say. */
   setReference(x, z) { this.rx = x; this.rz = z; if (this.sea && !this.lat.id) { this._fallback(); this._refresh(); } }
+
+  /** Visual gain (W1): the wind sea amplitudes are multiplied by gw and the swell's by gs (steepness capped at 0.4), in height() and in the shaders alike. The spec numbers
+   *  (Hs, KOS.Sea amplitudes) are real-sea values, a pleasant sailing sea at 14 kn is only 0.35 m high; the view exaggerates them. Not applied without a sea. */
+  setVisualGain(gw, gs) { this.gainW = gw; this.gainS = gs; this._mV = -1; this._refresh(); }
 
   /** Reduced motion source: a function returning true / false, read every update(). */
   setReducedSource(fn) { this.reducedFn = typeof fn === 'function' ? fn : null; }
@@ -361,7 +368,7 @@ export class Waves {
     this.ver++;
     this.seaGrid[0] = lat.x0; this.seaGrid[1] = lat.z0; this.seaGrid[2] = 1 / 40; this.seaGrid[3] = lat.nx;
     const short = this.red ? 0.5 : 1;
-    S[0] = short; S[1] = this.red ? 0.5 : 1; S[2] = 0; S[3] = 0;
+    S[0] = short; S[1] = this.red ? 0.5 : 1; S[2] = this.gainW; S[3] = this.gainS;
     if (sea) {
       const P = sea.params(), v = this.vis;
       const u = lat.id ? Math.min(1, Math.max(0, v.vf - lat.bi)) : 0;
@@ -436,6 +443,7 @@ export class Waves {
       pp.U = U[1]; pp.kGain = U[2]; pp.Fp = O[0] + (F - O[0]) * U[3]; pp.hsS = O[2] * (1 + (E - 1) * U[3]); pp.hsCap = O[1];
       seaAmp(pp, m);
       for (let i = 0; i < N; i++) m[i] *= sc[i];
+      if (this.gainW !== 1 || this.gainS !== 1) { const a = this.a; for (let i = 0; i < N; i++) m[i] = Math.min(m[i] * (i < NW ? 1 + (this.gainW - 1) * smooth(3, 12, this.b[i * 4 + 3]) : this.gainS), 0.4 / a[i * 4 + 2]); }
       this._mF = F; this._mE = E; this._mV = this.ver;
     }
     for (let i = 0; i < N; i++) o[i] = m[i];

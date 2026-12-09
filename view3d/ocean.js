@@ -159,7 +159,7 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg, foamMode) {
   const geo = polarGrid(190, 256, 0.25, 16000);
   const water = new Water(geo, {
     textureWidth: textureSize, textureHeight: textureSize,
-    waterNormals: normals, sunDirection: sunDir.clone(), sunColor: 0xfff1dc, waterColor: 0x103f42, distortionScale: 5.5, fog: true,
+    waterNormals: normals, sunDirection: sunDir.clone(), sunColor: 0xfff1dc, waterColor: 0x0b3b57, distortionScale: 5.5, fog: true,
   });
   water.rotation.x = -Math.PI / 2;
   const m = water.material;
@@ -188,7 +188,11 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg, foamMode) {
       `float dist0 = length(worldPosition.xz - camPos.xz);
         vec3 hs = waveHSFE(worldPosition.xz, 1.0 - smoothstep(200.0, 2500.0, dist0), ${feFragment('worldPosition.xz')});
         float nk = mix(1.0, 0.18, smoothstep(25.0, 700.0, dist0));
-        vec3 surfaceNormal = normalize( noise.xzy * vec3( 2.4 * nk, 1.0, 2.4 * nk ) - vec3(hs.y, 0.0, hs.z) * 1.6 );`
+        // W1: the small ripples follow the wind (glassy at 8 kn, busy in a gale); the old uniform ocean keeps its fixed ripples
+        float rip = seaO.w > 0.5 ? 0.8 : smoothstep(2.5, 9.5, seaU.y);
+        float rk = mix(0.25, 1.5, rip);
+        vec3 surfaceNormal = normalize( noise.xzy * vec3( 2.4 * nk * rk, 1.0, 2.4 * nk * rk ) - vec3(hs.y, 0.0, hs.z) * 1.6 );
+        vec3 bodyNormal = normalize( vec3( -hs.y * 1.6, 1.0, -hs.z * 1.6 ) );`
     )
     .replace(
       'vec3 reflectionSample = vec3( texture2D( mirrorSampler, mirrorCoord.xy / mirrorCoord.w + distortion ) );',
@@ -197,15 +201,25 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg, foamMode) {
     )
     .replace(
       'vec3 scatter = max( 0.0, dot( surfaceNormal, eyeDirection ) ) * waterColor;',
-      `vec3 scatter = max( 0.0, dot( surfaceNormal, eyeDirection ) ) * waterColor;
+      `vec3 scatter = max( 0.0, dot( bodyNormal, eyeDirection ) ) * waterColor * ( 0.45 + 0.85 * clamp( hs.x * 2.2 + 0.5, 0.0, 1.0 ) );
         float crest = clamp(hs.x * 4.0 + 0.3, 0.0, 1.0);
-        scatter += waterColor * vec3(0.25, 0.55, 0.45) * crest * max(0.0, dot(normalize(vec3(-sunDirection.x, 0.4, -sunDirection.z)), eyeDirection) * -1.0 + 0.6);
-        // whitecaps (R3c, spec 3.5): foam where the local wave is high for the local sea, scaled by the wind-gated white amount
+        scatter += waterColor * vec3(0.2, 0.4, 0.4) * crest * max(0.0, dot(normalize(vec3(-sunDirection.x, 0.4, -sunDirection.z)), eyeDirection) * -1.0 + 0.6);
+        // whitecaps (R3c, spec 3.5; W1: crests and streaks): foam where the local wave is high for the local sea, scaled by the wind-gated white amount
         vec2 wh = seaWhite(${feFragment('worldPosition.xz')});
-        float foam = wh.x * smoothstep(0.45, 0.9, hs.x / (0.45 * wh.y + 0.02)) * (1.0 - smoothstep(300.0, 2500.0, dist0));
-        ${foamMode === 'noise' ? 'vec4 fn2 = getNoise( worldPosition.xz * 2.1 + vec2( time * 0.35, -time * 0.2 ) ); foam = foam * 1.5 * smoothstep( -0.1, 0.7, noise.x + 0.9 * fn2.y + 0.3 );' : ''}
+        float crestK = hs.x / (0.25 * wh.y * ( seaO.w > 0.5 ? 1.0 : seaS.z ) + 0.01) + 1.5 * length( hs.yz ); // elevation in standard deviations of the (visual) local sea, plus the steepness: crests break where they are high and steep
+        float foam = wh.x * smoothstep(1.7, 2.4, crestK) * (1.0 - smoothstep(300.0, 2500.0, dist0));
+        ${foamMode === 'noise' ? `vec2 wdir = waveA[1].xy;
+        vec2 wacr = vec2( -wdir.y, wdir.x );
+        vec2 fp = vec2( dot( worldPosition.xz, wdir ), dot( worldPosition.xz, wacr ) );
+        vec4 fn1 = getNoise( vec2( ( fp.x - wTime * 3.2 ) * 8.0, fp.y * 16.0 ) ); // breaking crests: fine across, longer along the travel direction
+        vec4 fn2 = getNoise( vec2( ( fp.x - wTime * 2.0 ) * 1.0, fp.y * 5.0 ) ); // streaks of spindrift trailing downwind of the crests
+        float brk = smoothstep( 0.25, 0.6, 3.0 * ( fn1.x + 0.8 * fn1.y ) + 0.55 ); // the normal map's slopes are small: stretch them to a contrasty noise
+        float strk = smoothstep( 0.25, 0.6, 3.0 * ( fn2.y + 0.5 * fn2.x ) + 0.55 ) * smoothstep( 1.1, 2.1, crestK );
+        foam = foam * 1.6 * brk + wh.x * 0.6 * strk * ( 1.0 - smoothstep( 300.0, 2500.0, dist0 ) ) * smoothstep( 0.25, 0.6, 3.0 * fn1.y + 0.55 );` : ''}
         foam = clamp(foam, 0.0, 1.0);`
     )
+    .replace('sunColor * diffuseLight * 0.3', 'sunColor * diffuseLight * 0.04')
+    .replace('float rf0 = 0.02;', 'float rf0 = 0.035;')
     .replace(
       'vec3 outgoingLight = albedo;',
       `albedo = mix(albedo, vec3(2.0), foam * 0.95); // 2.0: the renderer exposure (about 0.5) brings the foam down to white
