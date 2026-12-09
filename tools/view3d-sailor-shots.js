@@ -7,19 +7,21 @@
 //   draw calls one draw call per figure (renderer.info.render.calls), one program for all of them, no more than one material per distinct palette
 //   joints     every silhouette (rest pose, a hiking pose, arms raised) is ONE connected blob: no gap at the shoulders, elbows, wrists, hips, knees, ankles or neck
 //   no network no request leaves the page except same-origin file loads; no model or texture file is requested
-//   rib        (R8c) docs/screenshots/view3d-sailors/r3-rib-stand-planing.jpg, r3-rib-sit.jpg, r3-rib-cockpit.jpg: the RIB driver standing at the wheel while planing, sitting on the bolster seat, and the cockpit camera's view of the hands
-//   boats      (R8b) docs/screenshots/view3d-sailors/r3-29er-trapeze.jpg, r3-hboat-rail.jpg, r3-j70-bow.jpg: the real game boats in 3D with the crew on the wire, on the rail, hoisting at the mast
+//   rib        (R8c) docs/superpowers/specs/view3d-shots/r3-rib-stand-planing.jpg, r3-rib-sit.jpg, r3-rib-cockpit.jpg: the RIB driver standing at the wheel while planing, sitting on the bolster seat, and the cockpit camera's view of the hands
+//   boats      (R8b) docs/superpowers/specs/view3d-shots/r3-29er-trapeze.jpg, r3-hboat-rail.jpg, r3-j70-bow.jpg: the real game boats in 3D with the crew on the wire, on the rail, hoisting at the mast
 // usage: node tools/view3d-sailor-shots.js [outDir]
 const path = require('path');
 const fs = require('fs');
 const ROOT = path.resolve(__dirname, '..');
+const SHOTS = path.join(ROOT, 'docs', 'superpowers', 'specs', 'view3d-shots'); // the R8d close-ups and the boat shots
+const OLD_FLEET = { high: [695, 950, 1212], med: [461, 768, 280] }; // draw calls of the 11-boat J/70 fleet at 20 / 70 / 140 m before R8d (measured on the R8c tree)
 const OUT = process.argv.slice(2).find(a => !a.startsWith('--')) || path.join(ROOT, 'docs', 'screenshots', 'view3d-sailors');
 
 (async () => {
   const { chromium } = require(path.join(ROOT, 'node_modules', 'playwright'));
   const { serve } = require(path.join(ROOT, 'tools', 'serve'));
   const srv = await serve({ port: 0 });
-  fs.mkdirSync(OUT, { recursive: true });
+  fs.mkdirSync(OUT, { recursive: true }); fs.mkdirSync(SHOTS, { recursive: true });
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
   const page = await browser.newPage({ viewport: { width: 1280, height: 960 } });
   let bad = 0;
@@ -249,6 +251,27 @@ const OUT = process.argv.slice(2).find(a => !a.startsWith('--')) || path.join(RO
   const assets = reqs.filter(u => /\.(glb|gltf|fbx|obj|png|jpe?g|webp|hdr|ktx2?)(\?|$)/i.test(u));
   ok(foreign.length === 0, 'no request left the origin' + (foreign.length ? ': ' + foreign.slice(0, 3).join(' ') : ''));
   ok(assets.length === 0, 'no model or texture file was requested' + (assets.length ? ': ' + assets.join(' ') : ''));
+  // the in-page helpers, installed once per page: place the camera, render, and measure
+  const HELPERS = () => {
+    window.__shot = {
+      helm(b) { const m = window.__v3dView.debug.views.get(b).model, v = m.head.clone(); m.root.updateMatrixWorld(true); m.root.localToWorld(v); return v; },
+      stats(d) { const info = d.renderer.info; info.autoReset = false; info.reset(); d.renderer.render(d.scene, d.camera); const o = { calls: info.render.calls, tris: info.render.triangles }; info.autoReset = true; return o; },
+      crewTris(d) { let n = 0, figs = 0; d.scene.traverse(o => { if (o.isSkinnedMesh && o.userData.sailor && o.geometry.index) { let vis = true; for (let p = o; p; p = p.parent) if (!p.visible) { vis = false; break; } if (vis && d.camera.layers.test(o.layers)) { n += o.geometry.index.count / 3; figs++; } } }); return { tris: n, figs }; },
+      lum(cv) { const t = document.createElement('canvas'); t.width = 64; t.height = 36; const g = t.getContext('2d'); g.drawImage(cv, 0, 0, 64, 36); const px = g.getImageData(0, 0, 64, 36).data; let s = 0; for (let i = 0; i < px.length; i += 4) s += (px[i] + px[i + 1] + px[i + 2]) / 3; return Math.round(s / (px.length / 4)); },
+      jacket(cv, hex) { // pixels of the middle 50 x 70 percent of the picture whose chromaticity is near the jacket's (and not dark): the count
+        const w = 320, h = 180, t = document.createElement('canvas'); t.width = w; t.height = h; const g = t.getContext('2d'); g.drawImage(cv, 0, 0, w, h);
+        const x0 = w * 0.25, y0 = h * 0.15, x1 = w * 0.75, y1 = h * 0.85, px = g.getImageData(x0, y0, x1 - x0, y1 - y0).data;
+        const c = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)), cs = c[0] + c[1] + c[2], ch = c.map(v => v / cs);
+        let n = 0; for (let i = 0; i < px.length; i += 4) { const s = px[i] + px[i + 1] + px[i + 2]; if (s < 90) continue; const d = Math.hypot(px[i] / s - ch[0], px[i + 1] / s - ch[1], px[i + 2] / s - ch[2]); if (d < 0.15) n++; } return n;
+      },
+      skeletonBox(d, sailor) { // the screen-space box of the figure's bones: [width, height] in pixels
+        const cam = d.camera, cv = d.renderer.domElement, V = cam.position.clone(); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+        sailor.group.updateMatrixWorld(true);
+        for (const bn of sailor.skeleton.list) { bn.getWorldPosition(V); V.project(cam); const px = (V.x + 1) / 2 * cv.width, py = (1 - V.y) / 2 * cv.height; x0 = Math.min(x0, px); x1 = Math.max(x1, px); y0 = Math.min(y0, py); y1 = Math.max(y1, py); }
+        return [x1 - x0, y1 - y0];
+      },
+    };
+  };
   // ---- 5. the sailors in the real boats (R8b): the game itself in 3D, one shot each: the 29er crew on the trapeze, the H-boat crew on the rail, the J/70 bow person hoisting the kite
   //   r3-29er-trapeze.jpg  r3-hboat-rail.jpg  r3-j70-bow.jpg    asserted: the file is not empty, not black, not blown out; the crew are skinned sailors; the pose weight / hoist travel are what the shot is about
   const boatShots = [
@@ -277,6 +300,7 @@ const OUT = process.argv.slice(2).find(a => !a.startsWith('--')) || path.join(RO
     await pg.waitForFunction(() => KOS.View3D.active, null, { timeout: 30000 });
     await pg.waitForFunction(() => window.__v3dView && window.__v3dView.debug.sceneryReady, null, { timeout: 30000 });
     await pg.waitForTimeout(1200);
+    await pg.evaluate(HELPERS);
     const m = await pg.evaluate(async S => {
       const v = window.__v3dView, d = v.debug, b = KOS.App.run.inst.boat, L = b.cls.length;
       const fx = Math.sin(b.heading), fy = -Math.cos(b.heading), rx = -fy, ry = fx, sg = b.tack === 'starboard' ? 1 : -1;
@@ -303,19 +327,135 @@ const OUT = process.argv.slice(2).find(a => !a.startsWith('--')) || path.join(RO
       const cv = document.getElementById('view3d-canvas'), t = document.createElement('canvas'); t.width = 64; t.height = 36;
       const g = t.getContext('2d'); g.drawImage(cv, 0, 0, 64, 36); const px = g.getImageData(0, 0, 64, 36).data; let s = 0;
       for (let i = 0; i < px.length; i += 4) s += (px[i] + px[i + 1] + px[i + 2]) / 3;
-      out.lum = Math.round(s / (px.length / 4)); out.url = cv.toDataURL('image/jpeg', 0.9);
+      out.lum = Math.round(s / (px.length / 4)); out.box = model.info.sailor && S.need === 'stand' ? window.__shot.skeletonBox(d, model.info.sailor) : null; out.url = cv.toDataURL('image/jpeg', 0.9);
       return out;
     }, { cls: S.cls, hike: S.hike, spi: S.spi, need: S.need, cam: S.cam.toString(), set: S.set ? S.set.toString() : null, cockpit: !!S.cockpit });
-    fs.writeFileSync(path.join(OUT, S.file), Buffer.from(m.url.split(',')[1], 'base64'));
-    ok(fs.statSync(path.join(OUT, S.file)).size > 20000 && m.lum > 25 && m.lum < 235, S.file + ': written, not empty, not black, not blown out (luminance ' + m.lum + ')');
+    fs.writeFileSync(path.join(SHOTS, S.file), Buffer.from(m.url.split(',')[1], 'base64'));
+    ok(fs.statSync(path.join(SHOTS, S.file)).size > 20000 && m.lum > 25 && m.lum < 235, S.file + ': written, not empty, not black, not blown out (luminance ' + m.lum + ')');
     if (S.cls !== 'rib') ok(m.sailors >= 1 && m.skinned, S.cls + ' shot: the crew beside the player are skinned sailors (' + m.sailors + ')');
     else ok(m.sail === 1 && m.hand < 0.04, S.file + ': the driver is a skinned sailor and the hands reach the wheel and the throttle (error ' + (m.hand * 100).toFixed(2) + ' cm)');
+    if (S.need === 'stand') ok(m.box && m.box[1] > m.box[0], S.file + ': the standing driver is taller than wide on the picture (skeleton box ' + (m.box ? m.box.map(v => Math.round(v)).join(' x ') : '?') + ' px)');
     if (S.need === 'stand') ok(m.standW > 0.99, S.file + ': the driver stands while planing (stand weight ' + m.standW.toFixed(2) + ')');
     if (S.need === 'sit') ok(m.standW < 0.01, S.file + ': the driver sits on the bolster seat when stopped (stand weight ' + m.standW.toFixed(2) + ')');
     if (S.need === 'trapW') ok(m.trapW > 0.99, S.file + ': the crew hangs on the wire (weight ' + m.trapW.toFixed(2) + ')');
     if (S.need === 'hoist') ok(m.hoist > 0.9, S.file + ': the bow person is at the mast hauling the halyard (hoist ' + m.hoist.toFixed(2) + ')');
     const foreign2 = preq.filter(u => !u.startsWith(srv.url) && !u.startsWith('data:') && !u.startsWith('blob:'));
     ok(foreign2.length === 0, S.file + ': no request left the origin');
+    await ctx.close();
+  }
+  // ---- 6. (R8d) every class close up: r3-<class>-behind.jpg (2.4 m behind the helm, 1.4 m above the water) and r3-<class>-side.jpg (abeam, 3 m), plus the manoeuvre shots (r3-opti-tack, r3-feva-tack) and the fleet LOD shot.
+  //   asserted per shot: not empty / black / blown out, the jacket colour of the figure is found in the middle of the picture (chromaticity histogram), the metrics line (draw calls, triangles) is under the budget; the standing RIB driver's
+  //   projected skeleton is taller than wide; the fleet shot: crew triangles of an 11-boat J/70 fleet <= 45 000 (high) / 20 000 (med) at every distance, draw calls at or below the old numbers.
+  const BUDGET = { calls: 330, tris: 650000 };            // one boat in the harbour scene (measured high-preset numbers plus a reserve)
+  const FLEET_CREW_TRIS = { high: 45000, med: 20000 };     // design 8.8
+  const PLAY = async (cls, q, fleet) => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+    const pg = await ctx.newPage();
+    pg.on('pageerror', e => { bad++; console.error('pageerror', e.message); });
+    pg.on('console', m => { if (m.type() === 'error' && !/404/.test(m.text())) { bad++; console.error('console.error', m.text()); } });
+    const preq = []; pg.on('request', r => preq.push(r.url()));
+    await pg.goto(srv.url + '?world=true#perf=3&v3dq=' + q);
+    await pg.waitForFunction(() => window.KOS && KOS.App && KOS.View3D, null, { timeout: 20000 });
+    await pg.evaluate(async o => {
+      KOS.Storage.saveProfile({ name: 'P', sailNo: '1', age: '14-17', avatar: { skin: '#f6c39f', hair: '#2b1d14', jacket: '#d000d0', style: 'short' } });
+      KOS.Storage.saveSettings({ sound: false, unlockAll: true });
+      const id = o.fleet ? 'race.' + o.cls + '.1' : 'sail.free.' + o.cls;
+      if (o.fleet) KOS.Activities.get(id).params.fleet = 10;
+      KOS.App.play(id, { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro();
+      await new Promise(r => setTimeout(r, 500));
+      KOS.View3D.set(true);
+      for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(r => setTimeout(r, 50));
+    }, { cls, fleet: !!fleet });
+    await pg.waitForFunction(() => window.__v3dView && window.__v3dView.debug.sceneryReady, null, { timeout: 30000 });
+    await pg.waitForTimeout(1200);
+    return { pg, ctx, preq };
+  };
+  const classShots = [];
+  for (const cls of ['opti', 'tera', 'feva', 'zest', 'ilca', '29er', 'hboat', 'j70', 'rib']) classShots.push(cls);
+  const shotMetrics = [];
+  for (const cls of classShots) {
+    const { pg, ctx, preq } = await PLAY(cls, 'high');
+    await pg.evaluate(HELPERS);
+    const want = ['behind', 'side'].concat(cls === 'opti' || cls === 'feva' ? ['tack'] : []);
+    for (const kind of want) {
+      const m = await pg.evaluate(async o => {
+        const d = window.__v3dView.debug, b = KOS.App.run.inst.boat, S = window.__shot, model = d.views.get(b).model;
+        KOS.View3D.setCam('chase');
+        const hold = () => { if (o.cls === 'rib') { b.speed = 0; b.planing = false; b.throttle = 0; b.rudder = 0; b.yawRate = 0; } else { b.hike = 0.8; b.speed = Math.min(b.speed, 1.0); } };
+        const cams = (b, H) => {
+          const f = { x: Math.sin(b.heading), y: -Math.cos(b.heading) }, r = { x: -f.y, y: f.x }, sg = b.tack === 'starboard' ? 1 : -1, base = model.root.position.y;
+          if (o.kind === 'side') return { x: H.x + sg * r.x * 3, y: H.z + sg * r.y * 3, eye: base + 0.8, tx: H.x, ty: H.z, th: H.y - 0.25, fov: 52 };
+          if (o.kind === 'tack') return { x: H.x - f.x * 2.2 + sg * r.x * 1.6, y: H.z - f.y * 2.2 + sg * r.y * 1.6, eye: base + 1.5, tx: H.x, ty: H.z, th: H.y - 0.3, fov: 52 };
+          return { x: H.x - f.x * 2.4, y: H.z - f.y * 2.4, eye: base + 1.4, tx: H.x, ty: H.z, th: H.y - 0.2, fov: 52 };
+        };
+        const crossW = () => { const fs = model.info.sailorFigs ? model.info.sailorFigs() : []; let w = 0; for (const f of fs) w = Math.max(w, f.st.cw || 0); if (model.info.helm) w = Math.max(w, model.info.helm.st.cw || 0); if (model.info.cockpitSt) w = Math.max(w, model.info.cockpitSt.cw || 0); return w; };
+        let tackSide = b.tack, cwMax = 0;
+        if (o.kind === 'tack') KOS.App.run.paused = true; // the game loop stands still: only this loop updates the model, so the flipped tack is not overwritten by the physics
+        for (let i = 0; i < 700; i++) {
+          await new Promise(r => requestAnimationFrame(r));
+          hold();
+          if (o.kind === 'tack') { if (i === 40) { tackSide = b.tack === 'starboard' ? 'port' : 'starboard'; } if (i >= 40) { b.tack = tackSide; b.maneuverT = 1; b.boom = (tackSide === 'starboard' ? -1 : 1) * 0.35; } }
+          const H = S.helm(b); d.setPose(cams(b, H)); KOS.View3D.frame(0.5);
+          const cw = crossW(); cwMax = Math.max(cwMax, cw);
+          if (o.kind === 'tack' ? (i > 41 && cw > 0.85) : i > 90) break;
+        }
+        const out = S.stats(d); out.lum = S.lum(d.renderer.domElement); out.cw = cwMax;
+        out.jacket = S.jacket(d.renderer.domElement, model.info.playerLook ? model.info.playerLook.palette[1] : '#d000d0'); out.jhex = model.info.playerLook ? model.info.playerLook.palette[1] : null;
+        out.url = d.renderer.domElement.toDataURL('image/jpeg', 0.9);
+        return out;
+      }, { cls, kind });
+      const file = 'r3-' + cls + '-' + (kind === 'tack' ? 'tack' : kind) + '.jpg';
+      fs.writeFileSync(path.join(SHOTS, file), Buffer.from(m.url.split(',')[1], 'base64'));
+      shotMetrics.push(file + ' ' + m.calls + ' calls ' + m.tris + ' tris lum ' + m.lum + ' jacket ' + m.jhex + ' px ' + m.jacket);
+      ok(fs.statSync(path.join(SHOTS, file)).size > 20000 && m.lum > 25 && m.lum < 235, file + ': written, not empty, not black, not blown out (luminance ' + m.lum + ')');
+      ok(m.jacket >= 25, file + ': the jacket colour ' + m.jhex + ' is found in the middle of the picture (' + m.jacket + ' px)');
+      ok(m.calls <= BUDGET.calls && m.tris <= BUDGET.tris, file + ': metrics under budget (' + m.calls + ' calls <= ' + BUDGET.calls + ', ' + m.tris + ' triangles <= ' + BUDGET.tris + ')');
+      if (kind === 'tack') ok(m.cw > 0.85, file + ': the crossing pose is on (weight ' + m.cw.toFixed(2) + ')');
+    }
+    const foreign3 = preq.filter(u => !u.startsWith(srv.url) && !u.startsWith('data:') && !u.startsWith('blob:'));
+    ok(foreign3.length === 0, cls + ' close-ups: no request left the origin');
+    await ctx.close();
+  }
+  console.log(shotMetrics.join('\n'));
+  // ---- 7. r3-fleet-lod.jpg: an 11-boat J/70 fleet (the player and 10 AI) seen from three distances (near, middle, far) at high; the crew triangles and the draw calls are measured at high and at med
+  const fleetOld = OLD_FLEET;
+  for (const q of ['high', 'med']) {
+    const { pg, ctx } = await PLAY('j70', q, true);
+    await pg.evaluate(HELPERS);
+    const r = await pg.evaluate(async () => {
+      const d = window.__v3dView.debug, inst = KOS.App.run.inst, S = window.__shot, bs = inst.boats;
+      for (let k = 0; k < 120; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+      let cx = 0, cy = 0; for (const b of bs) { cx += b.x; cy += b.y; } cx /= bs.length; cy /= bs.length;
+      let spread = 0; for (const b of bs) spread = Math.max(spread, Math.hypot(b.x - cx, b.y - cy));
+      const out = { boats: bs.length, spread, shots: [] };
+      for (const dist of [20, 70, 140]) {
+        d.setPose({ x: cx, y: cy + dist, eye: 4 + dist * 0.15, tx: cx, ty: cy, th: 0.8, fov: 50 });
+        for (let k = 0; k < 6; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+        const st = S.stats(d), c = S.crewTris(d);
+        out.shots.push({ dist, calls: st.calls, tris: st.tris, crew: c.tris, figs: c.figs, url: d.renderer.domElement.toDataURL('image/jpeg', 0.9), lum: S.lum(d.renderer.domElement) });
+      }
+      // the camera at the fleet's own chase view (what a player sees in a start): the default camera, no override
+      d.setPose(null); for (let k = 0; k < 10; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); }
+      const st = S.stats(d), c = S.crewTris(d); out.chase = { calls: st.calls, tris: st.tris, crew: c.tris, figs: c.figs };
+      return out;
+    });
+    r.shots.forEach(s => console.log('fleet ' + q + ' ' + s.dist + ' m: ' + s.calls + ' calls, ' + s.tris + ' tris, crew ' + s.crew + ' tris in ' + s.figs + ' figures'));
+    console.log('fleet ' + q + ' chase: ' + r.chase.calls + ' calls, crew ' + r.chase.crew + ' tris in ' + r.chase.figs + ' figures');
+    ok(r.boats === 11, 'fleet ' + q + ': 11 boats (' + r.boats + ', spread ' + r.spread.toFixed(0) + ' m)');
+    ok(r.shots.every(s => s.crew <= FLEET_CREW_TRIS[q]) && r.chase.crew <= FLEET_CREW_TRIS[q], 'fleet ' + q + ': crew triangles at 20 / 70 / 140 m and in the chase view are ' + r.shots.map(s => s.crew).join(' / ') + ' / ' + r.chase.crew + ', all <= ' + FLEET_CREW_TRIS[q]);
+    ok(r.shots.every((s, i) => s.calls <= fleetOld[q][i]), 'fleet ' + q + ': draw calls ' + r.shots.map(s => s.calls).join(' / ') + ' at or below the old numbers ' + fleetOld[q].join(' / '));
+    ok(r.shots.every(s => s.lum > 25 && s.lum < 235), 'fleet ' + q + ': the three views are not black or blown out (' + r.shots.map(s => s.lum).join(' / ') + ')');
+    if (q === 'high') {
+      const url = await pg.evaluate(async srcs => {
+        const imgs = await Promise.all(srcs.map(s => new Promise(res => { const im = new Image(); im.onload = () => res(im); im.src = s; })));
+        const c = document.createElement('canvas'); c.width = 1920; c.height = 360; const g = c.getContext('2d');
+        imgs.forEach((im, i) => g.drawImage(im, i * 640, 0, 640, 360));
+        return c.toDataURL('image/jpeg', 0.9);
+      }, r.shots.map(s => s.url));
+      fs.writeFileSync(path.join(SHOTS, 'r3-fleet-lod.jpg'), Buffer.from(url.split(',')[1], 'base64'));
+      ok(fs.statSync(path.join(SHOTS, 'r3-fleet-lod.jpg')).size > 20000, 'r3-fleet-lod.jpg written');
+    }
     await ctx.close();
   }
   await browser.close(); await srv.close();
