@@ -159,12 +159,10 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg, foamMode) {
   const geo = polarGrid(190, 256, 0.25, 16000);
   const water = new Water(geo, {
     textureWidth: textureSize, textureHeight: textureSize,
-    waterNormals: normals, sunDirection: sunDir.clone(), sunColor: 0xfff1dc, waterColor: 0x0d4a66, distortionScale: 5.5, fog: true,
+    waterNormals: normals, sunDirection: sunDir.clone(), sunColor: 0xfff1dc, waterColor: 0x103f42, distortionScale: 5.5, fog: true,
   });
   water.rotation.x = -Math.PI / 2;
-  const mt = water.mirrorTarget.texture; // mip levels for the mirror: the rough sea samples it blurred (the renderer builds them after the mirror pass)
-  mt.generateMipmaps = true; mt.minFilter = THREE.LinearMipmapLinearFilter;
-  const m = water.material;
+    const m = water.material;
   m.uniforms.size.value = 28;
   Object.assign(m.uniforms, waves.attach(THREE)); // waveA, waveB, seaGrid, seaU, seaO, seaS, seaA, seaB: shared with every water material of these waves
   m.uniforms.wTime = { value: 0 };
@@ -189,83 +187,60 @@ function reflectWater(waves, sunDir, normals, textureSize, wantJpg, foamMode) {
     .replace('#include <common>', '#include <common>\n' + WAVE_GLSL)
     .replace(
       'vec4 noise = getNoise( worldPosition.xz * size );',
-      // W1: two ripple tiles at different scales and rotations (one tile repeats every 3.7 m and reads as a checkerboard at a distance), plus a fine near tile.
-      // Each tile fades out by its own screen footprint (cycles per pixel), not by distance: a tile finer than about 4 px per cycle is the moire of the mid distance
+      // W2: the round-2 look (bee1b23): one ripple tile of the normal map, strong, so the mirror is broken up into crisp glints. The local wind sea (rk) sets how fine and how strong:
+      // a sheltered harbour gets finer, weaker ripples (still glinting, a mirror only below about 2 kn), the bay is bee1b23 exactly, the Sound and a storm are stronger.
       `vec2 wxz = worldPosition.xz;
         float dist0 = length(wxz - camPos.xz);
-        float fpx = length( fwidth( wxz ) ); // metres per pixel
-        vec4 nA = getNoise( wxz * size );
-        vec4 nB = getNoise( vec2( wxz.x * 0.82 - wxz.y * 0.57, wxz.x * 0.57 + wxz.y * 0.82 ) * size * 0.43 );
-        vec4 nC = getNoise( vec2( wxz.x * 0.6 + wxz.y * 0.8, wxz.y * 0.6 - wxz.x * 0.8 ) * size * 2.9 );
-        float kA = 1.0 - smoothstep( 0.08, 0.35, fpx / 3.7 ), kB = 1.0 - smoothstep( 0.08, 0.35, fpx / 8.6 ), kC = 1.0 - smoothstep( 0.08, 0.35, fpx / 1.3 );
-        float microK = 0.3 * ( 1.0 - smoothstep( 2.0, 8.0, dist0 ) ) * kC;
-        vec4 noise = vec4( ( nA.xy * kA + nB.xy * kB ) * 0.7071 + nC.xy * microK, ( nA.z + nB.z ) * 0.5, nA.w );`
+        vec2 feF = ${feFragment('worldPosition.xz')};
+        float hwL = seaO.w > 0.5 ? 0.3 : min( 0.0016 * max( 0.5, seaU.y ) * sqrt( ( seaO.x + ( feF.x - seaO.x ) * seaU.w ) / 9.81 ), 0.21 * max( 0.5, seaU.y ) * max( 0.5, seaU.y ) / 9.81 ) * seaU.z; // the local wind sea (m)
+        float rk = seaO.w > 0.5 ? 1.0 : mix( 0.3, 1.0, smoothstep( 0.04, 0.3, hwL ) ) * ( 1.0 + 0.45 * smoothstep( 0.3, 1.1, hwL ) ) * mix( 0.25, 1.0, smoothstep( 0.5, 1.5, seaU.y ) );
+        float fineK = seaO.w > 0.5 ? 1.0 : mix( 1.7, 1.0, smoothstep( 0.04, 0.3, hwL ) ); // finer ripples in the shelter
+        vec4 noise = getNoise( wxz * size * fineK );`
     )
     .replace(
       'vec3 surfaceNormal = normalize( noise.xzy * vec3( 1.5, 1.0, 1.5 ) );',
-      `vec2 feF = ${feFragment('worldPosition.xz')};
+      `float fpx = length( fwidth( wxz ) ); // metres per pixel
         seaFoot = fpx; // components finer than the pixel footprint only alias
         vec3 hs = waveHSFE(worldPosition.xz, 1.0 - smoothstep(200.0, 2500.0, dist0), feF);
         vec2 wh = seaWhite(feF);
-        float nk = 1.0 - 0.9 * smoothstep(60.0, 700.0, dist0); // the ripple tiles fade out towards the horizon
-        // W1: the small ripples follow the wind (glassy at 8 kn, busy in a gale); the old uniform ocean keeps its fixed ripples. They are slopes of a few percent: the big waves, not the ripple tile, shape the picture
-        float rip = seaO.w > 0.5 ? 0.8 : smoothstep(2.5, 9.5, seaU.y);
-        float rough = seaO.w > 0.5 ? 0.35 : smoothstep(0.06, 0.85, wh.y); // how rough the sea is here: blurs the mirror, widens the distortion, takes the contrast out of the sky reflection
-        vec2 rn = noise.xy * nk * mix( 0.35, 1.0, rip );
+        float nk = mix(1.0, 0.18, smoothstep(25.0, 700.0, dist0)); // bee1b23: the ripples fade out towards the horizon
         vec2 windG = hs.yz - seaSwellG;
-        vec2 tilt = windG * 2.0 + seaSwellG * 5.0; // the swell's slope counts extra (and more than the wind sea's): 3 % slopes are invisible otherwise, and the long bands are what says swell
-        vec3 surfaceNormal = normalize( vec3( rn.x - tilt.x, 1.0, rn.y - tilt.y ) );
-        vec3 bodyNormal = normalize( vec3( -tilt.x, 1.0, -tilt.y ) );`
+        vec2 tilt = windG * 1.6 + seaSwellG * 3.0; // the long swell tilts the shading a little extra: gentle undulation
+        vec3 surfaceNormal = normalize( vec3( noise.x * 2.4 * nk * rk - tilt.x, 1.0, noise.y * 2.4 * nk * rk - tilt.y ) );`
     )
     .replace(
       'vec2 distortion = surfaceNormal.xz * ( 0.001 + 1.0 / distance ) * distortionScale;',
-      // a smooth, saturating offset (never a hard clamp: that cut the mirror into flat patches with sharp edges)
-      `vec2 distortion = surfaceNormal.xz * 0.3 * clamp( 9.0 / ( distance + 4.0 ), 0.0, 1.0 );
-        float dlen = length( distortion ), dlim = 0.02 + 0.07 * rough;
-        distortion /= 1.0 + dlen / dlim;`
+      'vec2 distortion = clamp( surfaceNormal.xz * ( 0.001 + 1.0 / distance ) * distortionScale, vec2( -0.045 ) * clamp( rk, 0.5, 1.4 ), vec2( 0.045 ) * clamp( rk, 0.5, 1.4 ) ); // bee1b23'
     )
     .replace(
       'vec3 reflectionSample = vec3( texture2D( mirrorSampler, mirrorCoord.xy / mirrorCoord.w + distortion ) );',
-      // the mirror has mip levels: the rougher the sea, the blurrier the reflected clouds, boat and shore (a calm harbour stays crisp)
-      // an explicit level (textureLod) that depends on the roughness only: a bias on the implicit level made the mip jump from pixel to pixel with the ripple normal (the derivative quads showed as TV static)
-      `vec3 reflectionSample = textureLod( mirrorSampler, clamp( mirrorCoord.xy / mirrorCoord.w + distortion, vec2( 0.002 ), vec2( 0.998 ) ), 0.3 + 3.0 * rough ).rgb;
-        reflectionSample = mix( vec3( dot( reflectionSample, vec3( 0.3, 0.59, 0.11 ) ) ), reflectionSample, 0.9 );
-        reflectionSample /= 1.0 + 0.3 * reflectionSample; // soft knee: cloud edges do not clip to white
-        reflectionSample *= 1.0 * ( 0.9 + 0.1 * rip ) * mix( 1.0, 0.75, rough ); // a rough sea shades itself: the sky does not paint whole faces silver`
+      'vec3 reflectionSample = vec3( texture2D( mirrorSampler, clamp( mirrorCoord.xy / mirrorCoord.w + distortion, vec2( 0.002 ), vec2( 0.998 ) ) ) );'
     )
     .replace(
       'vec3 scatter = max( 0.0, dot( surfaceNormal, eyeDirection ) ) * waterColor;',
-      `float lit = clamp( hs.x * 3.5 + 0.5, 0.0, 1.0 );
-        vec3 scatter = max( 0.0, dot( bodyNormal, eyeDirection ) ) * waterColor * ( 1.1 + 1.3 * lit );
+      `vec3 scatter = max( 0.0, dot( surfaceNormal, eyeDirection ) ) * waterColor;
         float crest = clamp(hs.x * 4.0 + 0.3, 0.0, 1.0);
-        scatter += waterColor * vec3(0.15, 0.3, 0.42) * 2.0 * crest * max(0.0, dot(normalize(vec3(-sunDirection.x, 0.4, -sunDirection.z)), eyeDirection) * -1.0 + 0.6);
-        scatter *= 1.0 + clamp( seaSwellH * 1.6, -0.5, 0.5 ); // the long swell bands read as light crests and dark troughs
+        scatter += waterColor * vec3(0.25, 0.55, 0.45) * crest * max(0.0, dot(normalize(vec3(-sunDirection.x, 0.4, -sunDirection.z)), eyeDirection) * -1.0 + 0.6);
+        scatter *= 1.0 + clamp( seaSwellH * 1.2, -0.4, 0.4 ); // bee1b23 scatter; the long swell bands read as light crests and dark troughs
         // whitecaps (R3c, spec 3.5; W1: broken crest tops on the downwind face): foam where the local wave is above about 1.7 standard deviations of the (visual) local sea, scaled by the wind-gated white amount
         vec2 wdir = waveA[1].xy;
         float crestK = hs.x / (0.25 * wh.y * ( seaO.w > 0.5 ? 1.0 : seaS.z ) + 0.01);
-        float front = smoothstep( 0.14, -0.10, dot( hs.yz, wdir ) );
-        float foam = smoothstep( 0.22, 0.55, wh.x ) * smoothstep( mix( 1.15, 0.85, smoothstep( 0.6, 1.0, wh.x ) ), 1.6, crestK ) * front * (1.0 - smoothstep(300.0, 2500.0, dist0)); // a narrow band at the crest tip, not the whole face
+        float front = smoothstep( 0.10, -0.12, dot( hs.yz, wdir ) );
+        float foam = smoothstep( 0.22, 0.55, wh.x ) * smoothstep( mix( 1.2, 0.85, smoothstep( 0.6, 1.0, wh.x ) ), 1.85, crestK ) * front * (1.0 - smoothstep(300.0, 2500.0, dist0)); // a narrow band at the crest tip, not the whole face
         ${foamMode === 'noise' ? `vec2 wacr = vec2( -wdir.y, wdir.x );
         vec2 fp = vec2( dot( worldPosition.xz, wdir ), dot( worldPosition.xz, wacr ) );
         vec4 fn1 = getNoise( vec2( ( fp.x - wTime * 3.2 ) * 18.0, fp.y * 34.0 ) ); // breaking crests: fine across, longer along the travel direction
         vec4 fn2 = getNoise( vec2( ( fp.x - wTime * 2.0 ) * 1.0, fp.y * 5.0 ) ); // streaks of spindrift trailing downwind of the crests
         float nearFade = smoothstep( 3.0, 12.0, dist0 ); // no magnified noise right under the eye (it fanned out as rays)
-        float brk = mix( 0.4, 1.0, smoothstep( 0.1, 0.9, clamp( 3.0 * ( fn1.x + 0.8 * fn1.y ) + 0.55, 0.0, 1.0 ) ) ); // lacy, soft opacity: no hard-edged holes
+        float brk = mix( 0.15, 1.0, smoothstep( 0.1, 0.9, clamp( 3.0 * ( fn1.x + 0.8 * fn1.y ) + 0.55, 0.0, 1.0 ) ) ); // lacy, soft opacity: no hard-edged holes
         float strk = smoothstep( 0.45, 0.75, 3.0 * ( fn2.y + 0.5 * fn2.x ) + 0.55 ) * smoothstep( 1.3, 1.9, crestK );
         foam = foam * brk + smoothstep( 0.22, 0.55, wh.x ) * mix( 0.2, 0.3, smoothstep( 0.6, 1.0, wh.x ) ) * strk * nearFade * smoothstep( 0.4, 0.7, 3.0 * fn1.y + 0.55 ) * (1.0 - smoothstep(300.0, 1500.0, dist0));
         foam *= mix( 0.35, 1.0, nearFade );` : ''}
         foam = clamp(foam, 0.0, 1.0);`
     )
-    .replace('float theta = max( dot( eyeDirection, surfaceNormal ), 0.0 );', 'float theta = max( dot( eyeDirection, normalize( mix( bodyNormal, surfaceNormal, 0.12 ) ) ), 0.0 ); // Fresnel from the wave with only a little ripple: a ripple-by-ripple Fresnel stipples the water into grey and dark dots')
-    .replace('sunColor * diffuseLight * 0.3', 'sunColor * diffuseLight * 0.04')
-    .replace('float rf0 = 0.02;', 'float rf0 = 0.035;')
-    // the sun glitter follows the wave body, with the ripples only where a pixel can resolve them, and broadens with the roughness: a per-pixel pow(., 100) on the ripple normal is grain
-    .replace('sunLight( surfaceNormal, eyeDirection, 100.0, 2.0, 0.5, diffuseLight, specularLight );',
-      'sunLight( normalize( mix( bodyNormal, surfaceNormal, 0.25 + 0.75 * ( 1.0 - smoothstep( 0.02, 0.25, fpx ) ) ) ), eyeDirection, mix( 100.0, 45.0, rough ), 2.0, 0.5, diffuseLight, specularLight );')
     .replace(
       'vec3 outgoingLight = albedo;',
-      `albedo *= 1.0 + clamp( seaSwellH * 0.7, -0.3, 0.3 ); // the swell's long light and dark bands, over the mirror too
-        albedo = mix(albedo, vec3(1.75), foam * 0.9); // 1.75: the renderer exposure (about 0.5) brings the foam down to a soft white (never a pure white sheet)
+      `albedo = mix(albedo, vec3(1.75), foam * 0.8); // 1.75: the renderer exposure (about 0.5) brings the foam down to a soft white (never a pure white sheet)
         vec3 outgoingLight = albedo;`
     );
   m.needsUpdate = true;
@@ -360,7 +335,7 @@ function createWater({ waves, sunDir, preset, fog, normals }) {
 
 // Depth tint (spec 7.1): the water colour near the player follows the depth of the feed's CURRENT venue. A 1-D lookup (depth -> tint amount) is
 // baked per venue object and re-baked whenever the feed hands over a different one (nav's shoal copy, dock's basin); deep water keeps the base colour exactly.
-const RAMP_N = 32, SHALLOW = 0x2f7ea6, TINT_EVERY = 6;
+const RAMP_N = 32, SHALLOW = 0x3f8f84, TINT_EVERY = 6;
 function bakeRamp(W, venue) {
   let top = 0; // deepest sampled point of the venue's coverage (clamped): the ramp spans 0..top
   if (W && W.depthAt) for (let i = 0; i < 12; i++) for (let j = 0; j < 12; j++) { const d = W.depthAt(venue, -1700 + i * 400, -2400 + j * 400); if (d > top) top = d; }
