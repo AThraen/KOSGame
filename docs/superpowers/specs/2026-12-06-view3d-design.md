@@ -1,7 +1,7 @@
 # First-person 3D view (Optimist first)
 
 Date: 2026-12-06. Branch `view-3d` (worktree `C:\Projects\KOSGame-view3d`, branched from `true-scale`).
-Status: design reviewed by a builder-check; amendments folded in (section 20 lists them, section 21 the rejected findings). **Status (2026-12-08): implemented, steps S1-S10 complete on this branch; round 2 (harbour fix, quality Q1, KØS club area, 3D in all sea modes M1-M12 incl. live races) done and verified by the full suite (22/22) on view-3d** (deviations in section 22). Builders implemented the STEPS in section 18 (detail in `docs/superpowers/plans/2026-12-06-view3d-plan.md`), in order.
+Status: design reviewed by a builder-check; amendments folded in (section 20 lists them, section 21 the rejected findings). **Status (2026-12-08): implemented, steps S1-S10 complete on this branch; round 2 (harbour fix, quality Q1, KØS club area, 3D in all sea modes M1-M12 incl. live races) done and verified by the full suite (22/22) on view-3d; round 3 (sea state, 3D waves, speed effect, new sailors) added and verified by the full suite (24/24, 2026-12-09)** (deviations in section 22). Builders implemented the STEPS in section 18 (detail in `docs/superpowers/plans/2026-12-06-view3d-plan.md`), in order.
 
 Calls marked **(designer's call)** are decisions I made; the user can overrule them. Everything else is a requirement from the user or the requester (section 2.1).
 

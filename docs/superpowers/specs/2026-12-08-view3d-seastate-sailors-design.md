@@ -1,6 +1,6 @@
 # Sea state (wave height, direction, swell) and friendly sailors for the 3D view
 
-Date: 2026-12-08. Branch `view-3d` (worktree `C:\Projects\KOSGame-view3d`). Builds on `2026-12-06-view3d-design.md` (the base spec) and `2026-12-07-view3d-modes-design.md` (the modes spec). Status: **implemented (R1a-R9, 2026-12-09, branch `view-3d`)**; deviations and the open points are in section 14, the notes for the server-v2 merge in section 11 and 14.
+Date: 2026-12-08. Branch `view-3d` (worktree `C:\Projects\KOSGame-view3d`). Builds on `2026-12-06-view3d-design.md` (the base spec) and `2026-12-07-view3d-modes-design.md` (the modes spec). Status: **implemented (R1a-R9, 2026-12-09, branch `view-3d`); final verification 2026-12-09: all 24 suites pass in one run of `node tools/run-tests.js all`, contact sheets in `view3d-shots/r3-final-*.jpg`**; deviations and the open points are in section 14, the notes for the server-v2 merge in section 11 and 14.
 
 Calls marked **(designer's call)** are decisions I made; the user can overrule them. Everything else is a requirement from the user or from the agreed scope.
 
