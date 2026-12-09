@@ -14,10 +14,10 @@
 // Boat-local frame: origin mid-hull on the waterline, -Z = bow, +X = starboard, +Y = up.
 import * as THREE from '../vendor/three.module.min.js';
 import { stretch, hullPose, sailState, createCockpitBody, createBodyPoser } from '../rig.js';
-import { createSailor, looksFor, poseAnchors, newAnchors, newTargets, newPoseState, helmHike, crewSide, crossing, lodFor } from '../sailors/index.js';
+import { createSailor, looksFor, poseAnchors, newAnchors, newTargets, newPoseState, helmHike, railSit, crewSide, crossing, trapeze, bowHoist, floating, lodFor } from '../sailors/index.js';
 
-// The classes whose crews are skinned sailors (R8a); the others keep crewFigure until R8b / R8c.
-const SAILOR_CLASSES = { tera: 1, ilca: 1, zest: 1, feva: 1 };
+// The classes whose crews are skinned sailors (R8a dinghies, R8b the 29er, hboat and j70); the RIB and the Optimist keep their own bodies until R8c.
+const SAILOR_CLASSES = { tera: 1, ilca: 1, zest: 1, feva: 1, '29er': 1, hboat: 1, j70: 1 };
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
@@ -432,6 +432,28 @@ export function finKeel(o, mat, bulbMat) {
 }
 
 /** A thin box from (x0, z0) to (x1, z1) at height y (coamings, grab rails): thickness t, height h. */
+/**
+ * The lifelines of a keelboat as ONE mesh (one draw call): per side a taut wire at height y, x = +-x from z0 to z1 on a stanchion at each end and one in the middle (the deck edge at y0). Merged by hand
+ * (no BufferGeometryUtils): thin boxes for the wire, thin boxes for the stanchions.
+ */
+export function lifelines(rail, y0, mat) {
+  const pos = [], nor = [], idx = [];
+  const box = (cx, cy, cz, sx, sy, sz) => {
+    const g = new THREE.BoxGeometry(sx, sy, sz), p = g.attributes.position, n = g.attributes.normal, base = pos.length / 3;
+    for (let i = 0; i < p.count; i++) { pos.push(p.getX(i) + cx, p.getY(i) + cy, p.getZ(i) + cz); nor.push(n.getX(i), n.getY(i), n.getZ(i)); }
+    for (const k of g.index.array) idx.push(base + k);
+    g.dispose();
+  };
+  for (const sd of [-1, 1]) {
+    box(sd * rail.x, rail.y, (rail.z0 + rail.z1) / 2, 0.01, 0.01, rail.z1 - rail.z0);
+    for (const z of [rail.z0, (rail.z0 + rail.z1) / 2, rail.z1]) box(sd * rail.x, (y0 + rail.y) / 2, z, 0.014, rail.y - y0, 0.014);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); geo.setIndex(idx);
+  const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.name = 'lifelines';
+  return m;
+}
+
 export function railBox(x0, z0, x1, z1, y, h, t, mat) {
   const len = Math.hypot(x1 - x0, z1 - z0), m = new THREE.Mesh(new THREE.BoxGeometry(t, h, len), mat);
   m.position.set((x0 + x1) / 2, y, (z0 + z1) / 2); m.rotation.y = Math.atan2(x1 - x0, z1 - z0); m.castShadow = true;
@@ -462,9 +484,10 @@ const smooth01 = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return
 /**
  * Trapeze pose (29er crew): blends the in-boat pose `p` (rig.createBodyPoser points, mutated) towards the figure standing on the rail, hanging from the wire.
  * u = b.hike x ramp (0 = clipped off and in the boat, 1 = fully out); the head goes 1.3 * u m beyond the gunwale at x = hb. s = the side (+1 starboard).
- * Returns the harness hook point (boat-local) for the wire.
+ * `roll` (the hull's roll about its axis, radians): the body counter-leans against it about the feet (0.8 of it, weighted by the pose weight) so that in the world the crew keeps hanging out level while the hull heels.
+ * Returns the weight; `hook` (a Vector3) is set to the harness hook point (boat-local) for the wire.
  */
-export function trapezePose(p, u, hb, z, s, hook) {
+export function trapezePose(p, u, hb, z, s, hook, roll) {
   const w = smooth01(0, 0.3, u);
   const T = {
     head: [s * (hb + 1.3 * u), 1.07 - 0.07 * u, z + 0.05], hip: [s * (hb - 0.1 + 0.85 * u), 0.52 + 0.3 * u, z],
@@ -478,8 +501,13 @@ export function trapezePose(p, u, hb, z, s, hook) {
   const sx = -s * 0.12 * w;
   p.shF.set(p.head.x + sx, p.head.y - 0.12 - 0.1 * (1 - w), p.head.z - 0.12); p.shA.set(p.head.x + sx, p.head.y - 0.12 - 0.1 * (1 - w), p.head.z + 0.12);
   lerpTo(p.sheetHand, [p.hip.x - s * 0.3, p.hip.y + 0.28, z - 0.2]); lerpTo(p.tillerHand, [p.hip.x - s * 0.25, p.hip.y + 0.25, z + 0.1]);
+  if (roll) { // counter-lean about the middle of the feet (rotation in the x-y plane by -0.8 x roll x w)
+    const ph = -0.8 * clamp(roll, -0.7, 0.7) * w, c = Math.cos(ph), sn = Math.sin(ph), px = (p.foot[0].x + p.foot[1].x) / 2, py = (p.foot[0].y + p.foot[1].y) / 2;
+    const rot = v => { const dx = v.x - px, dy = v.y - py; v.x = px + dx * c - dy * sn; v.y = py + dx * sn + dy * c; };
+    rot(p.head); rot(p.hip); rot(p.knee[0]); rot(p.knee[1]); rot(p.hipA[0]); rot(p.hipA[1]); rot(p.shF); rot(p.shA); rot(p.sheetHand); rot(p.tillerHand);
+  }
   p.vestPos.copy(p.head);
-  hook.set(p.hip.x, p.hip.y + 0.12, p.hip.z);
+  hook.set(p.hip.x + (p.head.x - p.hip.x) * 0.4, p.hip.y + (p.head.y - p.hip.y) * 0.4 + 0.04, p.hip.z + (p.head.z - p.hip.z) * 0.4); // the harness hook: on the belly, 0.4 of the way from the hip to the neck, a little above the line
   return w;
 }
 
@@ -605,36 +633,45 @@ export function buildDinghy(opts, M) {
     }
   }
   const extra = M.details ? M.details({ THREE, boat, mats, hull: hullDef, L, B, col, isPlayer }) : null;
+  if (M.rail) boat.add(lifelines(M.rail, hullDef.sheerAt(0.5), mats.alu)); // the crew's hand rail (poseAnchors lifeline)
   // crew: the helm is the player's own body (first person) or a figure; the others are figures that follow the tack, crouch in a manoeuvre, hoist, or hang on the trapeze
   const spec = Object.assign({}, M.body, { vestColor: col.trim, showHead: true });
   const poser = isPlayer ? null : createBodyPoser(spec);
   const cockpit = isPlayer ? createCockpitBody(boat, spec) : null;
   const useSailors = !!SAILOR_CLASSES[M.id];
   const tillerInfo = { y: (M.tillerY || 0.36) + 0.02, z: rudderPivot.position.z, len: tl };
-  const jibA = { boom: 0 }, aview = { poser: null, tiller: tillerInfo, jibSt: jibA, hoist: 0 };
-  /** A sailor-backed crew member with the crewFigure interface: group, setPose(p, b, dt, hoist), dispose; role 'helm' -> helmHike, 'crew' -> crewSide; crossing is a layer over both. */
-  function sailorFig(index, role) {
+  const jibA = { boom: 0 };
+  // the anchor source of the poses (sailors/poses.js poseAnchors): the trapeze wire, the lifeline, the mast foot (the deck at the mast: the bow person kneels there to hoist) and the weights
+  const mastF = (mastZ - hullDef.zAt(0)) / ((hullDef.zAt(1) - hullDef.zAt(0)) || 1);
+  const aview = { poser: null, tiller: tillerInfo, jibSt: jibA, hoist: 0, floatW: 0, trap: TRAP ? { hook, hounds, w: 0 } : null, rail: M.rail ? { x: M.rail.x, y: M.rail.y } : null, mastFoot: [0, hullDef.sheerAt(clamp(mastF, 0, 1)), mastZ] };
+  /** A sailor-backed crew member with the crewFigure interface: group, setPose(p, b, dt, hoist), dispose. The pose by class and place: the helm hikes (helmHike) on a dinghy and sits on the rail (railSit) on a keelboat;
+   *  the crew of a keelboat sit on the rail (railSit: jib trimmer, then third), a dinghy's crew sit on the side deck (crewSide); a 'trap' crew hangs from the wire (trapeze); a 'hoist' crew goes to the mast and kneels
+   *  there while the kite goes up (bowHoist over the class's own pose). crossing is a layer over all of them, floating a second one (the turtle). */
+  function sailorFig(index, role, kind) {
     const look = looksFor({ cls: M.id, index, isPlayer: false, sailNo: b0.sailNo, trim: col.trim });
-    const sailor = createSailor({ look, firstPerson: false }), A = newAnchors(), T = newTargets(), st = newPoseState(), solve = role === 'helm' ? helmHike : crewSide;
+    const sailor = createSailor({ look, firstPerson: false }), A = newAnchors(), T = newTargets(), st = newPoseState();
+    const keel = !!M.keelboat, solve = role === 'helm' ? (keel ? railSit : helmHike) : kind === 'trap' ? trapeze : kind === 'hoist' ? bowHoist : (keel ? railSit : crewSide);
+    if (role === 'helm') st.role = 'helm'; else if (keel) st.role = index === 1 ? 'jib' : 'third';
+    st.base = keel ? 'railSit' : 'crewSide';
     boat.add(sailor.group);
     return {
-      group: sailor.group, sailor, look, T, A, st, err: 0,
+      group: sailor.group, sailor, look, T, A, st, err: 0, solve,
       setPose(p, b, dt, hoist) {
         if (!sailor.group.visible) return;
-        aview.poser = p; aview.hoist = hoist || 0;
-        poseAnchors(b, aview, R, A); solve(T, A, b, look, st, dt); crossing(T, A, b, look, st, dt);
+        aview.poser = p; aview.hoist = hoist || 0; aview.floatW = floatW; if (aview.trap) aview.trap.w = kind === 'trap' ? trapW : 0;
+        poseAnchors(b, aview, R, A); solve(T, A, b, look, st, dt); crossing(T, A, b, look, st, dt); if (floatW > 0) floating(T, A, b, look, st, dt);
         this.err = sailor.setPose(T, dt);
       },
       dispose() { sailor.dispose(); },
     };
   }
-  const fig = isPlayer ? null : (useSailors ? sailorFig(0, 'helm') : crewFigure({ vest: col.trim, cap: col.trim }));
+  const fig = isPlayer ? null : (useSailors ? sailorFig(0, 'helm', 'helm') : crewFigure({ vest: col.trim, cap: col.trim }));
   if (fig && !fig.sailor) boat.add(fig.group);
   const playerLook = isPlayer && useSailors ? looksFor({ cls: M.id, index: 0, isPlayer: true, profile: opts.sailor && opts.sailor.profile, sailNo: b0.sailNo, trim: col.trim }) : null; // the player's own look (drawn by the first-person body in R8c)
   const CAPS = [0xf4f4f0, 0x2b3f6b, 0xd2d6da], SKINS = [0xd9a58a, 0xe2b48f, 0xb98563];
   const crewSpecs = M.crews || (M.crew2 ? [Object.assign({ kind: KR ? 'hoist' : 'deck' }, M.crew2)] : []);
   const extras = crewSpecs.map((cs, i) => {
-    const e = { spec: cs, poser: createBodyPoser(cs), fig: useSailors ? sailorFig(i + 1, 'crew') : crewFigure({ vest: col.trim, cap: CAPS[i % 3], skin: SKINS[i % 3] }), st: { crouch: 0, fwd: 0, hoistT: 0, spi: false, trap: 1 }, pose: null };
+    const e = { spec: cs, poser: createBodyPoser(cs), fig: useSailors ? sailorFig(i + 1, 'crew', cs.kind) : crewFigure({ vest: col.trim, cap: CAPS[i % 3], skin: SKINS[i % 3] }), st: { crouch: 0, fwd: 0, hoistT: 0, spi: false, trap: 1 }, pose: null };
     if (!e.fig.sailor) boat.add(e.fig.group);
     return e;
   });
@@ -643,13 +680,13 @@ export function buildDinghy(opts, M) {
     for (const v of pts) { v.x *= k; v.y += dy; v.z += dz; }
     return p;
   };
-  let trapW = 0;
+  let trapW = 0, floatW = 0;
   function crewPose(e, b, dt) {
     const p = e.poser.pose(b, dt), st = e.st, kind = e.spec.kind;
     st.crouch += ((b.maneuverT > 0 ? 1 : 0) - st.crouch) * (1 - Math.exp(-dt / 0.25));
     if (kind === 'trap' && TRAP) { // in and out over 1.1 s: in while the manoeuvre runs, back out after it
       st.trap += clamp((b.maneuverT > 0 ? 0 : 1) - st.trap, -dt / 1.1, dt / 1.1);
-      trapW = trapezePose(p, (b.hike || 0) * st.trap, trapHB, e.spec.hip.z, p.side >= 0 ? 1 : -1, hook);
+      trapW = trapezePose(p, (b.hike || 0) * st.trap, trapHB, e.spec.hip.z, p.side >= 0 ? 1 : -1, hook, turtleK > 0.02 ? 0 : root.rotation.z);
       p.trapU = (b.hike || 0) * st.trap;
     }
     if (kind === 'hoist' && KR) {
@@ -668,12 +705,14 @@ export function buildDinghy(opts, M) {
 
   // the turtle (29er, Feva; visual only): the capsized hull rolls on to its back and the crew float beside it with their heads in the water
   const wl = (wx, wy, z, out, a) => out.set(Math.cos(a) * wx + Math.sin(a) * wy, -Math.sin(a) * wx + Math.cos(a) * wy, z);
+  const FLOAT_LIFT = 0.21;
   function floatCrew(p, idx, wgt) {
-    const a = root.rotation.z, wx = (idx % 2 ? -1 : 1) * (hullDef.halfAt(0.5) + 0.45 + 0.05 * idx), sx = wx > 0 ? 1 : -1;
+    // the offsets are metres above the surface: a capsized hull rides FLOAT_LIFT below the wave (hullPose: 0.06 + 0.15), so the crew's head (the eye point) floats 0.22 m above the water (the neck at the surface, as in a lifejacket) and the hip, knees and feet hang below it
+    const a = root.rotation.z, wx = (idx % 2 ? -1 : 1) * (hullDef.halfAt(0.5) + 0.45 + 0.05 * idx), sx = wx > 0 ? 1 : -1, Y = FLOAT_LIFT;
     const tgt = (list, wy, dx, z) => list.forEach((v, i) => { wl(wx + (dx || 0) * (i ? 1 : -1), wy, z + (i ? 0.12 : -0.1), v2, a); v.lerp(v2, wgt); });
     const v2 = floatTmp;
-    tgt([p.head], 0.02, 0, p.head.z); tgt([p.hip], -0.4, 0, p.head.z); tgt(p.hipA, -0.4, 0, p.head.z); tgt(p.knee, -0.8, 0.05, p.head.z); tgt(p.foot, -1.15, 0.08, p.head.z);
-    tgt([p.shF, p.shA], -0.2, 0.15, p.head.z); tgt([p.sheetHand, p.tillerHand], 0.05, 0.28 * sx, p.head.z); p.vestPos.copy(p.head);
+    tgt([p.head], Y + 0.22, 0, p.head.z); tgt([p.hip], Y - 0.36, 0, p.head.z); tgt(p.hipA, Y - 0.36, 0, p.head.z); tgt(p.knee, Y - 0.75, 0.05, p.head.z); tgt(p.foot, Y - 1.1, 0.08, p.head.z);
+    tgt([p.shF, p.shA], Y + 0.02, 0.15, p.head.z); tgt([p.sheetHand, p.tillerHand], Y + 0.04, 0.28 * sx, p.head.z); p.vestPos.copy(p.head);
   }
   const floatTmp = new THREE.Vector3();
 
@@ -797,6 +836,7 @@ export function buildDinghy(opts, M) {
         turtleK += clamp(want - turtleK, -dt / 1.2, dt / 1.2);
         if (turtleK > 0) view.root.rotation.z += (-(Math.sign(b.heel) || 1) * 170 * Math.PI / 180 - view.root.rotation.z) * smooth01(0, 1, turtleK);
       }
+      floatW = turtleK > 0.02 ? smooth01(0.2, 0.9, turtleK) : 0;
       const low = !isPlayer && (ctx.quality.aiDetail === 'low' || (ctx.quality.aiDetail === 'lod120' && ctx.dist > 120));
       if (low !== view.lod) { view.lod = low; lod.visible = low; boat.visible = !low; }
       if (low) { lod.userData.pivot.rotation.y = b.boom || 0; return; }

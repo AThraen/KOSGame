@@ -27,7 +27,7 @@ const JIBMAN = railBody({ hipX: 0.92, hipDx: 0.04, hipY: 0.74, z: 0.5, headX: 0.
 const THIRD = railBody({ hipX: 0.92, hipDx: 0.04, hipY: 0.74, z: -0.6, headX: 0.84, headDx: 0.1, headY: 1.38, soleY: 0.5 });
 
 const M = {
-  id: 'hboat', L: 8.28, B: 2.18, row: ROW, body: BODY, crews: [JIBMAN, THIRD], keelboat: true, kiteColor: 0xe9d24a, kiteE1: [4.2, 0, 0.9], kiteRoach: { leech: 0.2, foot: 0.18 }, poleLen: 2.4, poleY: 1.4,
+  id: 'hboat', rail: { x: 0.98, y: 0.88, z0: -1.3, z1: 0.7 }, L: 8.28, B: 2.18, row: ROW, body: BODY, crews: [JIBMAN, THIRD], keelboat: true, kiteColor: 0xe9d24a, kiteE1: [4.2, 0, 0.9], kiteRoach: { leech: 0.2, foot: 0.18 }, poleLen: 2.4, poleY: 1.4,
   battens: 4, lowH: 0.9, numY: 190, shrTop: 0.95, backstay: true,
   // plan: a moderately long overhang at the bow, full amidships, a narrow canoe stern; hull bottom 0.35 m below the waterline (the fin carries the rest)
   stations: (L, B) => { const H = B / 2; return [
@@ -51,14 +51,13 @@ const M = {
   },
 };
 
-// ---- the wet look (Soslag, modes spec 9.8): setCrewMood('wet', w), w = the crew's wet meter 0..100. The three figures (or, for the player, the first-person body and the two figures) tint from
-// their own colours to a dark wet blue (up to 70 percent at 100) and the cockpit (the sole and the interior) darkens up to 30 percent. Other moods reset to dry. The originals are kept, so the
-// tint is a pure function of w (monotone: a higher w is never lighter). Cosmetic only.
+// ---- the wet look (Soslag, modes spec 9.8): setCrewMood('wet', w), w = the crew's wet meter 0..100. The kit's setCrewMood sends k = w / 100 to every crew sailor (sailor.setWet: their eight palette colours blend towards
+// the wet blue by up to 70 percent, quantised in 8 steps, never lighter than dry, setWet(0) restores the exact palette); this class adds the player's first-person body (its own materials) and darkens the cockpit
+// (the sole and the interior) up to 30 percent. Other moods reset to dry. The originals are kept, so the tint is a pure function of w (monotone: a higher w is never lighter). Cosmetic only.
 const WET_TINT = new THREE.Color(0x10264a), WET_DARK = new THREE.Color(0x3a4a5c);
 function wetLook(view) {
   const inf = view.info, saved = new Map(), parts = [];
-  const take = o => { if (o.isMesh && o.material && !Array.isArray(o.material) && o.material.color && !saved.has(o.material)) { saved.set(o.material, o.material.color.clone()); parts.push(o.material); } };
-  for (const g of inf.crewGroups || []) g.traverse(take);
+  const take = o => { if (o.isMesh && o.material && !Array.isArray(o.material) && o.material.color && !o.userData.sailor && !saved.has(o.material)) { saved.set(o.material, o.material.color.clone()); parts.push(o.material); } };
   if (inf.cockpitBody) inf.cockpitBody.traverse(take);
   const floor = [];
   for (const m of [inf.mats && inf.mats.interior, inf.mats && inf.mats.sole]) if (m && m.color) { saved.set(m, m.color.clone()); floor.push(m); }
@@ -76,6 +75,7 @@ export function build(_THREE, opts) {
   const view = buildDinghy(opts, M);
   const paint = wetLook(view);
   view.wet = 0;
-  view.setCrewMood = function (mood, w) { const v = mood === 'wet' ? Math.max(0, Math.min(100, w || 0)) : 0; view.wet = v; paint(v); };
+  const sailorsWet = view.setCrewMood; // the kit's: the crew sailors through setWet (and view.wet)
+  view.setCrewMood = function (mood, w) { sailorsWet(mood, w); paint(view.wet); };
   return view;
 }

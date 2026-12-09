@@ -25,10 +25,10 @@ const BODY = Object.assign(railBody({
 }), COMMON);
 const JIBMAN = railBody({ hipX: 0.98, hipDx: 0.04, hipY: 0.64, z: 0.55, headX: 0.8, headDx: 0.1, headY: 1.42, soleY: 0.2, sheet: { x: 0.5, dx: 0.05, y: 0.9, z: 0.2 } });
 const MAINMAN = railBody({ hipX: 0.97, hipDx: 0.04, hipY: 0.64, z: 1.05, headX: 0.8, headDx: 0.1, headY: 1.42, soleY: 0.2 });
-const BOW = railBody({ hipX: 0.82, hipDx: 0.04, hipY: 0.6, z: -1.75, headX: 0.68, headDx: 0.08, headY: 1.38, soleY: 0.45, kind: 'hoist', hoistZ: 1.2 });
+const BOW = railBody({ hipX: 0.82, hipDx: 0.04, hipY: 0.6, z: -1.75, headX: 0.68, headDx: 0.08, headY: 1.38, soleY: 0.45, kind: 'hoist', hoistZ: -0.55 });
 
 const M = {
-  id: 'j70', L: 6.93, B: 2.25, row: ROW, body: BODY, crews: [JIBMAN, MAINMAN, BOW], keelboat: true, kiteColor: 0xe3262e, kiteE1: [4.2, 0.4, 2.0], kiteRoach: { leech: 0.22, foot: 0.15 },
+  id: 'j70', rail: { x: 1.02, y: 0.8, z0: 0.0, z1: 1.6 }, L: 6.93, B: 2.25, row: ROW, body: BODY, crews: [JIBMAN, MAINMAN, BOW], keelboat: true, kiteColor: 0xe3262e, kiteE1: [4.2, 0.4, 2.0], kiteRoach: { leech: 0.22, foot: 0.15 },
   battens: 4, headPanel: true, lowH: 0.75, numY: 210, shrTop: 0.95, backstay: true, hoistS: 3.2,
   // plan: a sharp bow, flat deck, the beam carried aft to a wide transom
   stations: (L, B) => { const H = B / 2; return [
