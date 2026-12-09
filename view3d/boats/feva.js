@@ -5,6 +5,7 @@
 // so the main and the jib cloth equal cls.sailArea x (1 - jibShare) and x jibShare and the gennaker equals 1.0 x sailArea. Dims and rig row are mirrored in classes.json.
 import * as THREE from '../vendor/three.module.min.js';
 import { buildDinghy } from './kit.js';
+import { hikeBody } from '../rig.js';
 
 export const dims = { length: 3.64, beam: 1.42 };
 
@@ -15,26 +16,21 @@ export const ROW = {
   jib: { foot: 1.6, luff: 3.0, headX: 0.04, headH: 3.0, tackY: 0.52, stayZ: -1.72, rake: 0.34 },
   kite: { kind: 'asym', area: 8.0, sprit: 0.9 },
   crew: [{ role: 'helm', seat: 'side deck, aft', hike: 'strap' }, { role: 'crew', seat: 'side deck, forward (bow to hoist)', hike: 'strap' }],
-  eye: { h0: [0.5, 1.05, 0.95], h1: [0.88, 0.88, 1.0] },
+  eye: { h0: [0.548146, 1.038538, 0.95], h1: [0.89, 0.959615, 1] },
 };
 
-const COMMON = { hipOff: [[0, 0, -0.1], [0, 0, 0.12]], shF: [-0.12, -0.3, -0.12], shA: [-0.02, -0.3, 0.18], vest: [0.05, -0.38, 0.02], lean: [0.3, 0.6], duck: 0.3 };
-const BODY = Object.assign({
-  head: { x: 0.5, dx: 0.38, y: 1.05, dy: -0.17, z: 0.95, dz: 0.05 },
-  hip: { x: 0.6, dx: 0.14, y: 0.42, dy: -0.05, z: 0.95 },
-  sheet: { x: 0.22, dx: 0.1, y: 0.6, z: 0.65 },
-  tiller: { x: 0.3, dx: 0.2, y: 0.57, z: 0.9 },
-  knee: [[0.3, 0.45, 0.82], [0.3, 0.45, 1.04]],
-  foot: [[0.12, -0.04, 0.8], [0.12, -0.04, 1.06]],
-}, COMMON);
-const CREW = Object.assign({
-  head: { x: 0.5, dx: 0.38, y: 1.05, dy: -0.17, z: -0.1, dz: 0.03 },
-  hip: { x: 0.6, dx: 0.14, y: 0.42, dy: -0.05, z: -0.1 },
-  sheet: { x: 0.25, dx: 0.08, y: 0.55, z: -0.45 },
-  tiller: { x: 0.45, dx: 0.1, y: 0.48, z: 0.05 },
-  knee: [[0.3, 0.45, -0.23], [0.3, 0.45, -0.01]],
-  foot: [[0.12, -0.04, -0.25], [0.12, -0.04, 0.01]],
-}, COMMON);
+const BODY = hikeBody({
+  hb: 0.68, sy: 0.34, z: 0.95, D: 0.6, l0: -4, l1: 30,
+  sheet: { x: 0.22, dx: 0.1, y: 0.6, z: 0.65 }, tiller: { x: 0.3, dx: 0.2, y: 0.57, z: 0.9 },
+  knee0: [[0.36, 0.53, 0.88], [0.46, 0.53, 0.92]], foot0: [[0.2, -0.04, 0.92], [0.32, -0.04, 0.96]],
+  knee1: [[0.3, 0.47, 0.88], [0.4, 0.49, 0.92]], foot1: [[0.06, -0.04, 0.9], [0.18, -0.04, 0.94]],
+});
+const CREW = hikeBody({
+  hb: 0.7, sy: 0.335, z: -0.1, D: 0.6, l0: -2, l1: 28,
+  sheet: { x: 0.25, dx: 0.08, y: 0.55, z: -0.45 }, tiller: { x: 0.45, dx: 0.1, y: 0.48, z: 0.05 },
+  knee0: [[0.38, 0.53, -0.17], [0.48, 0.53, -0.13]], foot0: [[0.22, -0.04, -0.19], [0.34, -0.04, -0.15]],
+  knee1: [[0.32, 0.47, -0.17], [0.42, 0.49, -0.13]], foot1: [[0.08, -0.04, -0.19], [0.2, -0.04, -0.15]],
+});
 
 const M = {
   id: 'feva', L: 3.64, B: 1.42, row: ROW, body: BODY, crew2: CREW, turtle: true, kiteColor: 0xffd400, hoistZ: 0.8, hoistS: 3.2, numY: 200,

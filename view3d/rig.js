@@ -77,21 +77,38 @@ export function sailState(b) {
   return { boom: b.boom, luff: smoothstep(0.12, 0.6, luff), flog, side, depth, awaLocal: b.awa, aws: b.aws, stall: b.stalled ? 1 : smoothstep(0.35, 0.8, over) * (aAwa > rad(50) ? 1 : 0.3) };
 }
 
-/** Body spec of the Optimist (the original constants, unchanged). Every point is boat-local metres; `x` is multiplied by the side (+1 starboard, -1 port),
+/**
+ * hikeBody(o): a body spec (the shape createBodyPoser takes) for a sailor SITTING ON THE SIDE DECK and hiking, computed from the hull at the sailor's z so that the seat is ON the deck (S1, natural sailor poses).
+ * o = { hb, sy (the hull's half beam and sheer height at z), z, D (hip-to-eye length of the figure, m), hipIn (the seat bone's distance inboard of the sheer line, default 0.09), seat (hip joint above the deck, 0.1),
+ *   l0, l1 (the torso lean from the vertical in degrees at hike 0 and 1; + leans out over the water: -4 .. 35), hipDx, sheet, tiller (hand points as before), knee0 / foot0 (hike 0, two [x, y, z], x multiplied by the side),
+ *   knee1 / foot1 (full hike), duck, lean (the vest of the old cylinder body) }.
+ * Light wind: the sailor sits upright on the deck with the knees up and the feet on the floor; with the hike the torso leans out (l1) and the legs straighten to the hiking strap (foot1). The spec also carries
+ * kneeD / footD (the change at full hike) which createBodyPoser multiplies by the hike.
+ */
+export function hikeBody(o) {
+  const hx = o.hb - (o.hipIn == null ? 0.09 : o.hipIn), hy = o.sy + (o.seat == null ? 0.1 : o.seat), D = o.D, l0 = rad(o.l0 == null ? -4 : o.l0), l1 = rad(o.l1 == null ? 35 : o.l1);
+  const d = (a, c) => a.map((p, i) => [c[i][0] - p[0], c[i][1] - p[1], c[i][2] - p[2]]);
+  return {
+    head: { x: hx + D * Math.sin(l0), dx: D * (Math.sin(l1) - Math.sin(l0)), y: hy + D * Math.cos(l0), dy: D * (Math.cos(l1) - Math.cos(l0)), z: o.z, dz: o.headDz == null ? 0.05 : o.headDz },
+    hip: { x: hx, dx: o.hipDx == null ? 0.05 : o.hipDx, y: hy, dy: -0.015, z: o.z },
+    sheet: o.sheet, tiller: o.tiller,
+    knee: o.knee0, foot: o.foot0, kneeD: d(o.knee0, o.knee1 || o.knee0), footD: d(o.foot0, o.foot1 || o.foot0),
+    hipOff: [[0, 0, -0.1], [0, 0, 0.12]],
+    shF: [-0.12, -0.3, -0.12], shA: [-0.02, -0.3, 0.18], vest: [0.05, -0.38, 0.02], lean: o.lean || [0.3, 0.6], duck: o.duck == null ? 0.3 : o.duck, dip: o.dip == null ? 0.2 : o.dip,
+  };
+}
+
+/** Body spec of the Optimist: a kid sitting on the side deck of the 1.1 m wide hull (half beam 0.55 and sheer 0.31 at z = 0.42), the feet under the strap. Every point is boat-local metres; `x` is multiplied by the side (+1 starboard, -1 port),
  *  `d*` is the extra at full hike (hike 0..1). Other classes pass their own spec (spec 6.4): head = the eye point of the table in spec 5.1. */
-export const OPTI_BODY = {
-  head: { x: 0.42, dx: 0.34, y: 0.95, dy: -0.22, z: 0.42, dz: 0.05 },
-  hip: { x: 0.56, dx: 0, y: 0.36, dy: 0, z: 0.42 },
-  sheet: { x: 0.22, dx: 0.1, y: 0.5, z: 0.08 },
-  tiller: { x: 0.3, dx: 0.25, y: 0.48, z: 0.32 },
-  knee: [[0.22, 0.38, 0.30], [0.22, 0.38, 0.56]],
-  foot: [[0.08, -0.02, 0.42], [0.08, -0.02, 0.66]],
-  hipOff: [[0, 0, -0.1], [0, 0, 0.12]],
-  shF: [-0.12, -0.3, -0.12], shA: [-0.02, -0.3, 0.18],
-  vest: [0.05, -0.38, 0.02], lean: [0.3, 0.6], duck: 0.3,
-};
+export const OPTI_BODY = hikeBody({
+  hb: 0.55, sy: 0.31, z: 0.42, D: 0.56, l0: -4, l1: 32,
+  sheet: { x: 0.22, dx: 0.1, y: 0.5, z: 0.08 }, tiller: { x: 0.3, dx: 0.25, y: 0.48, z: 0.32 },
+  knee0: [[0.26, 0.5, 0.36], [0.34, 0.5, 0.4]], foot0: [[0.12, -0.02, 0.4], [0.24, -0.02, 0.44]],
+  knee1: [[0.22, 0.42, 0.34], [0.3, 0.44, 0.38]], foot1: [[0.04, -0.02, 0.38], [0.14, -0.02, 0.42]],
+});
 
 /** The side/duck/hike state machine and the body points of one sailor (a pure function of the physics boat). pose(b, dt) -> points. */
+const mixd = (a, d, k) => [a[0] + d[0] * k, a[1] + d[1] * k, a[2] + d[2] * k];
 export function createBodyPoser(spec) {
   spec = spec || OPTI_BODY;
   let sideF = 0, lastSide = 0, duckT = 0;
@@ -105,18 +122,24 @@ export function createBodyPoser(spec) {
     sideF += clamp(ws - sideF, -step * 2, step * 2);
     duckT = Math.max(0, duckT - dt / 1.0);
     const hike = b.hike || 0, duck = Math.sin(Math.PI * duckT) * (spec.duck == null ? 0.3 : spec.duck), s = sideF;
+    // crossing the boat the sailor crouches into the cockpit (spec.dip metres at the middle) instead of hovering at seat height above the open floor
+    const as = Math.abs(s), dip = (spec.dip || 0) * (1 - smoothstep(0, 0.6, as));
     const H = spec.head, P = spec.hip, SH = spec.sheet, T = spec.tiller;
     const p = {
       hike, side: s,
-      head: new THREE.Vector3(s * (H.x + H.dx * hike), H.y + H.dy * hike - duck, H.z + H.dz * hike),
-      hip: new THREE.Vector3(s * (P.x + (P.dx || 0) * hike), P.y + (P.dy || 0) * hike, P.z),
-      sheetHand: new THREE.Vector3(s * (SH.x + SH.dx * hike), SH.y - duck * 0.5, SH.z),
-      tillerHand: new THREE.Vector3(s * (T.x + T.dx * hike), T.y - duck * 0.5, T.z),
+      head: new THREE.Vector3(s * (H.x + H.dx * hike), H.y + H.dy * hike - duck - dip, H.z + H.dz * hike),
+      hip: new THREE.Vector3(s * (P.x + (P.dx || 0) * hike), P.y + (P.dy || 0) * hike - dip, P.z),
+      sheetHand: new THREE.Vector3(s * (SH.x + SH.dx * hike), SH.y - duck * 0.5 - dip * 0.5, SH.z),
+      tillerHand: new THREE.Vector3(s * (T.x + T.dx * hike), T.y - duck * 0.5 - dip * 0.5, T.z),
     };
     const sg = Math.sign(sideF) || 1;
     p.sg = sg;
-    p.knee = [V(spec.knee[0], sg), V(spec.knee[1], sg)];
-    p.foot = [V(spec.foot[0], sg), V(spec.foot[1], sg)];
+    const kD = spec.kneeD, fD = spec.footD, hk = clamp(hike, 0, 1);
+    // the legs follow the side smoothly: while the sailor crosses the boat (|side| < 0.5) the knees and feet slide over the cockpit floor instead of jumping to the other side
+    const sgS = clamp(sideF * 2, -1, 1);
+    p.knee = [V(kD ? mixd(spec.knee[0], kD[0], hk) : spec.knee[0], sgS), V(kD ? mixd(spec.knee[1], kD[1], hk) : spec.knee[1], sgS)];
+    p.foot = [V(fD ? mixd(spec.foot[0], fD[0], hk) : spec.foot[0], sgS), V(fD ? mixd(spec.foot[1], fD[1], hk) : spec.foot[1], sgS)];
+    for (const k of p.knee) k.y -= dip * 0.8;
     p.hipA = [p.hip.clone().add(A.set(spec.hipOff[0][0], spec.hipOff[0][1], spec.hipOff[0][2])), p.hip.clone().add(A.set(spec.hipOff[1][0], spec.hipOff[1][1], spec.hipOff[1][2]))];
     p.shF = p.head.clone().add(A.set(sg * spec.shF[0], spec.shF[1], spec.shF[2]));
     p.shA = p.head.clone().add(A.set(sg * spec.shA[0], spec.shA[1], spec.shA[2]));

@@ -5,6 +5,7 @@
 // is fitted so the cloth area equals cls.sailArea. Dims and rig row are mirrored in classes.json (a test keeps the two equal).
 import * as THREE from '../vendor/three.module.min.js';
 import { buildDinghy } from './kit.js';
+import { hikeBody } from '../rig.js';
 
 export const dims = { length: 4.23, beam: 1.39 };
 
@@ -14,20 +15,16 @@ export const ROW = {
   sail: { foot: 2.85, luff: 3.9, headX: 0.85, headH: 3.85 },
   jib: null, kite: null,
   crew: [{ role: 'helm', seat: 'windward deck', hike: 'strap, hard' }],
-  eye: { h0: [0.5, 1.1, 0.7], h1: [1.05, 0.85, 0.75] },
+  eye: { h0: [0.522566, 1.123344, 0.78], h1: [0.969694, 0.995132, 0.83] },
 };
 
-const BODY = {
-  head: { x: 0.5, dx: 0.55, y: 1.1, dy: -0.25, z: 0.7, dz: 0.05 },
-  hip: { x: 0.66, dx: 0.1, y: 0.42, dy: -0.06, z: 0.78 },
-  sheet: { x: 0.3, dx: 0.12, y: 0.6, z: 0.42 },
-  tiller: { x: 0.4, dx: 0.22, y: 0.52, z: 0.7 },
-  knee: [[0.4, 0.46, 0.72], [0.4, 0.46, 0.92]],
-  foot: [[0.12, 0.0, 0.76], [0.12, 0.0, 0.96]],
-  hipOff: [[0, 0, -0.1], [0, 0, 0.12]],
-  shF: [-0.12, -0.3, -0.12], shA: [-0.02, -0.3, 0.18],
-  vest: [0.05, -0.38, 0.02], lean: [0.35, 0.95], duck: 0.3,
-};
+// the helm sits on the side deck (half beam 0.66, sheer 0.345 at z 0.78), the feet hooked under the hiking strap, the torso leaning out with the wind
+const BODY = hikeBody({
+  hb: 0.66, sy: 0.345, z: 0.78, D: 0.68, l0: -4, l1: 36, hipDx: 0.06,
+  sheet: { x: 0.3, dx: 0.12, y: 0.6, z: 0.42 }, tiller: { x: 0.4, dx: 0.22, y: 0.52, z: 0.7 },
+  knee0: [[0.4, 0.55, 0.7], [0.5, 0.55, 0.74]], foot0: [[0.22, 0, 0.74], [0.36, 0, 0.78]],
+  knee1: [[0.3, 0.5, 0.66], [0.4, 0.5, 0.7]], foot1: [[0.02, 0, 0.72], [0.14, 0, 0.76]],
+});
 
 const M = {
   id: 'ilca', L: 4.23, B: 1.39, row: ROW, body: BODY, window: true, badge: true, numY: 200,

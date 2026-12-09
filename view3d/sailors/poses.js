@@ -126,7 +126,7 @@ function glance(T, st, ahead, sail, period) {
 export function helmHike(T, A, b, look, st, dt) {
   const s = A.sg, hike = clamp(A.hike || 0, 0, 1);
   st.t += dt;
-  T.yaw = -s * 0.35; // chest turned a little towards the sail
+  T.yaw = -s * 0.5; // the seat faces forward and a little inboard
   cp(T.hip, A.hip); cp(T.head, A.head);
   T.arch = 0.3 + 0.5 * hike;
   const pump = clamp(1 - (b.trim == null ? 1 : b.trim), 0, 1), ph = st.t * 9;
@@ -136,7 +136,7 @@ export function helmHike(T, A, b, look, st, dt) {
   legs(T, A);
   glance(T, st, s * 0.35, -s * 0.3, 9);
   T.ponyDrive = clamp((b.heel || 0) * 2 + (b.rudder || 0) * 0.5, -1, 1);
-  T.elbowOut = 0.5; T.footYaw = 0;
+  T.elbowOut = 0.3; T.footYaw = 0;
   return T;
 }
 
@@ -218,7 +218,7 @@ export function crossing(T, A, b, look, st, dt) {
 export function railSit(T, A, b, look, st, dt) {
   const s = A.sg, hike = clamp(A.hike || 0, 0, 1), role = st.role || (look && look.index === 0 ? 'helm' : look && look.index === 1 ? 'jib' : 'third');
   st.t += dt;
-  T.yaw = -s * 0.12;
+  T.yaw = s * (0.5 * hike - 0.12 * (1 - hike)); // light wind: facing forward and a little inboard; hiking: turned out over the side the legs hang over
   cp(T.hip, A.hip); cp(T.head, A.head);
   T.arch = 0.5 + 0.3 * hike;
   if (role === 'helm' && A.has.tillerEnd) twoHands(T, A.tillerGrip, A.sheetHand);

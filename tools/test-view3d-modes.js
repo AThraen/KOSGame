@@ -530,7 +530,7 @@ async function partA() {
       ok(mk3.info && mk3.info.id === 'j70', 'registry: make() builds the J/70 once it is loaded'); mk3.dispose();
     }
     // two classes built side by side share nothing: ghosting a tera does not touch an ilca
-    // Opti head and hand points equal the old createCockpitBody math for 20 random states (the body spec generalisation changed no constant)
+    // Opti head and hand points equal the createCockpitBody math for 20 random states (S1: the seat on the deck, the torso lean and the legs of hikeBody)
     {
       const T = await loadEsm('view3d/vendor/three.module.min.js');
       const old = () => { // verbatim copy of the pre-M2a pose function (rig.js at M1c)
@@ -542,15 +542,16 @@ async function partA() {
           const step = dt / 0.9;
           sideF += Math.max(-step * 2, Math.min(step * 2, ws - sideF));
           duckT = Math.max(0, duckT - dt / 1.0);
-          const hike = b.hike || 0, duck = Math.sin(Math.PI * duckT) * 0.3, s = sideF;
+          const hike = b.hike || 0, duck = Math.sin(Math.PI * duckT) * 0.3, s = sideF, as = Math.abs(s), dip = 0.2 * (1 - Math.min(1, Math.max(0, as / 0.6)) ** 2 * (3 - 2 * Math.min(1, Math.max(0, as / 0.6))));
           const p = { hike, side: s,
-            head: new T.Vector3(s * (0.42 + 0.34 * hike), 0.95 - 0.22 * hike - duck, 0.42 + 0.05 * hike),
-            hip: new T.Vector3(s * 0.56, 0.36, 0.42),
-            sheetHand: new T.Vector3(s * (0.22 + 0.1 * hike), 0.5 - duck * 0.5, 0.08),
-            tillerHand: new T.Vector3(s * (0.3 + 0.25 * hike), 0.48 - duck * 0.5, 0.32) };
-          const sg = Math.sign(sideF) || 1;
-          p.knee = [new T.Vector3(sg * 0.22, 0.38, 0.30), new T.Vector3(sg * 0.22, 0.38, 0.56)];
-          p.foot = [new T.Vector3(sg * 0.08, -0.02, 0.42), new T.Vector3(sg * 0.08, -0.02, 0.66)];
+            head: new T.Vector3(s * (0.46 + 0.56 * Math.sin(-4 * Math.PI / 180) + 0.56 * (Math.sin(32 * Math.PI / 180) - Math.sin(-4 * Math.PI / 180)) * hike), 0.41 + 0.56 * Math.cos(-4 * Math.PI / 180) + 0.56 * (Math.cos(32 * Math.PI / 180) - Math.cos(-4 * Math.PI / 180)) * hike - duck - dip, 0.42 + 0.05 * hike),
+            hip: new T.Vector3(s * (0.46 + 0.05 * hike), 0.41 - 0.015 * hike - dip, 0.42),
+            sheetHand: new T.Vector3(s * (0.22 + 0.1 * hike), 0.5 - duck * 0.5 - dip * 0.5, 0.08),
+            tillerHand: new T.Vector3(s * (0.3 + 0.25 * hike), 0.48 - duck * 0.5 - dip * 0.5, 0.32) };
+          const sg = Math.sign(sideF) || 1, sgS = Math.max(-1, Math.min(1, sideF * 2));
+          p.knee = [new T.Vector3(sgS * (0.26 - 0.04 * hike), 0.5 - 0.08 * hike, 0.36 - 0.02 * hike), new T.Vector3(sgS * (0.34 - 0.04 * hike), 0.5 - 0.06 * hike, 0.4 - 0.02 * hike)];
+          p.foot = [new T.Vector3(sgS * (0.12 - 0.08 * hike), -0.02, 0.4 - 0.02 * hike), new T.Vector3(sgS * (0.24 - 0.1 * hike), -0.02, 0.44 - 0.02 * hike)];
+          for (const k of p.knee) k.y -= dip * 0.8;
           p.hipA = [p.hip.clone().add(A.set(0, 0, -0.1)), p.hip.clone().add(A.set(0, 0, 0.12))];
           p.shF = p.head.clone().add(A.set(-sg * 0.12, -0.3, -0.12)); p.shA = p.head.clone().add(A.set(-sg * 0.02, -0.3, 0.18));
           p.vestPos = p.head.clone().add(A.set(sg * 0.05, -0.38, 0.02)); p.vestLean = sg * (0.3 + 0.6 * hike);
@@ -568,7 +569,7 @@ async function partA() {
         worst = Math.max(worst, Math.abs(a.vestLean - c.vestLean));
       }
       ok(worst < 1e-9, 'Opti body: head, hand, hip, knee, foot, shoulder and vest points equal the pre-M2a function for 20 random states (worst ' + worst.toExponential(1) + ' m)');
-      ok(rows.opti.eye.h0.join() === '0.42,0.95,0.42' && Math.abs(rows.opti.eye.h1[0] - (0.42 + 0.34)) < 1e-9 && Math.abs(rows.opti.eye.h1[1] - (0.95 - 0.22)) < 1e-9, 'classes.json: the Opti row repeats the existing eye constants');
+      ok(Math.abs(rows.opti.eye.h0[0] - 0.421) < 1e-3 && Math.abs(rows.opti.eye.h0[1] - 0.969) < 1e-3 && Math.abs(rows.opti.eye.h1[0] - 0.757) < 1e-3 && Math.abs(rows.opti.eye.h1[1] - 0.885) < 1e-3, 'classes.json: the Opti row repeats the S1 eye constants');
     }
     // kite: builds and moves without NaN in every state
     {

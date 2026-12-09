@@ -4,7 +4,7 @@
 // and boom (3.4 m) are the builder's own rounded values (view3d/CREDITS.md); the sail outlines are fitted so the main and the jib cloth equal cls.sailArea x (1 - jibShare) and x jibShare and the
 // spinnaker cloth 1.1 x sailArea (a roached cloth: the corner triangle is smaller). Dims and rig row are mirrored in classes.json.
 import * as THREE from '../vendor/three.module.min.js';
-import { buildDinghy, railBody } from './kit.js';
+import { buildDinghy, railSitBody } from './kit.js';
 
 export const dims = { length: 8.28, beam: 2.18 };
 
@@ -15,16 +15,15 @@ export const ROW = {
   jib: { foot: 2.5, luff: 8.45, headX: 0.04, headH: 8.45, tackY: 0.75, stayZ: -3.7, rake: 0.26 },
   kite: { kind: 'sym', area: 33, sprit: 2.4 },
   crew: [{ role: 'helm', seat: 'windward side deck, aft', hike: 'barely' }, { role: 'jib trimmer', seat: 'windward side deck, cockpit' }, { role: 'crew', seat: 'windward side deck, amidships' }],
-  eye: { h0: [0.55, 1.55, 1.45], h1: [0.75, 1.45, 1.5] },
+  eye: { h0: [0.9, 1.4, 1.5], h1: [1.184716, 1.339482, 1.55] },
 };
 
-const COMMON = { hipOff: [[0, 0, -0.1], [0, 0, 0.12]], shF: [-0.12, -0.3, -0.12], shA: [-0.02, -0.3, 0.18], vest: [0.05, -0.38, 0.02], lean: [0.2, 0.15], duck: 0.3 };
-const BODY = Object.assign(railBody({
-  hipX: 0.75, hipDx: 0.05, hipY: 0.74, z: 1.5, headX: 0.55, headDx: 0.2, headY: 1.55, headDy: -0.1, headZ: 1.45, headDz: 0.05, soleY: 0.3,
-  sheet: { x: 0.28, dx: 0.05, y: 1.05, z: 1.1 }, tiller: { x: 0.28, dx: 0.1, y: 0.98, z: 1.85 },
-}), COMMON);
-const JIBMAN = railBody({ hipX: 0.92, hipDx: 0.04, hipY: 0.74, z: 0.5, headX: 0.84, headDx: 0.1, headY: 1.38, soleY: 0.3, sheet: { x: 0.5, dx: 0.05, y: 0.98, z: 0.2 } });
-const THIRD = railBody({ hipX: 0.92, hipDx: 0.04, hipY: 0.74, z: -0.6, headX: 0.84, headDx: 0.1, headY: 1.38, soleY: 0.5 });
+// S1: the crew sit on the windward rail (the deck edge: half beam 1.09 / sheer 0.62 amidships), the helm aft with the tiller, the jib trimmer and the third forward of him
+const BODY = railSitBody({
+  hb: 1.02, sy: 0.6, z: 1.5, D: 0.7, l1: 24, sole: 0.3,
+});
+const JIBMAN = railSitBody({ hb: 1.09, sy: 0.62, z: 0.5, D: 0.7, l1: 28, sole: 0.3 });
+const THIRD = railSitBody({ hb: 1.06, sy: 0.63, z: -0.6, D: 0.7, l1: 28, sole: 0.5 });
 
 const M = {
   id: 'hboat', rail: { x: 0.98, y: 0.88, z0: -1.3, z1: 0.7 }, L: 8.28, B: 2.18, row: ROW, body: BODY, crews: [JIBMAN, THIRD], keelboat: true, kiteColor: 0xe9d24a, kiteE1: [4.2, 0, 0.9], kiteRoach: { leech: 0.2, foot: 0.18 }, poleLen: 2.4, poleY: 1.4,

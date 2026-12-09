@@ -4,7 +4,7 @@
 // It never capsizes (canCapsize false): the hull heel is clamped to the class maxHeel and the sails flog at the limit. L 6.93 x B 2.25 come from KOS.Boats. The mast (9.4 m) and boom (3.4 m) are the
 // builder's own rounded values (view3d/CREDITS.md); the sail outlines are fitted so the main and the jib cloth equal cls.sailArea x (1 - jibShare) and x jibShare. Dims and rig row are mirrored in classes.json.
 import * as THREE from '../vendor/three.module.min.js';
-import { buildDinghy, railBody } from './kit.js';
+import { buildDinghy, railSitBody } from './kit.js';
 
 export const dims = { length: 6.93, beam: 2.25 };
 
@@ -15,17 +15,16 @@ export const ROW = {
   jib: { foot: 2.6, luff: 7.6, headX: 0.04, headH: 7.6, tackY: 0.8, stayZ: -3.0, rake: 0.2628 },
   kite: { kind: 'asym', area: 56.1, sprit: 1.4 },
   crew: [{ role: 'helm', seat: 'windward rail, aft', hike: 'rail' }, { role: 'main trimmer', seat: 'windward side deck' }, { role: 'jib trimmer', seat: 'windward side deck' }, { role: 'bow person', seat: 'windward side deck, forward (to the bow for the kite)' }],
-  eye: { h0: [0.7, 1.45, 1.55], h1: [0.85, 1.35, 1.6] },
+  eye: { h0: [1.01, 1.34, 1.62], h1: [1.33863, 1.258063, 1.67] },
 };
 
-const COMMON = { hipOff: [[0, 0, -0.1], [0, 0, 0.12]], shF: [-0.12, -0.3, -0.12], shA: [-0.02, -0.3, 0.18], vest: [0.05, -0.38, 0.02], lean: [0.2, 0.2], duck: 0.3 };
-const BODY = Object.assign(railBody({
-  hipX: 0.95, hipDx: 0.04, hipY: 0.66, z: 1.62, headX: 0.7, headDx: 0.15, headY: 1.45, headDy: -0.1, headZ: 1.55, headDz: 0.05, soleY: 0.2,
-  sheet: { x: 0.4, dx: 0.05, y: 0.95, z: 1.2 }, tiller: { x: 0.35, dx: 0.1, y: 0.9, z: 2.0 },
-}), COMMON);
-const JIBMAN = railBody({ hipX: 0.98, hipDx: 0.04, hipY: 0.64, z: 0.55, headX: 0.8, headDx: 0.1, headY: 1.42, soleY: 0.2, sheet: { x: 0.5, dx: 0.05, y: 0.9, z: 0.2 } });
-const MAINMAN = railBody({ hipX: 0.97, hipDx: 0.04, hipY: 0.64, z: 1.05, headX: 0.8, headDx: 0.1, headY: 1.42, soleY: 0.2 });
-const BOW = railBody({ hipX: 0.82, hipDx: 0.04, hipY: 0.6, z: -1.75, headX: 0.68, headDx: 0.08, headY: 1.38, soleY: 0.45, kind: 'hoist', hoistZ: -0.55 });
+// S1: the crew sit on the windward rail (half beam about 1.12, sheer 0.55), the helm aft with the tiller, the jib trimmer and the main trimmer forward of him, the bow person at the foredeck (kneels at the mast to hoist)
+const BODY = railSitBody({
+  hb: 1.13, sy: 0.54, z: 1.62, D: 0.7, l1: 28, sole: 0.2,
+});
+const JIBMAN = railSitBody({ hb: 1.11, sy: 0.55, z: 0.55, D: 0.7, l1: 30, sole: 0.2 });
+const MAINMAN = railSitBody({ hb: 1.12, sy: 0.55, z: 1.05, D: 0.7, l1: 30, sole: 0.2 });
+const BOW = railSitBody({ hb: 0.9, sy: 0.56, z: -1.75, D: 0.7, l1: 24, sole: 0.45, kind: 'hoist', hoistZ: -0.55 });
 
 const M = {
   id: 'j70', rail: { x: 1.02, y: 0.8, z0: 0.0, z1: 1.6 }, L: 6.93, B: 2.25, row: ROW, body: BODY, crews: [JIBMAN, MAINMAN, BOW], keelboat: true, kiteColor: 0xe3262e, kiteE1: [4.2, 0.4, 2.0], kiteRoach: { leech: 0.22, foot: 0.15 },

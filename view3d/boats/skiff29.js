@@ -5,6 +5,7 @@
 // sail outlines are fitted so the main and the jib cloth equal cls.sailArea x (1 - jibShare) and x jibShare and the gennaker 1.0 x sailArea. Dims and rig row are mirrored in classes.json.
 import * as THREE from '../vendor/three.module.min.js';
 import { buildDinghy } from './kit.js';
+import { hikeBody } from '../rig.js';
 
 export const dims = { length: 4.45, beam: 1.77 };
 
@@ -15,28 +16,22 @@ export const ROW = {
   jib: { foot: 1.75, luff: 4.3, headX: 0.04, headH: 4.3, tackY: 0.45, stayZ: -1.95, rake: 0.256 },
   kite: { kind: 'asym', area: 12.5, sprit: 1.2 },
   crew: [{ role: 'helm', seat: 'hiking, aft rail', hike: 'strap, hard' }, { role: 'crew', seat: 'trapeze (wire from the hounds)', hike: 'out to 1.3 m' }],
-  eye: { h0: [0.6, 1.15, 1.1], h1: [1.2, 0.8, 1.15] },
+  eye: { h0: [0.742566, 1.118344, 1.1], h1: [1.227096, 0.96091, 1.15] },
 };
 
-const COMMON = { hipOff: [[0, 0, -0.1], [0, 0, 0.12]], shF: [-0.12, -0.3, -0.12], shA: [-0.02, -0.3, 0.18], vest: [0.05, -0.38, 0.02], lean: [0.35, 0.9], duck: 0.3 };
-const BODY = Object.assign({
-  head: { x: 0.6, dx: 0.6, y: 1.15, dy: -0.35, z: 1.1, dz: 0.05 },
-  hip: { x: 0.85, dx: 0.2, y: 0.46, dy: -0.06, z: 1.1 },
-  sheet: { x: 0.3, dx: 0.25, y: 0.72, z: 0.78 },
-  tiller: { x: 0.45, dx: 0.45, y: 0.56, z: 1.0 },
-  knee: [[0.5, 0.5, 0.95], [0.5, 0.5, 1.17]],
-  foot: [[0.2, -0.04, 0.98], [0.2, -0.04, 1.2]],
-}, COMMON);
-// the crew in the boat (clipped off): sits on the deck forward of the helm; on the wire the kit moves the body out (trapezePose)
-const CREW = Object.assign({
-  head: { x: 0.55, dx: 0.3, y: 1.1, dy: -0.15, z: 0.0, dz: 0.03 },
-  hip: { x: 0.7, dx: 0.1, y: 0.44, dy: -0.04, z: 0.0 },
-  sheet: { x: 0.3, dx: 0.1, y: 0.6, z: -0.3 },
-  tiller: { x: 0.45, dx: 0.1, y: 0.5, z: 0.1 },
-  knee: [[0.4, 0.5, -0.15], [0.4, 0.5, 0.07]],
-  foot: [[0.15, -0.04, -0.2], [0.15, -0.04, 0.02]],
-  kind: 'trap',
-}, COMMON);
+// the helm hikes from the side deck (half beam 0.88, sheer 0.34 at z 1.1), feet under the strap; the crew sits on the deck forward of the helm until the trapeze takes him out (kit.trapezePose)
+const BODY = hikeBody({
+  hb: 0.88, sy: 0.34, z: 1.1, D: 0.68, l0: -4, l1: 40, hipDx: 0.06,
+  sheet: { x: 0.3, dx: 0.25, y: 0.72, z: 0.78 }, tiller: { x: 0.45, dx: 0.45, y: 0.56, z: 1.0 },
+  knee0: [[0.58, 0.58, 1.02], [0.68, 0.58, 1.06]], foot0: [[0.38, -0.04, 1.04], [0.52, -0.04, 1.08]],
+  knee1: [[0.46, 0.55, 1.0], [0.56, 0.55, 1.04]], foot1: [[0.16, -0.04, 1.02], [0.3, -0.04, 1.06]],
+});
+const CREW = Object.assign(hikeBody({
+  hb: 0.88, sy: 0.34, z: 0.0, D: 0.7, l0: -2, l1: 22,
+  sheet: { x: 0.3, dx: 0.1, y: 0.6, z: -0.3 }, tiller: { x: 0.45, dx: 0.1, y: 0.5, z: 0.1 },
+  knee0: [[0.56, 0.56, -0.08], [0.66, 0.56, -0.04]], foot0: [[0.36, -0.04, -0.1], [0.5, -0.04, -0.06]],
+  knee1: [[0.46, 0.54, -0.08], [0.56, 0.54, -0.04]], foot1: [[0.18, -0.04, -0.1], [0.32, -0.04, -0.06]],
+}), { kind: 'trap' });
 
 const M = {
   id: '29er', L: 4.45, B: 1.77, row: ROW, body: BODY, crews: [CREW], trapeze: true, turtle: true, kiteColor: 0x7b3fb8, kiteE1: [3.0, 0.2, 1.0], kiteCap: 1.8, hoistS: 3.2, numY: 200,

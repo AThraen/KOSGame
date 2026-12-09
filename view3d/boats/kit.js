@@ -479,6 +479,26 @@ export function railBody(o) {
   }, BODY_COMMON);
 }
 
+/**
+ * railSitBody(o): a keelboat crew member sitting ON THE WINDWARD RAIL (S1): the seat bone on the deck edge (hull half beam hb and sheer sy at z), the torso leaning out with the hike (l0 .. l1 degrees),
+ * in light wind the legs inside in the cockpit (knees up, feet on the sole), hiking the legs hang over the side behind the lifelines (shins down the topside). o = { hb, sy, z, D (hip-to-eye, m), hipIn (0.12),
+ * seat (0.1), l0 (0), l1 (28), hipDx, sole (the cockpit floor y), sheet, tiller, kind, hoistZ }; x is multiplied by the side.
+ */
+export function railSitBody(o) {
+  const hx = o.hb - (o.hipIn == null ? 0.12 : o.hipIn), hy = o.sy + (o.seat == null ? 0.1 : o.seat), z = o.z, sole = o.sole == null ? 0.2 : o.sole, D = o.D, l0 = (o.l0 || 0) * Math.PI / 180, l1 = (o.l1 == null ? 28 : o.l1) * Math.PI / 180;
+  const knee0 = [[hx - 0.3, hy + 0.12, z - 0.25], [hx - 0.34, hy + 0.12, z - 0.05]], foot0 = [[hx - 0.56, sole, z - 0.3], [hx - 0.6, sole, z - 0.1]];
+  const knee1 = [[o.hb + 0.14, hy + 0.02, z - 0.15], [o.hb + 0.16, hy + 0.02, z + 0.05]], foot1 = [[o.hb + 0.2, o.sy - 0.3, z - 0.22], [o.hb + 0.24, o.sy - 0.32, z - 0.02]];
+  const d = (p, q) => p.map((v, i) => [q[i][0] - v[0], q[i][1] - v[1], q[i][2] - v[2]]);
+  return Object.assign({
+    head: { x: hx + D * Math.sin(l0), dx: D * (Math.sin(l1) - Math.sin(l0)), y: hy + D * Math.cos(l0), dy: D * (Math.cos(l1) - Math.cos(l0)), z: z, dz: 0.05 },
+    hip: { x: hx, dx: o.hipDx == null ? 0.04 : o.hipDx, y: hy, dy: -0.01, z },
+    sheet: o.sheet || { x: hx - 0.1, dx: 0.12, y: hy + 0.36, z: z - 0.36 }, // the hands stay near the seat: the torso leans out and an arm is 0.6 m
+    tiller: o.tiller || { x: hx - 0.2, dx: 0.1, y: hy + 0.3, z: z },
+    knee: knee0, foot: foot0, kneeD: d(knee0, knee1), footD: d(foot0, foot1),
+    kind: o.kind || 'rail', hoistZ: o.hoistZ, dip: o.dip == null ? 0.1 : o.dip,
+  }, BODY_COMMON);
+}
+
 const smooth01 = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
 /**
