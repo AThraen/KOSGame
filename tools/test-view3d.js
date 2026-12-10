@@ -606,6 +606,18 @@ async function sceneryDataTests() {
     ok(ci.houses >= 15 && ci.dinghies >= 40 && ci.rocks >= 800 && ci.lifeRings >= 6 && ci.containers >= 1 && s7.info.clubhouse.chairs >= 8, 'club area content: ' + ci.houses + ' houses with facades, ' + ci.dinghies + ' dinghies on trolleys, ' + ci.rocks + ' revetment/breakwater rocks, ' + ci.lifeRings + ' life rings, ' + ci.containers + ' container(s)');
     const names = ['dinghies-opti', 'dinghies-opti-fit', 'dinghies-zest', 'dinghy-trolleys', 'dinghy-racks', 'dinghy-racks-boats', 'club-fence', 'club-flags', 'club-blades', 'club-sauna', 'club-gravel', 'club-asphalt', 'club-rocks', 'life-rings', 'pier-backrest', 'club-steel', 'club-props', 'shed-walls', 'shed-roof', 'shed-sign', 'house-render', 'house-brick', 'house-roof', 'club-slip-kerbs'.replace('club-slip-kerbs', 'club-yard')];
     ok(names.every(n => s7.group.children.some(c => c.name === n)), 'club meshes exist: dinghy park, fence, flags, sauna, gravel, asphalt, rocks, life rings, pier backrest, sheds, house facades');
+    // B3 review: the slipway is drawn - the ramp is cut out of the land mesh and the sloping slab (quay height at its head, under the water line at its foot) is the surface that is seen
+    {
+      const sl = s7.info.club.slip, slipM = s7.group.children.find(c => c.name === 'slip'), landM = s7.group.children.find(c => c.name === 'land');
+      const pts = m => m.geometry.getAttribute('position'), inTri = (px, pz, a, b, c) => { const d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]), l1 = ((b[2] - c[2]) * (px - c[0]) + (c[0] - b[0]) * (pz - c[2])) / d, l2 = ((c[2] - a[2]) * (px - c[0]) + (a[0] - c[0]) * (pz - c[2])) / d; return l1 > 1e-6 && l2 > 1e-6 && 1 - l1 - l2 > 1e-6; };
+      ok(!!sl && typeof sl.rampY === 'function' && slipM && landM, 'slipway: info.club.slip carries rampY(s) and the slip and land meshes exist');
+      const covered = (m, x, z) => { const P = pts(m); for (let i = 0; i + 2 < P.count; i += 3) { const v = [0, 1, 2].map(k => [P.getX(i + k), P.getY(i + k), P.getZ(i + k)]); if (inTri(x, z, v[0], v[1], v[2])) return true; } return false; };
+      const spot = s => [sl.top[0] + sl.dx * s, sl.top[1] + sl.dz * s];
+      const mid = spot(sl.aCoast * 0.5), foot = spot(sl.aCoast + 5);
+      ok(!covered(landM, mid[0], mid[1]) && covered(slipM, mid[0], mid[1]) && covered(slipM, foot[0], foot[1]), 'slipway: no land triangle covers the ramp (mid-ramp ' + mid.map(v => v.toFixed(1)).join(',') + '), the slab does, and it runs on past the quay edge into the water');
+      const ys = []; const P = pts(slipM); for (let i = 0; i < P.count; i++) ys.push(P.getY(i));
+      ok(Math.max(...ys) <= 0.95 && Math.max(...ys) >= 0.89 && Math.min(...ys) < -0.3 && sl.rampY(0) > 0.89 && sl.rampY(sl.aCoast + sl.ext) < 0, 'slipway: the slab starts at quay height and ends under the water line (' + Math.min(...ys).toFixed(2) + ' .. ' + Math.max(...ys).toFixed(2) + ' m)');
+    }
     // C1 review round: cars on the parking gravel, shed clutter and the shore strip exist; hulls are pale; boulders are angular (flat shaded); life rings flank the shed sign
     {
       const byName = n => s7.group.children.find(c => c.name === n);

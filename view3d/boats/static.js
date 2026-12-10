@@ -434,7 +434,7 @@ function zestBoat(o) {
   mast(A, 0, -0.55, 0.02, 4.6, 0.03, 6);
   A.box(-0.03, 0.75, -0.55, 0.03, 0.8, 1.6, ALU, 0);   // the boom
   A.tube([0, 0.86, -0.5], [0, 0.86, 1.45], 0.09, 0.08, 6, SAILCLOTH, 0);   // the main furled on the boom
-  A.tube([0, 0.5, -1.62], [0, 3.6, -0.57], 0.05, 0.03, 5, SAILCLOTH, 0);   // the jib furled on the forestay
+  A.tube([0, 0.5, -1.62], [0, 4.5, -0.55], 0.007, 0.007, 4, DARK, 0);   // the forestay: a thin wire (the jib is taken off a boat parked on its trolley)
   return A;
 }
 
@@ -502,7 +502,7 @@ function buoyPiece() {
   for (let i = 0; i <= 6; i++) { const a = -Math.PI / 2 + i / 6 * Math.PI, r = Math.max(0.0, Math.cos(a)) * R, y = cy + Math.sin(a) * R, o = []; for (let j = 0; j < 8; j++) { const b = j / 8 * Math.PI * 2; o.push([Math.cos(b) * r, y, Math.sin(b) * r]); } rings.push(o); }
   for (let i = 0; i < 6; i++) A.skin(rings[i], rings[i + 1], true, rgb(0xe8602a), 1);
   A.tube([0, cy + R * 0.9, 0], [0, cy + R + 0.4, 0], 0.025, 0.02, 4, ALU, 0, true);   // a short pick-up stick (a plain mooring buoy: no flag)
-  A.tube([0, 0.08, 0.3], [0, 0.02, 1.2], 0.018, 0.018, 4, DARK, 0, true);   // the pennant, +Z: the buoy is placed with the boat's heading and the bow lies 1.2 m behind it
+  A.tube([0, 0.08, 0.3], [0, 0.02, 1.0], 0.03, 0.03, 4, rgb(0xd9d3c3), 0, true);   // the pennant (a pale rope), +Z: the buoy is placed with the boat's heading and the bow lies 1.0 m behind it
   return A;
 }
 

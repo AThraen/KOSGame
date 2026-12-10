@@ -3226,7 +3226,7 @@ async function partA() {
       const surf = (x, y) => { ray.set(new T.Vector3(x, 5, y), new T.Vector3(0, -1, 0)); const h = ray.intersectObjects(meshesH, false); return h.length ? h[0].point.y : null; };
       const off = []; for (const s of st) { if (s.rack) continue; const y = surf(s.x, s.y); if (y === null || Math.abs(y - s.ground) > 0.08) off.push(s.id + ' ground ' + s.ground.toFixed(2) + ' surface ' + (y === null ? 'none' : y.toFixed(2))); }
       ok(off.length === 0, 'R4 B3 ground: every trolley boat (' + st.filter(s => !s.rack).length + ', the ramp ones included) stands on the surface that is drawn under it (the quay at LAND_Y, no sunk hull or trolley)' + (off.length ? ' (' + off.slice(0, 4).join(', ') + ')' : ''));
-      const ramp = st.filter(s => s.grp === 'slipRamp'); ok(ramp.length === 2 && ramp.every(s => Math.abs(s.ground - 0.9) < 1e-6), 'R4 B3 ramp: two dinghies on trolleys on the slab at the quay height, no pitch (' + ramp.map(s => s.ground.toFixed(2)).join(' / ') + ')');
+      const ramp = st.filter(s => s.grp === 'slipRamp'); ok(ramp.length === 2 && ramp.every(s => s.ground < 0.9 && s.ground > 0.1) && Math.abs(ramp[0].ground - ramp[1].ground) > 0.1, 'R4 B3 ramp: two dinghies on trolleys on the sloping slab, one near its head and one half way down (ground ' + ramp.map(s => s.ground.toFixed(2)).join(' / ') + ', the slab surface is raycast above)');
       const piers = G.piers || [], inP = (x, y, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
       const sl = bsl.moorings.filter(m => m.grp === 'slip'), dry = sl.filter(m => rectPts(m.x, m.y, m.heading, m.L, m.B, 0).some(p => piers.some(poly => poly && poly.length > 2 && inP(p[0], p[1], poly))));
       ok(sl.length === 2 && dry.length === 0 && sl.every(m => m.kind === 'opti' && m.variant === 0), 'R4 B3 slip boats: the half-in-water dinghy and the one afloat are rigged (never covered), clear of every pontoon polygon (' + dry.map(m => m.id).join(',') + ')'); }
@@ -3284,7 +3284,7 @@ async function partA() {
       go(30, feed(1)); const h1 = mH().heading;
       go(1200, feed(1)); const h2 = mH().heading;
       ok(Math.abs(wr(h1 - 4)) < 1.2 && Math.abs(wr(h1 - 1)) > 1.8 && Math.abs(wr(h2 - 1)) < 0.12, 'R4 B3 swing: after a wind shift of 3 rad the boat is still near the old heading after 1 s (' + h1.toFixed(2) + ') and head to the new wind after 41 s (' + h2.toFixed(2) + ' vs 1.00, 8 s time constant, wander +- 0.1 rad)');
-      const m = mH(), f = fl(), back = 8.28 / 2 + 1.2, bx = -55, by = -5;
+      const m = mH(), f = fl(), back = 8.28 / 2 + 1.0, bx = -55, by = -5;
       ok(Math.abs(Math.hypot(m.x - bx, m.y - by) - back) < 1e-6 && Math.hypot(f.x - bx, f.y - by) < 1e-6 && Math.abs(wr(f.heading - m.heading)) < 1e-6 && Math.abs((bx - m.x) - Math.sin(m.heading) * back) < 1e-6, 'R4 B3 swing: the boat lies ' + back.toFixed(2) + ' m astern of its buoy (bow towards it), the float stays on the buoy and turns with it');
       bs.dispose(); }
     // 7. rocking: the moored club boats rock (afloat dinghies g 0.9, RIBs g 0.55)
@@ -3300,7 +3300,9 @@ async function partA() {
     sc.dispose();
     // 10. static club boats are not drawn by boatscenery (club.js owns their meshes) and the source stays free of randomness
     { const src = read('view3d/club.js').replace(/\/\/.*$/gm, ''), src2 = read('view3d/boatscenery.js').replace(/\/\/.*$/gm, '');
-      ok(!/Math\.random|Date\.now|new Date|performance\.now|TextureLoader|CanvasTexture\(.*boat/.test(src2) && /createStatics/.test(src) && !/buildHullGeometry/.test(src), 'R4 B3 source: club.js builds its boats with boats/static.js (no old toy hull), boatscenery.js has no randomness'); }
+      ok(!/Math\.random|Date\.now|new Date|performance\.now|TextureLoader|CanvasTexture\(.*boat/.test(src2) && /createStatics/.test(src) && !/buildHullGeometry/.test(src), 'R4 B3 source: club.js builds its boats with boats/static.js (no old toy hull), boatscenery.js has no randomness');
+      const zs = read('view3d/boats/static.js').split(/\r?\n/).filter(l => /forestay/.test(l) && /A\.tube/.test(l));
+      ok(zs.length === 1 && /0\.007, 0\.007/.test(zs[0]) && !/SAILCLOTH/.test(zs[0]), 'R4 B3 review: a Zest parked on its trolley has a thin forestay wire (0.7 cm), no furled jib as thick as the mast'); }
   }
 
   // ---- draw-cost budget skeleton (grows with every mode step): the base race scene sets the bar

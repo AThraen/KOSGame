@@ -100,6 +100,38 @@ function flatTop(buf, ring, y, color, uvScale) {
 /** Outward unit normal (in x, z) of ring edge a->b: the water side of a land polygon, the outside of a prism. */
 function outward(ring, a, b, sgn) { const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; return sgn > 0 ? [dz / l, -dx / l] : [-dz / l, dx / l]; }
 
+/** The slip ramp frame: ring + heading give the along (a, down the ramp) and across (b) axes; the slab is the ring's bounding rectangle in that frame, stretched RAMP_EXT m into the water.
+ *  rampY(s) = surface height s metres down from the head: it starts at the quay and falls RAMP_SLOPE m per metre, so it meets the water line a little beyond the quay edge. */
+const RAMP_EXT = 12, RAMP_SLOPE = 0.073;
+function rampFrame(ring, hd) {
+  const dx = Math.sin(hd), dz = -Math.cos(hd), lx = dz, lz = -dx, A = p => p[0] * dx + p[1] * dz, Bq = p => p[0] * lx + p[1] * lz;
+  const as = ring.map(A), bs = ring.map(Bq), a0 = Math.min(...as), a1 = Math.max(...as);
+  return { dx, dz, lx, lz, A, B: Bq, a0, a1, b0: Math.min(...bs), b1: Math.max(...bs), ext: RAMP_EXT, rampY: s => LAND_Y + 0.01 - RAMP_SLOPE * s, world: (a, b) => [dx * a + lx * b, dz * a + lz * b] };
+}
+/** Convex-subtract the ramp rectangle from a polygon (points [x, z]): returns the pieces outside it (Sutherland-Hodgman against the four half-planes). */
+function cutRamp(poly, f) {
+  const keep = (pl, g) => { const o = []; for (let i = 0; i < pl.length; i++) { const p = pl[i], q = pl[(i + 1) % pl.length], gp = g(p), gq = g(q); if (gp >= 0) o.push(p); if ((gp >= 0) !== (gq >= 0)) { const t = gp / (gp - gq); o.push([p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t]); } } return o; };
+  const out = []; let cur = poly;
+  for (const [g, h] of [[p => f.a0 - f.A(p), p => f.A(p) - f.a0], [p => f.A(p) - (f.a1 + f.ext), p => f.a1 + f.ext - f.A(p)], [p => f.b0 - f.B(p), p => f.B(p) - f.b0], [p => f.B(p) - f.b1, p => f.b1 - f.B(p)]]) {
+    if (cur.length < 3) break;
+    const o = keep(cur, g); if (o.length >= 3) out.push(o);
+    cur = keep(cur, h);
+  }
+  return out;
+}
+/** The parts of segment p0-p1 outside the ramp rectangle: [[t0, t1], ...] (Cyrus-Beck against the rectangle). */
+function segOutsideRamp(p0, p1, f) {
+  let tin = 0, tout = 1;
+  for (const [v0, v1, lo, hi] of [[f.A(p0), f.A(p1), f.a0, f.a1 + f.ext], [f.B(p0), f.B(p1), f.b0, f.b1]]) {
+    const d = v1 - v0;
+    if (Math.abs(d) < 1e-9) { if (v0 <= lo || v0 >= hi) return [[0, 1]]; continue; }
+    let t0 = (lo - v0) / d, t1 = (hi - v0) / d; if (t0 > t1) [t0, t1] = [t1, t0];
+    tin = Math.max(tin, t0); tout = Math.min(tout, t1);
+  }
+  if (tin >= tout) return [[0, 1]];
+  const o = []; if (tin > 1e-6) o.push([0, tin]); if (tout < 1 - 1e-6) o.push([tout, 1]); return o;
+}
+
 /** Vertical prism (top flat at y1, walls down to y0) of a ring. */
 function prism(buf, ring, y0, y1, colorFn) {
   const sgn = area(ring);
@@ -307,12 +339,24 @@ export function createScenery({ World, venue, roles, baked, preset }) {
 
   // ---- land (venue.land: the mainland ring closed against the world box, then the islets) and the quay wall around it
   const lands = (venue && venue.land) || [G.coast].concat(G.islands || []);
+  // the slip ramp is cut out of the quay (land top and quay wall) so the sloping slab below is the surface that is seen
+  const slipRing = (() => {
+    const lmk = (G.landmarks || []).find(l => l.kind === 'slipway' && l.poly);
+    const sl = G.slip || null;
+    let ring = lmk ? lmk.poly.map(p => [p[0], p[1]]) : null, hd = lmk ? lmk.heading : sl && sl.heading;
+    if (!ring && sl) { const h = sl.heading, dx = Math.sin(h), dz = -Math.cos(h), nx = -dz, nz = dx; ring = [[sl.x - nx * 2, sl.y - nz * 2], [sl.x + nx * 2, sl.y + nz * 2], [sl.x + nx * 2 - dx * 10, sl.y + nz * 2 - dz * 10], [sl.x - nx * 2 - dx * 10, sl.y - nz * 2 - dz * 10]]; hd = h; }
+    return ring && hd !== undefined ? { ring: cleanRing(ring), hd } : null;
+  })();
+  const ramp = slipRing ? Object.assign({ ring: slipRing.ring, hd: slipRing.hd }, rampFrame(slipRing.ring, slipRing.hd)) : null;
   {
     const main = new Buf(true), isl = new Buf(true), wall = new Buf(false);
     lands.forEach((poly, li) => {
       const ring = cleanRing(poly), islet = li > 0 || (poly.kind && poly.kind !== 'coast');
       if (ring.length < 3) return;
-      flatTop(islet ? isl : main, ring, LAND_Y, islet ? tint(COL.islet, 1) : new THREE.Color(1, 1, 1), 8); // the quay surface takes its colour from the ground texture
+      if (ramp && !islet) { // the quay surface takes its colour from the ground texture; the ramp footprint is left open
+        const white = new THREE.Color(1, 1, 1);
+        for (const t of triangulate(ring)) for (const pc of cutRamp(t.map(i => ring[i]), ramp)) for (let k = 1; k < pc.length - 1; k++) { const v = [pc[0], pc[k], pc[k + 1]].map(q => [q[0], LAND_Y, q[1]]); main.tri(v[0], v[1], v[2], UP, white, white, white, [v[0][0] / 8, v[0][2] / 8], [v[1][0] / 8, v[1][2] / 8], [v[2][0] / 8, v[2][2] / 8]); }
+      } else flatTop(islet ? isl : main, ring, LAND_Y, islet ? tint(COL.islet, 1) : new THREE.Color(1, 1, 1), 8); // the quay surface takes its colour from the ground texture
       const sgn = area(ring);
       for (let i = 0; i < ring.length; i++) {
         const a = ring[i], b = ring[(i + 1) % ring.length];
@@ -321,9 +365,11 @@ export function createScenery({ World, venue, roles, baked, preset }) {
         const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = outward(ring, a, b, sgn), steps = Math.max(1, Math.ceil(L / 12));
         const quay = !islet && isQuay((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
         for (let s = 0; s < steps; s++) {
-          const t0 = s / steps, t1 = (s + 1) / steps;
-          const p0 = [a[0] + (b[0] - a[0]) * t0, a[1] + (b[1] - a[1]) * t0], p1 = [a[0] + (b[0] - a[0]) * t1, a[1] + (b[1] - a[1]) * t1];
-          const k = 0.85 + 0.3 * hash2((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2);
+          const t0s = s / steps, t1s = (s + 1) / steps;
+          const q0 = [a[0] + (b[0] - a[0]) * t0s, a[1] + (b[1] - a[1]) * t0s], q1 = [a[0] + (b[0] - a[0]) * t1s, a[1] + (b[1] - a[1]) * t1s];
+          for (const [u0, u1] of (ramp && !islet ? segOutsideRamp(q0, q1, ramp) : [[0, 1]])) {   // no wall across the ramp
+          const p0 = [q0[0] + (q1[0] - q0[0]) * u0, q0[1] + (q1[1] - q0[1]) * u0], p1 = [q0[0] + (q1[0] - q0[0]) * u1, q0[1] + (q1[1] - q0[1]) * u1];
+          const k = 0.85 + 0.3 * hash2((q0[0] + q1[0]) / 2, (q0[1] + q1[1]) / 2);
           if (quay) {
             const c = tint(COL.quayWall, k), want = [n[0], 0, n[1]];
             wall.quad([p0[0], WALL_Y0, p0[1]], [p1[0], WALL_Y0, p1[1]], [p1[0], LAND_Y, p1[1]], [p0[0], LAND_Y, p0[1]], want, c);
@@ -331,6 +377,7 @@ export function createScenery({ World, venue, roles, baked, preset }) {
             const c = tint(COL.revet, k), d = 1.1, f0 = [p0[0] + n[0] * d, WALL_Y0, p0[1] + n[1] * d], f1 = [p1[0] + n[0] * d, WALL_Y0, p1[1] + n[1] * d];
             const want = [n[0] * 0.8, 0.6, n[1] * 0.8];
             wall.quad(f0, f1, [p1[0], LAND_Y, p1[1]], [p0[0], LAND_Y, p0[1]], want, c);
+          }
           }
         }
       }
@@ -498,25 +545,26 @@ export function createScenery({ World, venue, roles, baked, preset }) {
   }
 
   let slipData = null;
-  // ---- slip: a concrete ramp from the quay edge down into the water (the slipway landmark's polygon, else a rectangle from `slip`)
-  {
-    const lmk = (G.landmarks || []).find(l => l.kind === 'slipway' && l.poly);
-    const sl = G.slip || null;
-    let ring = lmk ? lmk.poly.map(p => [p[0], p[1]]) : null, hd = lmk ? lmk.heading : sl && sl.heading;
-    if (!ring && sl) { const h = sl.heading, dx = Math.sin(h), dz = -Math.cos(h), nx = -dz, nz = dx; ring = [[sl.x - nx * 2, sl.y - nz * 2], [sl.x + nx * 2, sl.y + nz * 2], [sl.x + nx * 2 - dx * 10, sl.y + nz * 2 - dz * 10], [sl.x - nx * 2 - dx * 10, sl.y - nz * 2 - dz * 10]]; hd = h; }
-    if (ring && hd !== undefined) {
-      ring = cleanRing(ring);
-      const dx = Math.sin(hd), dz = -Math.cos(hd); // heading points down the ramp, into the water
-      const ts = ring.map(p => p[0] * dx + p[1] * dz), t0 = Math.min(...ts), t1 = Math.max(...ts);
-      const b = new Buf(true), conc = own(concreteTexture());
-      for (const t of triangulate(ring)) { // concrete slabs (planar uv, 4 m per tile) that darken and green towards the water
-        const v = t.map(i => [ring[i][0], 0.03 + LAND_Y - (LAND_Y + 0.3) * ((ts[i] - t0) / ((t1 - t0) || 1)), ring[i][1]]), cs = t.map(i => { const f = (ts[i] - t0) / ((t1 - t0) || 1), k = 0.78 - 0.26 * f; return new THREE.Color(k * (1 - 0.06 * f), k * 0.97, k * 0.9 * (1 - 0.2 * f)); }); // warm and a little darker than the quay so the ramp reads as its own concrete slope
-        b.tri(v[0], v[1], v[2], UP, cs[0], cs[1], cs[2], [ring[t[0]][0] / 4, ring[t[0]][1] / 4], [ring[t[1]][0] / 4, ring[t[1]][1] / 4], [ring[t[2]][0] / 4, ring[t[2]][1] / 4]);
-      }
-      slipData = { ring, hd };
-      const sm = matStd({ map: conc, vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }); sm.side = THREE.DoubleSide;
-      mesh(b.geometry(), sm, 'slip');
+  // ---- slip: a concrete ramp from the quay head down into the water (the slipway landmark's polygon, else a rectangle from `slip`), sloping RAMP_SLOPE m per metre and running RAMP_EXT m past the ring into the water;
+  //      retaining walls stand along its sides where it is cut into the quay
+  if (ramp) {
+    const { ring, hd } = ramp, t0 = ramp.a0, t1 = ramp.a1, Lr = t1 - t0, b = new Buf(true), conc = own(concreteTexture()), W = Lr + ramp.ext;
+    const ptAt = (a, l) => ramp.world(a, l), shade = s => { const f = Math.min(1.4, s / Lr), k = 0.78 - 0.26 * f; return new THREE.Color(k * (1 - 0.06 * f), k * 0.97, k * 0.9 * (1 - 0.2 * f)); };   // warm and a little darker than the quay, darker and greener towards the water
+    const N = Math.ceil(W / 1.5);
+    for (let i = 0; i < N; i++) {
+      const sa = W * i / N, sb = W * (i + 1) / N, P = [[sa, ramp.b0], [sb, ramp.b0], [sb, ramp.b1], [sa, ramp.b1]].map(([s2, l]) => { const q = ptAt(t0 + s2, l); return { q, y: ramp.rampY(s2), c: shade(s2) }; });
+      const uv = q => [q[0] / 4, q[1] / 4];
+      b.tri([P[0].q[0], P[0].y, P[0].q[1]], [P[1].q[0], P[1].y, P[1].q[1]], [P[2].q[0], P[2].y, P[2].q[1]], UP, P[0].c, P[1].c, P[2].c, uv(P[0].q), uv(P[1].q), uv(P[2].q));
+      b.tri([P[0].q[0], P[0].y, P[0].q[1]], [P[2].q[0], P[2].y, P[2].q[1]], [P[3].q[0], P[3].y, P[3].q[1]], UP, P[0].c, P[2].c, P[3].c, uv(P[0].q), uv(P[2].q), uv(P[3].q));
     }
+    // retaining walls along both sides of the slab from the head to the quay edge (the cut in the quay), concrete grey
+    let aCoast = t1; { for (let a = t0; a < t1 + 3; a += 0.1) { const l = ptAt(a, ramp.b0 + 0.05), r = ptAt(a, ramp.b1 - 0.05); if ((!World.isLand(venue, l[0], l[1]) || !World.isLand(venue, r[0], r[1]))) break; aCoast = a; } }
+    const wc = new THREE.Color(0.5, 0.49, 0.47), wn = [ramp.lx, 0, ramp.lz];
+    for (const [l, sg] of [[ramp.b0, 1], [ramp.b1, -1]]) for (let a = t0; a < aCoast; a += 1) { const a2 = Math.min(aCoast, a + 1), p0 = ptAt(a, l), p1 = ptAt(a2, l), y0 = ramp.rampY(a - t0), y1 = ramp.rampY(a2 - t0); if (y0 >= LAND_Y && y1 >= LAND_Y) continue;
+      b.tri([p0[0], y0, p0[1]], [p1[0], y1, p1[1]], [p1[0], LAND_Y, p1[1]], [wn[0] * sg, 0, wn[2] * sg], wc, wc, wc, [0.3, 0.3], [0.3, 0.3], [0.3, 0.3]); b.tri([p0[0], y0, p0[1]], [p1[0], LAND_Y, p1[1]], [p0[0], LAND_Y, p0[1]], [wn[0] * sg, 0, wn[2] * sg], wc, wc, wc, [0.3, 0.3], [0.3, 0.3], [0.3, 0.3]); }
+    slipData = { ring, hd, t0, t1, rampY: s2 => ramp.rampY(s2), ext: ramp.ext, width: ramp.b1 - ramp.b0, aCoast: aCoast - t0 };
+    const sm = matStd({ map: conc, vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }); sm.side = THREE.DoubleSide;
+    mesh(b.geometry(), sm, 'slip');
   }
 
   // =========================================================================================== S7: landmarks, lights, buildings, trees, skyline

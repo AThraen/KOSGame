@@ -767,7 +767,8 @@ export function createClub(ctx) {
   if (slipData && slipData.ring) {
     const { ring, hd } = slipData, dx = Math.sin(hd), dz = -Math.cos(hd), lx = dz, lz = -dx, ts = ring.map(p => p[0] * dx + p[1] * dz), t0 = Math.min(...ts), t1 = Math.max(...ts);
     const top = ring.filter((p, i) => ts[i] < t0 + (t1 - t0) * 0.5).reduce((a, p) => [a[0] + p[0] / 2, a[1] + p[1] / 2], [0, 0]);
-    info.slip = { top, dx, dz, lx, lz };
+    const RAMP_PITCH = -0.073, rampY = slipData.rampY || (() => LAND_Y);   // surface height s metres down the drawn slab from its head
+    info.slip = { top, dx, dz, lx, lz, rampY, aCoast: slipData.aCoast, ext: slipData.ext };
     const at = (a, b) => [top[0] + lx * a - dx * b, top[1] + lz * a - dz * b]; // a to the left of the ramp, b back from its top
     // sandy gravel yard
     const yardB = new Buf(true), yq = [at(5.5, -2), at(19, -2), at(19, 13), at(5.5, 13)].filter(Boolean), yt = 6;
@@ -831,17 +832,17 @@ export function createClub(ctx) {
       if (addDinghies) { addDinghies(list, '-slip', 1, 1); for (const q of list) placements.push({ kind: 'trolley', x: q.x, z: q.y }); }
     }
     { // boats on and at the ramp (B3): two dinghies on trolleys on the slab at its water end (dry, bow to the water), a rigged dinghy half in the water at its foot and one rigged dinghy afloat alongside (the last two are moorings of the boat scenery)
-      // the slab mesh lies under the flat quay (the land mesh at LAND_Y is what is seen), so the boats stand on LAND_Y up to the shore edge, which is found along the ramp axis
+      // the slab is cut into the quay and slopes down to the water: the two trolley boats stand on it (ground height rampY(s), pitched with it), the shore edge is found along the ramp axis
       const Lr = t1 - t0, pt = (lat, s) => at(lat, -s), ramp = [];
       let sEdge = 0; for (let s = 0; s < Lr + 12; s += 0.1) { const q = pt(0, s); if (!isLand(q[0], q[1])) break; sEdge = s; }
-      for (const [lat, back, yw] of [[0.2, 3.0, 0.04], [-0.3, 6.2, -0.05]]) { const s = sEdge - back, p = pt(lat, s); if (s < 0.5 || !landR(p[0], p[1], 1.1)) continue; ramp.push({ x: p[0], y: p[1], j: hash2(p[0], p[1]), zest: false, yaw: -hd + yw, gy: LAND_Y }); }
+      for (const [lat, s, yw] of [[0.2, 2.4, 0.04], [-0.3, 6.0, -0.05]]) { const p = pt(lat, s); if (s > sEdge - 0.5 || !landR(p[0], p[1], 1.1)) continue; ramp.push({ x: p[0], y: p[1], j: hash2(p[0], p[1]), zest: false, yaw: -hd + yw, gy: rampY(s), pitch: RAMP_PITCH, s }); }
       if (addDinghies) { addDinghies(ramp, '-ramp', 1, 1, { grp: 'slipRamp' }); for (const q of ramp) placements.push({ kind: 'trolley', x: q.x, z: q.y }); }
       const bsl = info.boatSlots || (info.boatSlots = { statics: [], moorings: [], racks: [] });
       const piers = G.piers || [], inPoly = (x, y, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
       const onPier = (x, y) => piers.some(poly => poly && poly.length > 2 && inPoly(x, y, poly));
       const rect = (x, y, h, L, B) => { const fx = Math.sin(h), fy = -Math.cos(h), rx = Math.cos(h), ry = Math.sin(h); for (const a of [-L / 2 - 0.5, 0, L / 2 + 0.5]) for (const b of [-B / 2 - 0.5, 0, B / 2 + 0.5]) { const qx = x + fx * a + rx * b, qy = y + fy * a + ry * b; if (isLand(qx, qy) || onPier(qx, qy)) return false; } return true; };   // the hull plus half a metre all round is open water: not land, not a pontoon
       let half = null, afloat = null;
-      for (let s = sEdge + 0.6; s < sEdge + 6 && !half; s += 0.25) { const p = pt(0, s); if (rect(p[0], p[1], hd, 2.6, 1.3)) half = { x: p[0], y: p[1], s }; }
+      for (let s = Math.max(sEdge + 0.6, (LAND_Y + 0.01 + 0.05) / 0.073); s < sEdge + 9 && !half; s += 0.25) { const p = pt(0, s); if (rect(p[0], p[1], hd, 2.6, 1.3)) half = { x: p[0], y: p[1], s }; }   // on the slab where it dips under the water line
       for (let s = sEdge - 0.5; s < sEdge + 7 && !afloat; s += 0.5) for (const lat of [3.4, -3.4, 4.2, -4.2, 5, -5, 6, -6]) { const p = pt(lat, s); if (!afloat && rect(p[0], p[1], hd + 0.12, 2.6, 1.3) && (!half || Math.hypot(p[0] - half.x, p[1] - half.y) > 3.4)) afloat = { x: p[0], y: p[1] }; }
       // the dinghy that sits on its trolley half in the water: the rigged hull is drawn, the trolley (wheels and rails) is under the water line and not modelled (one draw call less)
       if (half) bsl.moorings.push({ id: 'slip-half-boat', grp: 'slip', idx: 1, kind: 'opti', variant: 0, L: 2.31, B: 1.13, x: half.x, y: half.y, heading: hd, hull: 0xf2f4f6, g: 0.7 });
@@ -858,17 +859,10 @@ export function createClub(ctx) {
         two(flagB2, [p[0], yA, p[1]], [p[0] + ddx * wa, yA, p[1] + ddz * wa], [p[0] + ddx * wb, yB, p[1] + ddz * wb], [p[0], yB, p[1]], [nx, 0, nz], WHITE, [0, t0b], [1, t0b], [1, t1b], [0, t1b]); }
       placements.push({ kind: 'beachflag', x: p[0], z: p[1] });
     }
-    // concrete kerbs along both sides of the ramp, a drain grating at its head and the no-bicycles disc on the asphalt beside it
-    const kerb = P.paint, kc = C(0x827f79);
-    for (const side of [-1, 1]) { const a = ring.find((p, i) => true); }
-    const ringPts = ring.slice().sort((p, q) => (p[0] * dx + p[1] * dz) - (q[0] * dx + q[1] * dz));
-    const tops = ringPts.slice(0, 2), bots = ringPts.slice(2);
-    for (let s = 0; s < 2; s++) { const a = tops[s], b = bots.reduce((best, p) => (!best || Math.hypot(p[0] - a[0], p[1] - a[1]) < Math.hypot(best[0] - a[0], best[1] - a[1])) ? p : best, null);
-      const L = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / L, uz = (b[1] - a[1]) / L, off = s === 0 ? -0.18 : 0.18, nx = -uz * off, nz = ux * off, k = (t) => LAND_Y + 0.03 - (LAND_Y + 0.3) * t;
-      const n = Math.round(L / 1.5); for (let i = 0; i < n; i++) { const t0b = i / n, t1b = (i + 1) / n; const p0 = [a[0] + ux * L * t0b + nx, a[1] + uz * L * t0b + nz], p1 = [a[0] + ux * L * t1b + nx, a[1] + uz * L * t1b + nz]; kerb.quad([p0[0], k(t0b) + 0.02, p0[1]], [p1[0], k(t1b) + 0.02, p1[1]], [p1[0], k(t1b) + 0.2, p1[1]], [p0[0], k(t0b) + 0.2, p0[1]], [-uz * Math.sign(off), 0, ux * Math.sign(off)], kc); kerb.quad([p0[0], k(t0b) + 0.2, p0[1]], [p1[0], k(t1b) + 0.2, p1[1]], [p1[0] + nx * 0.5, k(t1b) + 0.2, p1[1] + nz * 0.5], [p0[0] + nx * 0.5, k(t0b) + 0.2, p0[1] + nz * 0.5], UP, kc); } }
+    // (the sides of the ramp are retaining walls of the slip mesh in scenery.js, where the slab is cut into the quay)
     // road markings: red no-bicycle rings on the asphalt beside the ramp top
     const marks = new Buf(false), red = C(0xc7352b);
-    for (const [a, b] of [[-9, 4], [1, -3.5], [-4, -8]]) { const p = at(a, b); if (!landR(p[0], p[1], 1.0)) continue; const R2 = 0.85, seg = 20;
+    for (const [a, b] of [[-9, 4], [1, -3.5], [-4, -8]]) { const p = at(a, b); if (!landR(p[0], p[1], 1.0) || (Math.abs(a) < 2.8 && b < 1)) continue; const R2 = 0.85, seg = 20;   // (not on the slab)
       for (let i = 0; i < seg; i++) { const a0 = i / seg * 6.2832, a1 = (i + 1) / seg * 6.2832; marks.quad([p[0] + Math.cos(a0) * (R2 - 0.1), GROUND_Y + 0.02, p[1] + Math.sin(a0) * (R2 - 0.1)], [p[0] + Math.cos(a0) * R2, GROUND_Y + 0.02, p[1] + Math.sin(a0) * R2], [p[0] + Math.cos(a1) * R2, GROUND_Y + 0.02, p[1] + Math.sin(a1) * R2], [p[0] + Math.cos(a1) * (R2 - 0.1), GROUND_Y + 0.02, p[1] + Math.sin(a1) * (R2 - 0.1)], UP, red); }
       const d = 0.62; marks.quad([p[0] - d, GROUND_Y + 0.02, p[1] - 0.06], [p[0] + d, GROUND_Y + 0.02, p[1] - 0.06], [p[0] + d, GROUND_Y + 0.02, p[1] + 0.06], [p[0] - d, GROUND_Y + 0.02, p[1] + 0.06], UP, red); }
     mk(marks, stdMat({ roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -5 }), 'club-markings', 'fine');
@@ -1006,7 +1000,7 @@ export function createClub(ctx) {
     const BUOYBOATS = [{ i: 1, id: 'hboat', kind: 'hboat', variant: 0, L: 8.28, B: 2.18, hull: 0xf2f4f6, idx: 0 }, { i: 0, id: 'sloop', kind: 'sloop', variant: 0, L: 6.4, B: 2.3, hull: 0xd8e4f2, idx: 1 }];
     for (const bb of BUOYBOATS) {
       const b = buoys[bb.i]; if (!b) continue;
-      const back = bb.L / 2 + 1.2;
+      const back = bb.L / 2 + 1.0;
       bsl.moorings.push({ id: 'buoy-' + bb.i + '-' + bb.id, grp: 'buoy', idx: bb.idx, kind: bb.kind, variant: bb.variant, L: bb.L, B: bb.B, x: b.x, y: b.y, heading: 0, hull: bb.hull, g: 0.55, buoy: { x: b.x, y: b.y }, back, swing: true });
       bsl.moorings.push({ id: 'buoy-' + bb.i + '-float', grp: 'buoy', idx: bb.idx, kind: 'buoy', variant: 0, L: 0.8, B: 0.8, x: b.x, y: b.y, heading: 0, hull: 0xe8602a, g: 0.9, buoy: { x: b.x, y: b.y }, back: 0, swing: true, float: true });
     }

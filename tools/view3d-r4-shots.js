@@ -20,6 +20,7 @@ const POSES = {
   'dinghy-park': { x: 45, y: 17, eye: 2.6, tx: 22, ty: 27, th: 1.0, fov: 72 },                   // spec 15.3 (B3): trolleys, racks, masts (the park is at about (23, 25), v increases to the south)
   'dinghy-park-racks': { x: 16, y: 19.5, eye: 3.4, tx: 12.3, ty: 33, th: 1.0, fov: 62 },             // B3: the steel racks, from the water side of the park
   'slipway': { x: -4, y: -5, eye: 1.8, tx: 6, ty: 9, th: 0.8, fov: 60 },                  // spec 15.4: dinghies on the ramp, the trolley at its foot and the one afloat (from behind the ramp top)
+  'slipway-boats': { x: 12, y: 15, eye: 2.6, tx: 5, ty: 8, th: 0.4, fov: 60 },                  // B3 review: the two trolley boats on the drawn slab, from the quay beside its head
   'slipway-aerial': { x: 14, y: 17, eye: 9, tx: 3, ty: 4, th: 0, fov: 62 },                     // B3: the ramp from above (boats on the slab, the trolley at its foot, the dinghy afloat)
   'club-jetty-aerial': { x: -2, y: -9, eye: 14, tx: -15, ty: 2, th: 0, fov: 62 },                 // B3: the RIBs along C-R from above
   'club-jetty-ribs': { x: -4, y: -9, eye: 3.4, tx: -15, ty: 3, th: 0.2, fov: 64 },              // spec 15.5: RIBs on C-R from the water north-east of jetty C, the H-boat on its buoy beyond
