@@ -150,6 +150,17 @@ export function concreteTexture() {
     g.fillStyle = rgb(255, 255, 255, 0.18); g.fillRect(0, 2, w, 1); g.fillRect(0, h / 2 + 2, w, 1);
   });
 }
+/** The slipway slab, tile 4 m (u across the ramp, v down it): a transverse groove every 0.25 m with a light lip, fine speckle like the quay concrete, faint tyre-wear streaks along the ramp axis. */
+export function rampTexture() {
+  return canvasTex(128, 128, (g, w, h) => {
+    const R = mul(57);
+    g.fillStyle = rgb(176, 174, 168); g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 1500; i++) { const v = 148 + R() * 55; g.fillStyle = rgb(v, v, v - 4, 0.4); g.fillRect(R() * w, R() * h, 1 + R() * 2, 1 + R() * 1.5); }
+    for (const x of [30, 34, 90, 94]) { g.fillStyle = rgb(70, 72, 64, 0.1); g.fillRect(x, 0, 3, h); }
+    for (let i = 0; i < 12; i++) { g.fillStyle = rgb(80, 84, 70, 0.05 + R() * 0.05); g.beginPath(); g.ellipse(R() * w, R() * h, 5 + R() * 12, 3 + R() * 6, R() * 3, 0, 6.3); g.fill(); }
+    for (let y = 0; y < h; y += 8) { g.fillStyle = rgb(60, 60, 58, 0.25); g.fillRect(0, y, w, 1); g.fillStyle = rgb(255, 255, 255, 0.12); g.fillRect(0, y + 1, w, 1); }
+  });
+}
 /** Corrugated sheet metal (container / industrial shed), tile 2.4 m: 12 vertical ribs; the vertex colour paints it. */
 export function corrugatedTexture() {
   return canvasTex(128, 64, (g, w, h) => {
@@ -767,8 +778,8 @@ export function createClub(ctx) {
   if (slipData && slipData.ring) {
     const { ring, hd } = slipData, dx = Math.sin(hd), dz = -Math.cos(hd), lx = dz, lz = -dx, ts = ring.map(p => p[0] * dx + p[1] * dz), t0 = Math.min(...ts), t1 = Math.max(...ts);
     const top = ring.filter((p, i) => ts[i] < t0 + (t1 - t0) * 0.5).reduce((a, p) => [a[0] + p[0] / 2, a[1] + p[1] / 2], [0, 0]);
-    const RAMP_PITCH = -0.073, rampY = slipData.rampY || (() => LAND_Y);   // surface height s metres down the drawn slab from its head
-    info.slip = { top, dx, dz, lx, lz, rampY, aCoast: slipData.aCoast, ext: slipData.ext };
+    const RAMP_PITCH = -(slipData.slope || 0.073), rampY = slipData.rampY || (() => LAND_Y);   // surface height s metres down the drawn slab from its head
+    info.slip = { slope: slipData.slope, top, dx, dz, lx, lz, rampY, aCoast: slipData.aCoast, ext: slipData.ext };
     const at = (a, b) => [top[0] + lx * a - dx * b, top[1] + lz * a - dz * b]; // a to the left of the ramp, b back from its top
     // sandy gravel yard
     const yardB = new Buf(true), yq = [at(5.5, -2), at(19, -2), at(19, 13), at(5.5, 13)].filter(Boolean), yt = 6;
@@ -842,7 +853,7 @@ export function createClub(ctx) {
       const onPier = (x, y) => piers.some(poly => poly && poly.length > 2 && inPoly(x, y, poly));
       const rect = (x, y, h, L, B) => { const fx = Math.sin(h), fy = -Math.cos(h), rx = Math.cos(h), ry = Math.sin(h); for (const a of [-L / 2 - 0.5, 0, L / 2 + 0.5]) for (const b of [-B / 2 - 0.5, 0, B / 2 + 0.5]) { const qx = x + fx * a + rx * b, qy = y + fy * a + ry * b; if (isLand(qx, qy) || onPier(qx, qy)) return false; } return true; };   // the hull plus half a metre all round is open water: not land, not a pontoon
       let half = null, afloat = null;
-      for (let s = Math.max(sEdge + 0.6, (LAND_Y + 0.01 + 0.05) / 0.073); s < sEdge + 9 && !half; s += 0.25) { const p = pt(0, s); if (rect(p[0], p[1], hd, 2.6, 1.3)) half = { x: p[0], y: p[1], s }; }   // on the slab where it dips under the water line
+      for (let s = Math.max(sEdge + 0.6, (LAND_Y + 0.01 + 0.05) / (slipData.slope || 0.073)); s < sEdge + 9 && !half; s += 0.25) { const p = pt(0, s); if (rect(p[0], p[1], hd, 2.6, 1.3)) half = { x: p[0], y: p[1], s }; }   // on the slab where it dips under the water line
       for (let s = sEdge - 0.5; s < sEdge + 7 && !afloat; s += 0.5) for (const lat of [3.4, -3.4, 4.2, -4.2, 5, -5, 6, -6]) { const p = pt(lat, s); if (!afloat && rect(p[0], p[1], hd + 0.12, 2.6, 1.3) && (!half || Math.hypot(p[0] - half.x, p[1] - half.y) > 3.4)) afloat = { x: p[0], y: p[1] }; }
       // the dinghy that sits on its trolley half in the water: the rigged hull is drawn, the trolley (wheels and rails) is under the water line and not modelled (one draw call less)
       if (half) bsl.moorings.push({ id: 'slip-half-boat', grp: 'slip', idx: 1, kind: 'opti', variant: 0, L: 2.31, B: 1.13, x: half.x, y: half.y, heading: hd, hull: 0xf2f4f6, g: 0.7 });

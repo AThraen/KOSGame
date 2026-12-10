@@ -58,7 +58,7 @@ function track(obj, key) {
 // ----------------------------------------------------------------------------- colours (linear, through THREE.Color so they match instanceColor)
 const _c = new THREE.Color(), COL = {};
 function rgb(hex) { return COL[hex] || (COL[hex] = (_c.setHex(hex), [_c.r, _c.g, _c.b])); }
-const WHITE = rgb(0xffffff), ANTIFOUL = rgb(0x7f7c78), DECK = rgb(0xcfc9bb), TEAK = rgb(0x8d7a5c), GLASS = rgb(0x5f7f98), DARK = rgb(0x24272b);
+const WHITE = rgb(0xffffff), ANTIFOUL = rgb(0x7f7c78), DECK = rgb(0xcfc9bb), TEAK = rgb(0x8d7a5c), GLASS = rgb(0x5f7f98), DARK = rgb(0x24272b), WIRE = rgb(0xb8bcc0);
 const ALU = rgb(0xb4b9be), RUBBER = rgb(0x2b2b2d), FENDER = rgb(0xdfe6ee), ENGINE = rgb(0x6a7077), SAILCLOTH = rgb(0xe8e4d8), CANVAS = rgb(0x1f2f55), SEAT = rgb(0xd7d2c4);
 
 // ----------------------------------------------------------------------------- accumulator: flat-shaded triangles with colour and tint mask
@@ -434,7 +434,7 @@ function zestBoat(o) {
   mast(A, 0, -0.55, 0.02, 4.6, 0.03, 6);
   A.box(-0.03, 0.75, -0.55, 0.03, 0.8, 1.6, ALU, 0);   // the boom
   A.tube([0, 0.86, -0.5], [0, 0.86, 1.45], 0.09, 0.08, 6, SAILCLOTH, 0);   // the main furled on the boom
-  A.tube([0, 0.5, -1.62], [0, 4.5, -0.55], 0.007, 0.007, 4, DARK, 0);   // the forestay: a thin wire (the jib is taken off a boat parked on its trolley)
+  A.tube([0, 0.5, -1.62], [0, 4.5, -0.55], 0.007, 0.007, 4, WIRE, 0);   // the forestay: a thin wire (the jib is taken off a boat parked on its trolley)
   return A;
 }
 

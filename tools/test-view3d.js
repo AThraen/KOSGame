@@ -611,6 +611,7 @@ async function sceneryDataTests() {
       const sl = s7.info.club.slip, slipM = s7.group.children.find(c => c.name === 'slip'), landM = s7.group.children.find(c => c.name === 'land');
       const pts = m => m.geometry.getAttribute('position'), inTri = (px, pz, a, b, c) => { const d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]), l1 = ((b[2] - c[2]) * (px - c[0]) + (c[0] - b[0]) * (pz - c[2])) / d, l2 = ((c[2] - a[2]) * (px - c[0]) + (a[0] - c[0]) * (pz - c[2])) / d; return l1 > 1e-6 && l2 > 1e-6 && 1 - l1 - l2 > 1e-6; };
       ok(!!sl && typeof sl.rampY === 'function' && slipM && landM, 'slipway: info.club.slip carries rampY(s) and the slip and land meshes exist');
+      ok(sl && sl.slope > 0.05 && Math.abs(sl.rampY(0) - sl.rampY(10) - sl.slope * 10) < 1e-6, 'slipway: slope is exposed and drives rampY (' + (sl && sl.slope) + ')');
       const covered = (m, x, z) => { const P = pts(m); for (let i = 0; i + 2 < P.count; i += 3) { const v = [0, 1, 2].map(k => [P.getX(i + k), P.getY(i + k), P.getZ(i + k)]); if (inTri(x, z, v[0], v[1], v[2])) return true; } return false; };
       const spot = s => [sl.top[0] + sl.dx * s, sl.top[1] + sl.dz * s];
       const mid = spot(sl.aCoast * 0.5), foot = spot(sl.aCoast + 5);

@@ -7,7 +7,7 @@
 // Everything here is deterministic (no Math.random): a fixed seed and position hashes give the speckle.
 import * as THREE from './vendor/three.module.min.js';
 import { createSkyline } from './skyline.js';
-import { createClub, concreteTexture } from './club.js';
+import { createClub, rampTexture } from './club.js';
 import { parseLight, lightLevel, reducedMotion } from './lights.js';
 import { glowSprite } from './effects.js';
 
@@ -547,22 +547,22 @@ export function createScenery({ World, venue, roles, baked, preset }) {
   let slipData = null;
   // ---- slip: a concrete ramp from the quay head down into the water (the slipway landmark's polygon, else a rectangle from `slip`), sloping RAMP_SLOPE m per metre and running RAMP_EXT m past the ring into the water;
   //      retaining walls stand along its sides where it is cut into the quay
-  if (ramp) {
-    const { ring, hd } = ramp, t0 = ramp.a0, t1 = ramp.a1, Lr = t1 - t0, b = new Buf(true), conc = own(concreteTexture()), W = Lr + ramp.ext;
-    const ptAt = (a, l) => ramp.world(a, l), shade = s => { const f = Math.min(1.4, s / Lr), k = 0.78 - 0.26 * f; return new THREE.Color(k * (1 - 0.06 * f), k * 0.97, k * 0.9 * (1 - 0.2 * f)); };   // warm and a little darker than the quay, darker and greener towards the water
+  if (ramp) {   // the ring is assumed rectangular: slab, cut and walls use its bounding rectangle in the ramp frame
+    const { ring, hd } = ramp, t0 = ramp.a0, t1 = ramp.a1, Lr = t1 - t0, b = new Buf(true), conc = own(rampTexture()), W = Lr + ramp.ext;
+    const ptAt = (a, l) => ramp.world(a, l), shade = s => { const h = ramp.rampY(s), w = Math.max(0, Math.min(1, (0.5 - h) / 1.0)), k = 0.95 - 0.38 * w; return new THREE.Color(k * (1 - 0.1 * w), k * (1 + 0.02 * w), k * (1 - 0.3 * w)); };   // quay-concrete pale above 0.5 m over the water, darker and greener (wet, algae) below
     const N = Math.ceil(W / 1.5);
     for (let i = 0; i < N; i++) {
       const sa = W * i / N, sb = W * (i + 1) / N, P = [[sa, ramp.b0], [sb, ramp.b0], [sb, ramp.b1], [sa, ramp.b1]].map(([s2, l]) => { const q = ptAt(t0 + s2, l); return { q, y: ramp.rampY(s2), c: shade(s2) }; });
-      const uv = q => [q[0] / 4, q[1] / 4];
-      b.tri([P[0].q[0], P[0].y, P[0].q[1]], [P[1].q[0], P[1].y, P[1].q[1]], [P[2].q[0], P[2].y, P[2].q[1]], UP, P[0].c, P[1].c, P[2].c, uv(P[0].q), uv(P[1].q), uv(P[2].q));
-      b.tri([P[0].q[0], P[0].y, P[0].q[1]], [P[2].q[0], P[2].y, P[2].q[1]], [P[3].q[0], P[3].y, P[3].q[1]], UP, P[0].c, P[2].c, P[3].c, uv(P[0].q), uv(P[2].q), uv(P[3].q));
+      const uvs = [[sa, ramp.b0], [sb, ramp.b0], [sb, ramp.b1], [sa, ramp.b1]].map(([s2, l]) => [(l - ramp.b0) / 4, s2 / 4]);   // ramp frame: grooves run across the ramp
+      b.tri([P[0].q[0], P[0].y, P[0].q[1]], [P[1].q[0], P[1].y, P[1].q[1]], [P[2].q[0], P[2].y, P[2].q[1]], UP, P[0].c, P[1].c, P[2].c, uvs[0], uvs[1], uvs[2]);
+      b.tri([P[0].q[0], P[0].y, P[0].q[1]], [P[2].q[0], P[2].y, P[2].q[1]], [P[3].q[0], P[3].y, P[3].q[1]], UP, P[0].c, P[2].c, P[3].c, uvs[0], uvs[2], uvs[3]);
     }
     // retaining walls along both sides of the slab from the head to the quay edge (the cut in the quay), concrete grey
     let aCoast = t1; { for (let a = t0; a < t1 + 3; a += 0.1) { const l = ptAt(a, ramp.b0 + 0.05), r = ptAt(a, ramp.b1 - 0.05); if ((!World.isLand(venue, l[0], l[1]) || !World.isLand(venue, r[0], r[1]))) break; aCoast = a; } }
     const wc = new THREE.Color(0.5, 0.49, 0.47), wn = [ramp.lx, 0, ramp.lz];
     for (const [l, sg] of [[ramp.b0, 1], [ramp.b1, -1]]) for (let a = t0; a < aCoast; a += 1) { const a2 = Math.min(aCoast, a + 1), p0 = ptAt(a, l), p1 = ptAt(a2, l), y0 = ramp.rampY(a - t0), y1 = ramp.rampY(a2 - t0); if (y0 >= LAND_Y && y1 >= LAND_Y) continue;
       b.tri([p0[0], y0, p0[1]], [p1[0], y1, p1[1]], [p1[0], LAND_Y, p1[1]], [wn[0] * sg, 0, wn[2] * sg], wc, wc, wc, [0.3, 0.3], [0.3, 0.3], [0.3, 0.3]); b.tri([p0[0], y0, p0[1]], [p1[0], LAND_Y, p1[1]], [p0[0], LAND_Y, p0[1]], [wn[0] * sg, 0, wn[2] * sg], wc, wc, wc, [0.3, 0.3], [0.3, 0.3], [0.3, 0.3]); }
-    slipData = { ring, hd, t0, t1, rampY: s2 => ramp.rampY(s2), ext: ramp.ext, width: ramp.b1 - ramp.b0, aCoast: aCoast - t0 };
+    slipData = { slope: RAMP_SLOPE, ring, hd, t0, t1, rampY: s2 => ramp.rampY(s2), ext: ramp.ext, width: ramp.b1 - ramp.b0, aCoast: aCoast - t0 };
     const sm = matStd({ map: conc, vertexColors: true, roughness: 0.95, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }); sm.side = THREE.DoubleSide;
     mesh(b.geometry(), sm, 'slip');
   }
