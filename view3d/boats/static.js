@@ -15,7 +15,12 @@ import * as THREE from '../vendor/three.module.min.js';
 
 // ----------------------------------------------------------------------------- variant table (spec 7)
 export const SLOOP_SIZES = [[6.4, 2.3], [7.6, 2.6], [8.6, 2.9], [9.4, 3.2]];
-export const COVER_COLORS = [0x1f2f55, 0x5f7260];   // navy, grey-green (sloop variant = size * 2 + cover)
+export const COVER_COLORS = [0x1f2f55, 0x5f7260];   // navy, grey-green (sloop variant = size * 2 + cover): the colours baked into the geometry (tests, contact sheets)
+/** The per-instance cover palette of the sloops (review of B2b: every cover was the same navy). tintMask 2 marks cover vertices; the instance picks an entry by the fraction bits of instanceColor.r
+ *  (encodeCover): navy about 30 %, grey, sand, burgundy, forest green, white, and 25 % of the sloops with no cover (a plain white hatch). Weights sum to 100. */
+export const COVER_PALETTE = [[0x1f2f55, 30], [0x6d7378, 11], [0xcdbf9a, 10], [0x6b1f2a, 9], [0x1f4a31, 9], [0xe9ecef, 6], [0xe2e4e6, 25]];
+/** Fold the palette index (0..7) into a linear hull colour channel: the channel keeps its 8-bit value to within 1/255, the index sits in the 3 fraction bits of channel * 255. */
+export function encodeCover(r, idx) { return (Math.floor(r * 255) + (idx + 0.5) / 8) / 255; }
 export const MOTOR_SIZES = [[5.8, 2.2], [7.4, 2.7], [8.4, 2.9]];
 export const DIMS = {
   tender: [4.0, 1.6], opti: [2.31, 1.13], zest: [3.5, 1.42], hboat: [8.28, 2.18], rib0: [4.8, 2.1], rib1: [6.0, 2.3],
@@ -52,8 +57,8 @@ function track(obj, key) {
 // ----------------------------------------------------------------------------- colours (linear, through THREE.Color so they match instanceColor)
 const _c = new THREE.Color(), COL = {};
 function rgb(hex) { return COL[hex] || (COL[hex] = (_c.setHex(hex), [_c.r, _c.g, _c.b])); }
-const WHITE = rgb(0xffffff), ANTIFOUL = rgb(0x6c6a68), DECK = rgb(0xcfc9bb), TEAK = rgb(0x8d7a5c), GLASS = rgb(0x1c2a36), DARK = rgb(0x24272b);
-const ALU = rgb(0xb4b9be), RUBBER = rgb(0x2b2b2d), FENDER = rgb(0xe9ecef), ENGINE = rgb(0x4a4f55), SAILCLOTH = rgb(0xe8e4d8), CANVAS = rgb(0x1f2f55), SEAT = rgb(0xd7d2c4);
+const WHITE = rgb(0xffffff), ANTIFOUL = rgb(0x7f7c78), DECK = rgb(0xcfc9bb), TEAK = rgb(0x8d7a5c), GLASS = rgb(0x5f7f98), DARK = rgb(0x24272b);
+const ALU = rgb(0xb4b9be), RUBBER = rgb(0x2b2b2d), FENDER = rgb(0xe9ecef), ENGINE = rgb(0x6a7077), SAILCLOTH = rgb(0xe8e4d8), CANVAS = rgb(0x1f2f55), SEAT = rgb(0xd7d2c4);
 
 // ----------------------------------------------------------------------------- accumulator: flat-shaded triangles with colour and tint mask
 class Acc {
@@ -184,7 +189,7 @@ function ring(L, B, s, n, bil, sheerOff, wl) {
 /** An end cap of a symmetric ring as a strip of quads (left point j with right point n-1-j): the waterline vertices make a horizontal colour edge. dz = +1 faces aft (transom), -1 faces forward. */
 function capStrip(A, R, col, tm, dz) {
   const n = R.length, ref = [0, centroid(R)[1], R[0][2] - dz];
-  for (let j = 0; j < (n - 1) >> 1; j++) A.quad(R[j], R[j + 1], R[n - 2 - j], R[n - 1 - j], col, tm, ref);
+  for (let j = 0; j < (n - 1) >> 1; j++) { const t0 = A.tris; A.quad(R[j], R[j + 1], R[n - 2 - j], R[n - 1 - j], col, tm, ref); for (let t = t0; t < A.tris; t++) A.cr[t] = 2; }   // an end cap is crisp: never averaged with the hull skin
 }
 /** A closed lofted hull (outside only) with a deck; returns the rings. `deckSkip` [f0, f1]: no deck between those stations (a cockpit well the caller builds). */
 function solidHull(A, o) {
@@ -225,12 +230,12 @@ function fender(A, x, y, z, len, r) {   // a white cylinder (default 0.19 x 0.55
   const l = (len || 0.55) / 2, rr = r || 0.095;
   A.tube([x, y + l, z], [x, y - l, z], rr, rr, 6, FENDER, 0, true);
 }
-/** Two fenders on the berth side (+x, starboard; B2b mirrors the whole boat for a port berth, see FENDER_SIDE): the top 0.05 m under the sheer, just outside the beam at the sheer, the bottom at least 0.25 m above the water. */
+/** Two fenders per side (the keelboats and motor boats: either finger may be the berth, an instance cannot be mirrored); FENDER_SIDE (+x) is the side of a single berth-side set: the top 0.05 m under the sheer, just outside the beam at the sheer, the bottom at least 0.25 m above the water. */
 export const FENDER_SIDE = 1;
-function berthFenders(A, fs, half, deckY, hz) {
+function berthFenders(A, fs, half, deckY, hz, both) {   // both: a hull that lies against either finger of its box (the marina mirrors nothing: an instance cannot flip its winding)
   for (const f of fs) {
     const top = deckY(f) - 0.05, bot = Math.max(0.25, top - 0.4);
-    fender(A, FENDER_SIDE * (half(f) + 0.05), (top + bot) / 2, hz(f), top - bot, 0.07);
+    for (const sd of both ? [1, -1] : [FENDER_SIDE]) fender(A, sd * (half(f) + 0.05), (top + bot) / 2, hz(f), top - bot, 0.07);
   }
 }
 /** A closed rail loop (bow pulpit / stern pushpit): a ribbon along the points at rail height with a stanchion tube down to the deck at every point. */
@@ -257,7 +262,7 @@ function outboard(A, z, yTop, w) {
 
 /** The cruising keelboat: sloop (cabin, hood, pulpit) and H-boat (open cockpit with a cover). */
 function keelboat(o) {
-  const A = new Acc(), L = o.L, B = o.B, fb = o.fb, k = -0.1;
+  const A = new Acc(), L = o.L, B = o.B, fb = o.fb, k = -0.1, ct = o.coverTm || 0;   // ct 2 (sloops): the cover takes its colour from the instance (COVER_PALETTE)
   const st = [[0, 0, 1.22, fb * 0.4], [0.1, 0.5, 1.1, -0.02], [0.25, 0.86, 1.03, k], [0.42, 1, 1, k], [0.6, 1, 0.98, k], [0.78, 0.93, 0.97, k], [0.92, 0.84, 0.97, k], [1, 0.78, 0.98, k]]
     .map(r => ({ f: r[0], w: r[1], sh: fb * r[2], k: r[3] }));
   const hz = f => -L / 2 + f * L, half = f => at(st, 'w', f) * B / 2, deckY = f => at(st, 'sh', f);
@@ -274,7 +279,7 @@ function keelboat(o) {
     for (const side of [-1, 1]) { sq(side, 0.3, 0.8, 0.12, 0.42); sq(side, 0.3, 0.8, 0.55, 0.85); }
   }
   const mz = hz(o.mastF), mTop = o.mastH, bz = hz(f1) + 0.2;
-  if (o.hood) A.box(-hb1 * 0.7, yb1 + top * 0.5, hz(f1) - 0.55, hb1 * 0.7, yb1 + top * 0.5 + 0.28, hz(f1) + 0.05, o.cover, 0);
+  if (o.hood) A.box(-hb1 * 0.7, yb1 + top * 0.5, hz(f1) - 0.55, hb1 * 0.7, yb1 + top * 0.5 + 0.28, hz(f1) + 0.05, o.cover, ct);
   if (o.pulpit) {   // bow pulpit and stern pushpit: closed U loops on stanchions (never a loose rail)
     const pt = (f, k, x) => [x * half(f) * k, 0, hz(f), f];
     railLoop(A, [pt(0.14, 0.8, -1), pt(0.05, 0.8, -1), pt(0.05, 0.8, 1), pt(0.14, 0.8, 1)], deckY, 0.5);
@@ -290,14 +295,14 @@ function keelboat(o) {
   mast(A, 0, mz, deckY(o.mastF), mTop, 0.05, 6);
   // boom with its sail cover, over the cockpit
   A.box(-0.03, deckY(0.6) + 0.62, mz + 0.1, 0.03, deckY(0.6) + 0.68, hz(0.97) - 0.05, ALU, 0);
-  A.box(-0.08, deckY(0.6) + 0.52, mz + 0.15, 0.08, deckY(0.6) + 0.66, hz(0.97) - 0.1, o.cover, 0);
+  A.box(-0.08, deckY(0.6) + 0.52, mz + 0.15, 0.08, deckY(0.6) + 0.66, hz(0.97) - 0.1, o.cover, ct);
   // furled genoa on the forestay, the backstay
   { const a = [0, deckY(0.04) + 0.3, hz(0.035)], b = [0, mTop * 0.93, mz - 0.1];   // the furled sail: sailcloth, thinner than the mast, tapering to the head; a short cover-colour strip at the tack
     A.tube(a, b, 0.04, 0.012, 6, SAILCLOTH, 0);
-    A.tube(a, [a[0], lerp(a[1], b[1], 0.14), lerp(a[2], b[2], 0.14)], 0.043, 0.037, 6, o.cover, 0); }
+    A.tube(a, [a[0], lerp(a[1], b[1], 0.14), lerp(a[2], b[2], 0.14)], 0.043, 0.037, 6, o.cover, ct); }
   for (const side of [-1, 1]) A.strip([0, mTop * 0.86, mz], [side * half(0.4) * 0.92, deckY(0.4) + 0.02, mz], 0.025, ALU, 0);   // a shroud each side
   A.tri([0, mTop, mz], [0, deckY(0.99) + 0.3, hz(0.99)], [0, mTop - 0.04, mz], ALU, 0); A.tri([0, mTop, mz], [0, mTop - 0.04, mz], [0, deckY(0.99) + 0.3, hz(0.99)], ALU, 0);
-  berthFenders(A, [0.38, 0.62], half, deckY, hz);   // fenders on the berth side only
+  berthFenders(A, [0.38, 0.62], half, deckY, hz, true);   // fenders on both sides (either finger)
   void bz;
   return A;
 }
@@ -328,7 +333,7 @@ function motorboat(o) {
   if (cabF) {
     const [f0, f1] = cabF, h = v === 1 ? 0.78 : 0.5, hb0 = half(f0) * 0.78, hb1 = half(f1) * 0.78, c = (f, hb, hh) => [[-hb, deckY(f), hz(f)], [-hb * 0.8, deckY(f) + hh, hz(f)], [hb * 0.8, deckY(f) + hh, hz(f)], [hb, deckY(f), hz(f)]];
     const r0 = c(f0, hb0, h * 0.8), r1 = c(f1, hb1, h);
-    A.skin(r0, r1, false, WHITE, 1); A.cap(r0, WHITE, 1); A.cap(r1, WHITE, 1);
+    A.skin(r0, r1, false, WHITE, 1); A.cap(r0, WHITE, 1, false, centroid(r1)); A.cap(r1, WHITE, 1, false, centroid(r0));
     for (const side of [-1, 1]) {   // side windows
       const pt = (t, s) => { const f = lerp(f0, f1, t), hh = lerp(h * 0.8, h, t), hb = lerp(hb0, hb1, t); return [side * (hb - hb * 0.2 * s + 0.035), deckY(f) + hh * s, hz(f)]; };
       A.quad(pt(0.15, 0.35), pt(0.85, 0.35), pt(0.85, 0.85), pt(0.15, 0.85), GLASS, 0, [0, deckY(0.4) + h * 0.5, hz(0.4)]);
@@ -362,7 +367,7 @@ function motorboat(o) {
       A.quad([x, fy, fz - 0.09], [x, fy, fz - 0.12], [x, fy + 0.13, fz - 0.12], [x, fy + 0.13, fz - 0.09], WHITE, 0, ref);   // the cross, on both faces of the flag
       A.quad([x, fy + 0.05, fz], [x, fy + 0.05, fz - 0.25], [x, fy + 0.08, fz - 0.25], [x, fy + 0.08, fz], WHITE, 0, ref);
     } }
-  berthFenders(A, [0.35, 0.62], half, deckY, hz);
+  berthFenders(A, [0.35, 0.62], half, deckY, hz, true);
   if (ovh) A.transform(p => { p[2] -= ovh / 2; });   // hull + outboard centred on the model origin
   return A;
 }
@@ -506,7 +511,8 @@ function farBoat(o) {
       A.quad([a[0][0] + w, a[0][1], a[0][2]], [a[3][0] - w, a[3][1], a[3][2]], [b[3][0] - w, b[3][1], b[3][2]], [b[0][0] + w, b[0][1], b[0][2]], top, 0, [0, a[0][1] - 1, a[0][2]]); void up;
     } else A.quad(a[0], a[3], b[3], b[0], top, topTm, centroid(a));
   }
-  A.cap(hull[3], hc, 1);
+  A.cap(hull[3], hc, 1, false, centroid(hull[2]));   // the transom faces aft (a reference point inside the hull: a cap in its own plane has no side)
+  if (o.bow && !o.band) A.cap(hull[0], hc, 1, false, centroid(hull[1]));   // the RIB nose is the tubes (60 triangle budget)
   if (o.cabin) {
     const z0 = -L / 2 + o.cabin[0] * L, z1 = -L / 2 + o.cabin[1] * L, h = o.cabin[2], y = fb, w0 = B * 0.3, w1 = B * 0.34;
     const r0 = [[-w0, y, z0], [-w0 * 0.8, y + h, z0], [w0 * 0.8, y + h, z0], [w0, y, z0]], r1 = [[-w1, y, z1], [-w1 * 0.8, y + h, z1], [w1 * 0.8, y + h, z1], [w1, y, z1]];
@@ -521,7 +527,7 @@ function farBoat(o) {
   }
   if (o.rig) {   // the two dark marks of the full model, so the LOD switch does not lose them: the boom with its cover and the furled genoa
     const mz = -L / 2 + o.mast[0] * L, by = fb + 0.62;
-    A.box(-0.08, by, mz + 0.15, 0.08, by + 0.14, L / 2 - 0.15, o.rig, 0);
+    A.box(-0.08, by, mz + 0.15, 0.08, by + 0.14, L / 2 - 0.15, o.rig, o.rigTm || 0);
     const a = [0, fb + 0.3, -L / 2 + 0.035 * L], b = [0, o.mast[1] * 0.93, mz - 0.1], w = 0.06;
     for (const [p, q] of [[a, b]]) { const P = [[-w, p[1], p[2]], [w, p[1], p[2]], [0.0, q[1], q[2]]]; A.tri(P[0], P[1], P[2], SAILCLOTH, 0); A.tri(P[0], P[2], P[1], SAILCLOTH, 0); }
   }
@@ -537,7 +543,7 @@ function specOf(kind, variant) {
 }
 function fullAcc(v) {
   switch (v.kind) {
-    case 'sloop': { const size = v.variant >> 1, cover = rgb(COVER_COLORS[v.variant & 1]); const L = v.L; return keelboat({ L, B: v.B, fb: 0.09 * L + 0.06, cabin: { f0: 0.25, f1: 0.55, h: 0.42 }, windows: true, hood: true, pulpit: true, cover, mastF: 0.38, mastH: 1.2 * L + 1 + size * 0.0 }); }
+    case 'sloop': { const size = v.variant >> 1, cover = rgb(COVER_COLORS[v.variant & 1]); const L = v.L; return keelboat({ L, B: v.B, fb: 0.09 * L + 0.06, cabin: { f0: 0.25, f1: 0.55, h: 0.42 }, windows: true, hood: true, pulpit: true, cover, coverTm: 2, mastF: 0.38, mastH: 1.2 * L + 1 + size * 0.0 }); }
     case 'hboat': return keelboat({ L: v.L, B: v.B, fb: 0.62, cabin: { f0: 0.26, f1: 0.42, h: 0.3 }, windows: false, hood: false, pulpit: false, coverCockpit: true, cockpitF0: 0.46, cover: rgb(0x1f2f55), mastF: 0.3, mastH: 9.4 });
     case 'motor': return motorboat({ L: v.L, B: v.B, variant: v.variant });
     case 'tender': return tenderBoat({ L: v.L, B: v.B });
@@ -553,7 +559,7 @@ function fullAcc(v) {
 function farAcc(v) {
   const L = v.L, B = v.B;
   switch (v.kind) {
-    case 'sloop': return farBoat({ L, B, fb: 0.09 * L + 0.06, cabin: [0.25, 0.55, 0.42], mast: [0.38, 1.2 * L + 1], rig: rgb(COVER_COLORS[v.variant & 1]) });
+    case 'sloop': return farBoat({ L, B, fb: 0.09 * L + 0.06, cabin: [0.25, 0.55, 0.42], mast: [0.38, 1.2 * L + 1], rig: rgb(COVER_COLORS[v.variant & 1]), rigTm: 2 });
     case 'hboat': return farBoat({ L, B, fb: 0.62, cabin: [0.26, 0.42, 0.3], mast: [0.3, 9.4] });
     case 'motor': return farBoat({ L, B, fb: 0.1 * L + 0.1, cabin: v.variant === 0 ? null : [0.2, 0.55, 0.6], ovh: v.variant === 0 ? OUTBOARD_OVERHANG : 0, bimini: v.variant !== 1 });
     case 'tender': return farBoat({ L, B, fb: 0.5, bow: 0.55, top: rgb(0xc4bfb2), ovh: OUTBOARD_OVERHANG, anti: false });
@@ -585,9 +591,11 @@ function farFree(v) {
 
 /** Build one variant: { full, far, L, B, tris, farTris }. The caller owns (and disposes) both geometries. */
 export function buildFar(kind, variant) { const v = specOf(kind, variant); return (v.free ? farFree(v) : farAcc(v)).geometry(); }
-export function buildVariant(kind, variant) {
-  const v = specOf(kind, variant), fa = fullAcc(v), ra = v.free ? farFree(v) : farAcc(v);
-  return { id: v.id, kind, variant, L: v.L, B: v.B, cap: v.cap, full: fa.geometry(), far: ra.geometry(), tris: fa.tris, farTris: ra.tris };
+export function buildVariant(kind, variant, into, only) {   // into / only: the lazy cache fills one twin of an existing entry
+  const v = specOf(kind, variant), e = into || { id: v.id, kind, variant, L: v.L, B: v.B, cap: v.cap, full: null, far: null, tris: 0, farTris: 0 };
+  if (!e.full && only !== 'far') { const fa = fullAcc(v); e.full = fa.geometry(); e.tris = fa.tris; }
+  if (!e.far && only !== 'full') { const ra = v.free ? farFree(v) : farAcc(v); e.far = ra.geometry(); e.farTris = ra.tris; }
+  return e;
 }
 
 /** Merge geometries (same attributes) into one with a draw range per entry: the far twins of a cluster share one mesh. The sources are left alone. */
@@ -607,19 +615,22 @@ export function mergeFar(list, kit) {
 
 // ----------------------------------------------------------------------------- the shared material and the tint patch
 /** Mix instanceColor into the vertex colour by tintMask (1 on hull and cabin top) and pick the roughness by it (hull 0.55, fittings 0.8). */
+const COVER_GLSL = (() => { const f = x => x.toFixed(5), c = new THREE.Color(), L = []; for (const e of COVER_PALETTE) { c.setHex(e[0]); L.push('vec3( ' + f(c.r) + ', ' + f(c.g) + ', ' + f(c.b) + ' )'); } L.push(L[L.length - 1]); return 'const vec3 KOS_COVERS[8] = vec3[8]( ' + L.join(', ') + ' );'; })();
 export function tintPatch(material) {
   material.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float tintMask;\nvarying float vTint;')
+      .replace('#include <common>', '#include <common>\nattribute float tintMask;\nvarying float vTint;\n' + COVER_GLSL)
       .replace('#include <color_vertex>', [
         '#include <color_vertex>',
-        'vTint = tintMask;',
+        'vTint = tintMask > 1.5 ? 0.0 : tintMask;',
         '#ifdef USE_INSTANCING_COLOR',
-        '  vColor.rgb = color.rgb * mix( vec3( 1.0 ), instanceColor.rgb, tintMask );',
+        '  vColor.rgb = color.rgb * mix( vec3( 1.0 ), instanceColor.rgb, min( tintMask, 1.0 ) );',
+        '  if ( tintMask > 1.5 ) vColor.rgb = KOS_COVERS[ int( floor( fract( instanceColor.r * 255.0 ) * 8.0 ) ) ];',
         '#endif'].join('\n'));
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying float vTint;')
-      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix( 0.8, 0.55, vTint );');
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix( 0.8, 0.55, vTint );')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * 0.05;');   // a floor of light: a face turned from the sun and the sky never goes black
   };
   material.customProgramCacheKey = () => 'kos-static-tint';
   return material;
@@ -635,19 +646,26 @@ export function makeMaterial() {
 export function createStatics() {
   const cache = new Map(); let material = null, disposed = false;
   return {
-    get(kind, variant) {
+    get(kind, variant) {   // both twins
       if (disposed) throw new Error('static.js: disposed');
       const key = kind + ':' + variant; let e = cache.get(key);
-      if (!e) { e = buildVariant(kind, variant); cache.set(key, e); }
+      if (!e || !e.full || !e.far) { const b = buildVariant(kind, variant, e); e = b; cache.set(key, e); }
       return e;
     },
-    full(kind, variant) { return this.get(kind, variant).full; },
-    far(kind, variant) { return this.get(kind, variant).far; },
+    /** One twin only (a preset that never draws the full model does not build it). */
+    full(kind, variant) { return this.part(kind, variant, 'full'); },
+    far(kind, variant) { return this.part(kind, variant, 'far'); },
+    part(kind, variant, which) {
+      if (disposed) throw new Error('static.js: disposed');
+      const key = kind + ':' + variant; let e = cache.get(key);
+      if (!e || !e[which]) { e = buildVariant(kind, variant, e, which); cache.set(key, e); }
+      return e[which];
+    },
     get material() { if (disposed) throw new Error('static.js: disposed'); return material || (material = makeMaterial()); },
-    stats() { let tris = 0; for (const e of cache.values()) tris += e.tris + e.farTris; return { variants: cache.size, geometries: cache.size * 2, materials: material ? 1 : 0, tris }; },
+    stats() { let tris = 0, geos = 0; for (const e of cache.values()) { tris += e.tris + e.farTris; geos += (e.full ? 1 : 0) + (e.far ? 1 : 0); } return { variants: cache.size, geometries: geos, materials: material ? 1 : 0, tris }; },
     dispose() {
       if (disposed) return; disposed = true;
-      for (const e of cache.values()) { e.full.dispose(); e.far.dispose(); }
+      for (const e of cache.values()) { if (e.full) e.full.dispose(); if (e.far) e.far.dispose(); }
       cache.clear(); if (material) { material.dispose(); material = null; }
     },
   };
