@@ -27,6 +27,8 @@ export function mulberry32(a) { return function () { a |= 0; a = a + 0x6D2B79F5 
 export const FINGER_W = 0.8;        // m: a finger pontoon is about this wide
 export const BOX_GAP_MIN = 3.5, BOX_GAP_MAX = 9;   // m between finger centres (the bake's filter)
 export const ALONG_PITCH = 10, ALONG_CAP = 24, ALONG_MIN_EDGE = 12;
+// pole berths (M1..M3 long edges, review of B1a): boats lie perpendicular to the face between mooring poles, like the combs M4 / M5 (a box slot: gap > 0)
+export const POLE_PITCH = 4.5, POLE_GAP = 4.2, POLE_CAP = 130, POLE_MIN_EDGE = 30, POLE_FAIRWAY = 30, POLE_DEPTHS = [9, 7.5, 6.2];
 export const ALONG_MAX_L = 9.0, ALONG_MAX_B = 3.2;  // largest hull an alongside slot takes
 const ALONG_HALF_LEN = 4.7, ALONG_OUT0 = 0.25, ALONG_OUT1 = 3.8;   // the validated slot rectangle: +-4.7 m along, 0.25..3.8 m out from the face
 const MIN_DEPTH = 1.8;              // m of water under a slot
@@ -164,6 +166,40 @@ function rectClear(World, venue, r, G, bbs, host) {
 }
 
 const COMPASS = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];   // game y is south
+/** Outward-facing edges of a polygon with open water outside: [{ i, base, len, ux, uy, nx, ny }] (base = perimeter position of the edge start). */
+function waterEdges(World, venue, poly, minLen) {
+  const out = []; let perim = 0; const n = poly.length;
+  for (let i = 0; i < n; i++) {
+    const a = poly[i], b = poly[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy), base = perim; perim += len;
+    if (len < minLen) continue;
+    const ux = dx / len, uy = dy / len, ox = uy, oy = -ux, mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+    let nx, ny;
+    if (pip(mx - ox * 0.5, my - oy * 0.5, poly) && !pip(mx + ox * 1.0, my + oy * 1.0, poly)) { nx = ox; ny = oy; }
+    else if (pip(mx + ox * 0.5, my + oy * 0.5, poly) && !pip(mx - ox * 1.0, my - oy * 1.0, poly)) { nx = -ox; ny = -oy; }
+    else continue;
+    if (World.isLand(venue, mx + nx * 1.5, my + ny * 1.5) || World.isLand(venue, mx + nx * 3, my + ny * 3)) continue;
+    out.push({ i, base, len, a, ux, uy, nx, ny });
+  }
+  return out;
+}
+const compassOf = (nx, ny) => COMPASS[((Math.round(Math.atan2(ny, nx) / (Math.PI / 4)) % 8) + 8) % 8];
+
+/** Pole berth candidates of one pier: every long water edge, one box slot per POLE_PITCH, depth 9 (then 7.5, 6.2 where it is shallower or crowded). */
+function poleRows(World, venue, id, poly, G, bbs) {
+  const cand = [];
+  for (const e of waterEdges(World, venue, poly, POLE_MIN_EDGE)) {
+    const cnt = Math.floor((e.len - 1.0) / POLE_PITCH), start = (e.len - cnt * POLE_PITCH) / 2 + POLE_PITCH / 2, comp = compassOf(e.nx, e.ny);
+    for (let k = 0; k < cnt; k++) {
+      const t = start + k * POLE_PITCH, x = r1(e.a[0] + e.ux * t), y = r1(e.a[1] + e.uy * t), ax = +e.nx.toFixed(4), ay = +e.ny.toFixed(4);
+      for (const depth of POLE_DEPTHS) {
+        const slot = { x, y, ax, ay, gap: r1(POLE_GAP), depth };
+        if (rectClear(World, venue, slotRect(slot), G, bbs, id)) { cand.push({ s: e.base + t, x, y, ax, ay, gap: slot.gap, depth, comp, edge: e.i, host: id }); break; }
+      }
+    }
+  }
+  return cand;
+}
+
 function alongsideRows(World, venue, id, poly, G, bbs) {
   const cand = [];   // [s, x, y, ax, ay, row]
   let perim = 0;
@@ -171,7 +207,7 @@ function alongsideRows(World, venue, id, poly, G, bbs) {
   for (let i = 0; i < n; i++) {
     const a = poly[i], b = poly[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy);
     const base = perim; perim += len;
-    if (len < ALONG_MIN_EDGE) continue;
+    if (len < ALONG_MIN_EDGE || len >= POLE_MIN_EDGE) continue;   // long edges carry pole berths
     const ux = dx / len, uy = dy / len, ox = uy, oy = -ux;   // candidate outward normal
     const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
     let out;
@@ -206,25 +242,39 @@ export function deriveSlots(World) {
   const jet = id => (G.jetties || []).find(j => j.id === id);
   // box slots: M4, M5
   for (const id of ['M4', 'M5']) { const p = byId(id); if (p) rows.push(...boxRows(World, venue, id, p, jet(id), G, bbs)); }
-  // alongside slots: M1..M3, capped at 24 in total, thinned evenly
+  const fixed = rows.flatMap(r => r[4].map(q => slotRect({ x: q[1], y: q[2], ax: r[2], ay: r[3], gap: q[3], depth: q[4] })));   // M4 / M5 box rectangles
+  const used = new Map(), groups = new Map();
+  const add = (c, withGap) => {
+    const key = c.host + '-' + c.comp + '#' + c.edge + (withGap ? 'p' : 'a');
+    if (!groups.has(key)) groups.set(key, { host: c.host, comp: c.comp, ax: c.ax, ay: c.ay, list: [] });
+    groups.get(key).list.push([r1(c.s), r1(c.x), r1(c.y), withGap ? c.gap : 0, withGap ? c.depth : 0]);
+  };
+  // pole berths: M1..M3 long edges (boxes perpendicular to the face). No overlap with a kept rectangle; facing rows of different piers keep POLE_FAIRWAY m between the mouths
+  const poles = [];
+  for (const id of ['M1', 'M2', 'M3']) { const p = byId(id); if (p) poles.push(...poleRows(World, venue, id, p, G, bbs)); }
+  const keptRects = fixed.slice(), keptPoles = [];
+  for (const c of poles) {
+    const rc = slotRect(c);
+    if (keptRects.some(k => rectsIntersect(rc, k))) continue;
+    const mx = c.x + c.ax * c.depth, my = c.y + c.ay * c.depth;
+    if (keptPoles.some(k => k.host !== c.host && k.ax * c.ax + k.ay * c.ay < -0.7 && Math.hypot(k.x + k.ax * k.depth - mx, k.y + k.ay * k.depth - my) < POLE_FAIRWAY)) continue;
+    keptRects.push(rc); keptPoles.push(c);
+  }
+  let polePick = keptPoles;
+  if (keptPoles.length > POLE_CAP) { polePick = []; for (let i = 0; i < POLE_CAP; i++) polePick.push(keptPoles[Math.floor((i + 0.5) * keptPoles.length / POLE_CAP)]); }
+  for (const c of polePick) add(c, true);
+  // alongside slots: the short knee / end edges of M1..M3, capped at 24 in total, thinned evenly
   const all = [];
   for (const id of ['M1', 'M2', 'M3']) { const p = byId(id); if (p) for (const c of alongsideRows(World, venue, id, p, G, bbs)) { c.host = id; all.push(c); } }
-  // no two slot rectangles overlap (concave corners): drop the later one
   const kept = [];
   for (const c of all) {
     const slot = { x: r1(c.x), y: r1(c.y), ax: +c.ax.toFixed(4), ay: +c.ay.toFixed(4), gap: 0, depth: 0 }, rc = slotRect(slot);
-    if (kept.every(k => !rectsIntersect(rc, k.rect))) { c.rect = rc; kept.push(c); }
+    if (keptRects.every(k => !rectsIntersect(rc, k)) && kept.every(k => !rectsIntersect(rc, k.rect))) { c.rect = rc; kept.push(c); }
   }
   let pick = kept;
   if (kept.length > ALONG_CAP) { pick = []; for (let i = 0; i < ALONG_CAP; i++) pick.push(kept[Math.floor((i + 0.5) * kept.length / ALONG_CAP)]); }
-  const rowMap = new Map();
-  for (const c of pick) {
-    const key = c.host + '-' + c.comp + '#' + c.edge;
-    if (!rowMap.has(key)) rowMap.set(key, { host: c.host, comp: c.comp, ax: c.ax, ay: c.ay, list: [] });
-    rowMap.get(key).list.push([r1(c.s), r1(c.x), r1(c.y), 0, 0]);
-  }
-  const used = new Map();
-  for (const g of rowMap.values()) {
+  for (const c of pick) add(c, false);
+  for (const g of groups.values()) {
     const base = g.host + '-' + g.comp, k = (used.get(base) || 0) + 1; used.set(base, k);
     rows.push([k === 1 ? base : base + k, g.host, +g.ax.toFixed(4), +g.ay.toFixed(4), g.list]);
   }
@@ -268,7 +318,7 @@ function placeOne(slot) {
   const box = slot.gap > 0;
   if (rOcc >= (box ? 0.82 : 0.7)) return null;
   let kind;
-  if (box) kind = rKind < 0.62 ? 'sloop' : rKind < 0.92 ? 'motor' : 'tender'; else kind = rKind < 0.7 ? 'motor' : 'sloop';
+  if (box) kind = rKind < 0.62 ? 'sloop' : rKind < 0.97 ? 'motor' : 'tender'; else kind = rKind < 0.7 ? 'motor' : 'sloop';
   const maxL = box ? slot.depth - 0.55 : ALONG_MAX_L, maxB = box ? slot.gap - 1.4 : ALONG_MAX_B;
   // variant: seeded size; if it does not fit fall to the next smaller one of the kind, then to the tender, else the slot stays empty
   const fits = v => v[0] <= maxL && v[1] <= maxB;
@@ -321,7 +371,7 @@ export function placeMoorings(slots, preset) {
 // ----------------------------------------------------------------------------- 5.3 static exclusions (dock family)
 const BEAM = { opti: 1.13, zest: 1.42, rib: 2.1, hboat: 2.18 };   // beam of the boat the activity gives the player (m)
 const BEAM_DEFAULT = 2.2;
-const STAGE_R = 20, CORRIDOR_LEN = 40, BUOY_R = 14, MOUTH_R = 12, M5L_S = 61.6, M5L_HALF = 15, M5L_FAIRWAY = 45;
+const NEAR_HALF = 6, FAR_R = 7, STAGE_R = 20, CORRIDOR_LEN = 40, BUOY_R = 14, MOUTH_R = 12, M5L_S = 61.6, M5L_HALF = 15, M5L_FAIRWAY = 45;
 
 function anchorOf(World, name) { try { return World.hasAnchor && !World.hasAnchor('pier', name) ? null : World.anchor('pier', name); } catch (e) { return null; } }
 
@@ -345,14 +395,18 @@ export function dockStagePoints(World) {
 
 /**
  * World-data exclusions for a family (spec 5.3, static layer): only for 'dock' on the true world, otherwise []. Hide every marina or club mooring within
- * 20 m + beam of each stage point, the 40 m approach corridor (2 * beam + 4 wide) along the face normal, the M5-L fairway rows with |s - 61.6| <= 15
+ * 20 m + beam of each buoy / slip stage point and, at a face stage, in the near-side block of 20 m out x 6 m + beam each side (review: the far face keeps its boats beyond a 7 m + beam disc), the 40 m approach corridor (2 * beam + 4 wide) along the face normal, the M5-L fairway rows with |s - 61.6| <= 15
  * (out to 45 m), a 14 m disc at each mooring buoy and a 12 m disc at the leave gates / stern and box mouths. No dock.js maths.
  */
 export function staticExclusions(family, World) {
   if (family !== 'dock' || !canDerive(World)) return [];
   const G = World.global, ex = [], pts = dockStagePoints(World);
   for (const p of pts) {
-    ex.push({ type: 'disc', x: r1(p.x), y: r1(p.y), r: STAGE_R + p.beam });
+    if (p.nx || p.ny) {
+      // a face stage: the near side keeps a 20 m x (2 * (6 m + beam)) block out from the face (the target box and about one box each side), the far face only a small disc
+      ex.push({ type: 'rect', x: r1(p.x + p.nx * STAGE_R / 2), y: r1(p.y + p.ny * STAGE_R / 2), hx: STAGE_R / 2, hy: NEAR_HALF + p.beam, rot: Math.atan2(p.ny, p.nx) });
+      ex.push({ type: 'disc', x: r1(p.x), y: r1(p.y), r: FAR_R + p.beam });
+    } else ex.push({ type: 'disc', x: r1(p.x), y: r1(p.y), r: STAGE_R + p.beam });
     if (p.nx || p.ny) {
       ex.push({ type: 'rect', x: r1(p.x + p.nx * CORRIDOR_LEN / 2), y: r1(p.y + p.ny * CORRIDOR_LEN / 2), hx: CORRIDOR_LEN / 2, hy: p.beam + 2, rot: Math.atan2(p.ny, p.nx) });
       if (p.kind === 'leave' || p.kind === 'stern' || p.kind === 'box') {

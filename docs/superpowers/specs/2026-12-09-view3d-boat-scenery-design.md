@@ -393,3 +393,10 @@ A review of this design against `js/core/{world-true,world,physics,boats,ai}.js`
 **Step sizing** (accepted): B1, B2 and B4 split as in section 18; `liverace` runs only in B4b and B6.
 
 **Rejected**: none of the 13 findings was rejected. Two were adapted rather than taken literally: item 7's alternative (measure real caps) is adopted together with the merge, and item 4's optional "parity test if `dock.js` can be loaded" is dropped because the `stageRects` copy it would check no longer exists (browser test 12 on the real `dock.zest.box` and `dock.rib.pontoon` scenes covers it).
+
+## Amendments after the B1a review (what B1b onwards builds on)
+- **Pole berths replace the sparse alongside slots on M1..M3**: boats perpendicular to every long (>= 30 m) water edge, pitch 4.5 m, gap 4.2 m (boats B <= 2.8 m), depth 9 m (7.5 / 6.2 where shallower), same land / depth / pier / mouth checks, no overlap with a kept rectangle, 30 m fairway between facing rows of different piers, cap 130 (thinned evenly). They are ordinary box slots (`gap > 0`). Alongside slots remain only for the short 12..30 m edges (none survive on the committed map). Committed map: 69 comb + 130 pole = 199 box slots, ~160 boats at `high`; the baked `marinaSlots` are ~5.4 KB, not ~2 KB. B2b measures draw calls and triangles with this count (the section 11 caps were written for ~80 boats).
+- Tender share in boxes 3 % (was 8 %); motor 35 %.
+- The rank salt `'rank1:'` was chosen so the med / low counts land within +-3 of frac * high on the committed map: B1b must not re-derive it. Fit rules are tighter than 5.2 by design (`L <= depth - 0.55`, `B <= gap - 1.4`).
+- Dock static exclusions: a face stage hides the near side only (20 m out x (6 m + beam) each side) plus a (7 m + beam) disc for the far face; buoy / slip stages keep the 20 m + beam disc. The mouth discs are approximated at the stage point offset: B1b's runtime test must check them against the dock.js gates.
+- B1b / quality.js: thin the far clusters harder than the near rows so the visible near rows stay about 80 % full at `med` / `low`; render `r4-marina-water` and `r4-marina-aerial` and judge them before B1c.

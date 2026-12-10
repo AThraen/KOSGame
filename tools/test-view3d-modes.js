@@ -2208,7 +2208,12 @@ async function partA() {
     ok(JSON.stringify(baked) === JSON.stringify(fresh) && fresh.length > 0, 'R4 A1: the baked marinaSlots equal a fresh deriveSlots over the committed world-true.js (' + fresh.length + ' rows)');
     const slots = MO.slotsFromBaked(baked), box = slots.filter(s => s.kind === 'box'), along = slots.filter(s => s.kind === 'alongside');
     console.log('R4 A: marina slots ' + slots.length + ' = ' + box.length + ' box (' + [...new Set(box.map(s => s.row))].map(r => r + ' ' + box.filter(s => s.row === r).length).join(', ') + ') + ' + along.length + ' alongside (' + (JSON.stringify(baked).length / 1024).toFixed(1) + ' KB baked)');
-    ok(box.length >= 60 && along.length > 0 && along.length <= 24, 'R4 A1: at least 60 box slots (' + box.length + '), at most 24 alongside slots (' + along.length + ')');
+    const pole = box.filter(s => ['M1', 'M2', 'M3'].includes(s.hostId)), combs = box.filter(s => ['M4', 'M5'].includes(s.hostId));
+    ok(combs.length >= 60 && along.length <= 24 && pole.length >= 100 && pole.length <= 130 && ['M1', 'M2', 'M3'].every(h => pole.some(s => s.hostId === h)), 'R4 A1: at least 60 comb box slots (' + combs.length + '), 100..130 pole berth boxes on M1, M2 and M3 (' + pole.length + '), at most 24 alongside slots (' + along.length + ')');
+    ok(pole.every(s => Math.abs(s.gap - MO.POLE_GAP) < 0.06 && s.depth >= 6.2), 'R4 A1: pole berths have the 4.2 m pole gap and 6.2..9 m depth');
+    // facing pole rows of different piers keep 30 m between their mouths
+    let fairway = Infinity; for (const a of pole) for (const b of pole) if (a.hostId !== b.hostId && a.ax * b.ax + a.ay * b.ay < -0.7) fairway = Math.min(fairway, Math.hypot(a.x + a.ax * a.depth - b.x - b.ax * b.depth, a.y + a.ay * a.depth - b.y - b.ay * b.depth));
+    ok(fairway >= MO.POLE_FAIRWAY - 1e-6, 'R4 A1: facing pole rows of different piers keep at least 30 m between the mouths (' + (fairway === Infinity ? 'none face' : fairway.toFixed(1) + ' m') + ')');
     const m5 = G.jetties.find(j => j.id === 'M5'), m5l = box.filter(s => s.row === 'M5-L');
     ok(m5l.length === 19 && m5l.length === m5.box.slots.length && m5l.every((s, i) => Math.abs(s.s - m5.box.slots[i]) <= 0.2), 'R4 A1: M5-L has exactly 19 slots and every s equals jetties[M5].box.slots within 0.2 m (' + m5l.map(s => s.s).join(' ') + ')');
     ok(box.every((s, i) => s.id === s.row + ':' + s.i) && slots.every(s => s.hostId && Math.abs(Math.hypot(s.ax, s.ay) - 1) < 1e-3) && box.every(s => s.gap >= 3.5 - 0.8 && s.depth > 5), 'R4 A1: slot records are well formed (ids, unit axes, gaps, depths)');
@@ -2234,7 +2239,9 @@ async function partA() {
     // 2. placement: boats lie in their boxes, in water, never past tip + 0.6
     const all = MO.placeMoorings(slots, 1);
     console.log('R4 A: moorings at high ' + all.length + ' (' + ['sloop', 'motor', 'tender'].map(k => k + ' ' + all.filter(m => m.boat.kind === k).length).join(', ') + '), box ' + all.filter(m => m.slot.kind === 'box').length + ', alongside ' + all.filter(m => m.slot.kind === 'alongside').length + ', empty slots ' + (slots.length - all.length));
-    ok(all.length >= 55 && all.length <= 95, 'R4 A2: about 80 boats at high (' + all.length + ')');
+    ok(all.length >= 130 && all.length <= 230, 'R4 A2: about 80 % of ' + slots.length + ' slots occupied at high (' + all.length + ' boats)');
+    const tenderShare = all.filter(m => m.slot.kind === 'box' && m.boat.kind === 'tender').length / Math.max(1, all.filter(m => m.slot.kind === 'box').length);
+    ok(tenderShare <= 0.06, 'R4 A2: tenders are at most 6 % of the boxes (review: they read toy-sized in a box) (' + (tenderShare * 100).toFixed(1) + ' %)');
     let inBox = true, inWater = true, tipOk = true, fitOk = true, msg2 = '';
     for (const m of all) {
       const hr = MO.hullRect(m), sr = MO.slotRect(m.slot), sc = Math.cos(sr.rot), ss = Math.sin(sr.rot);
@@ -2253,7 +2260,7 @@ async function partA() {
     ok(inWater, 'R4 A2: every hull rectangle (9 points) is water at least 1.8 m deep');
     ok(tipOk && fitOk, 'R4 A2: no hull sticks out past the finger tip + 0.6 m (it ends at depth - 0.5 = tip + 0.5); B <= gap - 1.4 and L <= depth' + (msg2 && !(tipOk && fitOk) ? ' (' + msg2 + ')' : ''));
     const mix = k => all.filter(m => m.slot.kind === 'box' && m.boat.kind === k).length / Math.max(1, all.filter(m => m.slot.kind === 'box').length);
-    ok(mix('sloop') > 0.45 && mix('sloop') < 0.8 && mix('motor') > 0.15 && mix('motor') < 0.45, 'R4 A2: box kind mix is about 62 % sloop / 30 % motor (' + (mix('sloop') * 100).toFixed(0) + ' / ' + (mix('motor') * 100).toFixed(0) + ' %)');
+    ok(mix('sloop') > 0.45 && mix('sloop') < 0.8 && mix('motor') > 0.2 && mix('motor') < 0.5, 'R4 A2: box kind mix is about 62 % sloop / 35 % motor (' + (mix('sloop') * 100).toFixed(0) + ' / ' + (mix('motor') * 100).toFixed(0) + ' %)');
     const occ = all.filter(m => m.slot.kind === 'box').length / box.length;
     ok(occ > 0.7 && occ <= 0.92, 'R4 A2: box occupancy is about 0.82 (the seeded draws, 0.7 to 0.92 accepted) (' + (occ * 100).toFixed(0) + ' % of ' + box.length + ')');
 
@@ -2285,8 +2292,14 @@ async function partA() {
     const ex = MO.staticExclusions('dock', W), pts = MO.dockStagePoints(W), plans = W.anchor('pier', 'dockPlan');
     ok(Object.keys(plans).length === 11 && new Set(pts.map(p => p.id)).size === 11 && ['sail', 'race', 'rib', 'nav', 'live'].every(f => MO.staticExclusions(f, W).length === 0), 'R4 A3: ' + pts.length + ' stage points over all 11 dockPlan activities; no exclusions for the other families; ' + ex.length + ' dock exclusions');
     const vis = MO.placeMoorings(slots, 1); const nHidden = MO.applyExclusions(vis, ex);
-    let near = 0; for (const m of vis) if (!m.hidden) for (const p of pts) if (Math.hypot(m.x - p.x, m.y - p.y) < 20 + p.beam - Math.max(m.boat.L, m.boat.B) / 2 - 0.1) near++;
-    ok(near === 0 && nHidden > 0 && nHidden < vis.length, 'R4 A3: no visible mooring within 20 m + beam of any stage point; ' + nHidden + ' of ' + vis.length + ' hidden in the dock family');
+    let near = 0, farKept = 0;   // face stages: the near-side block (20 m out, 6 m + beam each side) and the 7 m + beam disc; buoy / slip stages: the 20 m + beam disc
+    for (const m of vis) if (!m.hidden) for (const p of pts) {
+      const dx = m.x - p.x, dy = m.y - p.y, r = Math.max(m.boat.L, m.boat.B) / 2;
+      if (p.nx || p.ny) { const out = dx * p.nx + dy * p.ny, side = Math.abs(-dx * p.ny + dy * p.nx); if ((out > 0 && out < 20 - r - 0.1 && side < 6 + p.beam - r - 0.1) || Math.hypot(dx, dy) < 7 + p.beam - r - 0.1) near++; if (out < 0 && Math.hypot(dx, dy) < 20 + p.beam) farKept++; }
+      else if (Math.hypot(dx, dy) < 20 + p.beam - r - 0.1) near++;
+    }
+    ok(near === 0 && nHidden > 0 && nHidden < vis.length, 'R4 A3: no visible mooring in any stage point block; ' + nHidden + ' of ' + vis.length + ' hidden in the dock family');
+    ok(nHidden <= 0.12 * vis.length && farKept > 0, 'R4 A3: the dock hole stays small, the far face of a pier keeps its boats (' + nHidden + ' of ' + vis.length + ' hidden = ' + (100 * nHidden / vis.length).toFixed(0) + ' %, ' + farKept + ' far-side boats kept near stage points)');
     const zest = pts.find(p => p.id === 'dock.zest.box'), m5vis = vis.filter(m => !m.hidden && m.slot.row === 'M5-L');
     ok(zest && Math.abs(zest.x - (m5.x + Math.sin(m5.hdg * D2R) * 61.6 - Math.cos(m5.hdg * D2R) * m5.wid / 2)) < 1e-6 && vis.filter(m => m.slot.row === 'M5-L' && Math.abs(m.slot.s - 61.6) <= 15).every(m => m.hidden) && m5vis.every(m => Math.abs(m.slot.s - 61.6) > 15), 'R4 A3: M5-L slots with |s - 61.6| <= 15 are all hidden (the Zest box lesson), the others of that row stay beyond');
     ok(MO.placeMoorings(slots, 1).every(m => m.hidden === false) && [[-36, -18], [-55, -5]].every(([x, y]) => ex.some(e => e.type === 'disc' && e.x === x && e.y === y && e.r >= 12)), 'R4 A3: hidden is never persisted by placeMoorings; the two mooring buoys have exclusion discs');
