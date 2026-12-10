@@ -1,0 +1,65 @@
+// Round 4 (boat scenery) shots and measurements (developer aid, not part of the suite): fixed poses over the marina, rendered at each preset.
+// Output: <outDir>/r4-<pose>-<preset>.jpg and one JSON metrics line per pose: draw calls and triangles of the WHOLE scene and of the boat scenery alone
+// (the difference between rendering with boatScenery.group visible and hidden), the part's stats(), and the time of the first frames.
+// usage: node tools/view3d-r4-shots.js <outDir> [--only=name,name] [--presets=high,med,low] [--tag=r4]
+const path = require('path');
+const fs = require('fs');
+const ROOT = path.resolve(__dirname, '..');
+const args = process.argv.slice(2), flag = (k, d) => { const a = args.find(x => x.startsWith('--' + k + '=')); return a ? a.slice(k.length + 3) : d; };
+const OUT = args.find(a => !a.startsWith('--')) || path.join(ROOT, 'docs', 'superpowers', 'specs', 'view3d-shots');
+const ONLY = flag('only', '') ? flag('only').split(',') : null;
+const PRESETS = flag('presets', 'high').split(',');
+const TAG = flag('tag', 'r4');
+
+// frame: x east, y south (three Z). The marina: M4 / M5 combs at about (30..150, 250..340), M1 spine at (-120..95, 175..235).
+const POSES = {
+  'marina-water': { x: 62, y: 352, eye: 2.4, tx: 80, ty: 320, th: 1.2, fov: 62 },                 // spec 15.1: from the water south-west of the M5 L row
+  'marina-aerial': { x: 95, y: 345, eye: 120, tx: 100, ty: 290, th: 0, fov: 55 },                 // spec 15.2: both combs, both sides (the worst-case pose of B2b)
+  'marina-over': { x: 90, y: 290, eye: 70, tx: 90, ty: 292, th: 0, fov: 70 },                     // straight down over the combs: the most boats in the frustum
+  'marina-m1': { x: -30, y: 150, eye: 25, tx: -30, ty: 205, th: 0.5, fov: 70 },                   // the pole berths of M1 from the north
+  'marina-wide': { x: 20, y: 420, eye: 40, tx: 20, ty: 240, th: 0, fov: 85 },                     // wide: all of M1..M5 in view
+};
+
+(async () => {
+  const { chromium } = require(path.join(ROOT, 'node_modules', 'playwright'));
+  const { serve } = require(path.join(ROOT, 'tools', 'serve'));
+  const srv = await serve({ port: 0 });
+  fs.mkdirSync(OUT, { recursive: true });
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const VP = { viewport: { width: 1280, height: 720 } };
+  for (const q of PRESETS) {
+    const ctx = await browser.newContext(VP);
+    await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => console.error('pageerror', e.message));
+    page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') console.error('console.' + m.type(), m.text()); });
+    await page.goto(srv.url + '?world=true#perf=3&v3dq=' + q);
+    await page.waitForFunction(() => window.KOS && KOS.App && KOS.View3D, null, { timeout: 20000 });
+    await page.evaluate(() => { KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true }); KOS.App.play('sail.free.opti', { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro(); });
+    await page.waitForTimeout(500);
+    await page.click('.kc [data-btn="view3d"]');
+    await page.waitForFunction(() => KOS.View3D.active, null, { timeout: 30000 });
+    await page.waitForFunction(() => window.__v3dView, null, { timeout: 10000 });
+    await page.waitForFunction(() => window.__v3dView.debug.sceneryReady, null, { timeout: 30000 });
+    await page.waitForTimeout(1000);
+    for (const [name, P] of Object.entries(POSES)) {
+      if (ONLY && !ONLY.includes(name)) continue;
+      const m = await page.evaluate(async P => {
+        const d = window.__v3dView.debug, bs = d.boatScenery;
+        if (!bs) return { error: 'no boat scenery' };
+        d.setPose({ x: P.x, y: P.y, eye: P.eye, tx: P.tx, ty: P.ty, th: P.th, fov: P.fov });
+        for (let i = 0; i < 40; i++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(0.5); }
+        const info = d.renderer.info; info.autoReset = false;
+        const count = () => { info.reset(); d.renderer.render(d.scene, d.camera); return { calls: info.render.calls, tris: info.render.triangles }; };
+        const withB = count(); bs.group.visible = false; const without = count(); bs.group.visible = true;
+        info.autoReset = true;
+        return { whole: withB, boats: { calls: withB.calls - without.calls, tris: withB.tris - without.tris }, stats: bs.stats() };
+      }, P);
+      const url = await page.evaluate(() => { window.__v3dView.frame(0.5); return document.getElementById('view3d-canvas').toDataURL('image/jpeg', 0.9); });
+      fs.writeFileSync(path.join(OUT, TAG + '-' + name + '-' + q + '.jpg'), Buffer.from(url.split(',')[1], 'base64'));
+      console.log(q.padEnd(5), name.padEnd(14), JSON.stringify(m));
+    }
+    await ctx.close();
+  }
+  await browser.close(); await srv.close();
+})().catch(e => { console.error(e); process.exit(1); });

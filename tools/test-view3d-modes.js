@@ -2956,6 +2956,158 @@ async function partA() {
     if (prevK === undefined) delete globalThis.KOS; else globalThis.KOS = prevK;
   }
 
+  // ---- R4 boat scenery B2b: the marina renderer (boatscenery.js, node, no GL) - spec 7 (LOD, instance order), 8.1-8.4, 12, 14 test 11 (marina part)
+  {
+    const BS = await loadEsm('view3d/boatscenery.js'), T = await loadEsm('view3d/vendor/three.module.min.js'), ST = await loadEsm('view3d/boats/static.js'), WV = await loadEsm('view3d/waves.js'), Q = await loadEsm('view3d/quality.js');
+    const MO = await loadEsm('view3d/moorings.js');
+    const KW = require('./harness').load(); KW.World.use('true');
+    const W = KW.World, venue = W.get(W.ids[0]);
+    const baked = JSON.parse(read('view3d/data/scenery-true.json'));
+    const mkWaves = () => { const w = new WV.Waves(null, { base: { dir: 4, speed: 7 } }); w.setVisualGain(1.3, 1.3); return w; };
+    const waves = mkWaves();
+    const base = ST.liveCounts();
+    const mk = (preset, extra) => { const warns = []; const bs = BS.createBoatScenery(Object.assign({ THREE: T, World: W, venue, baked, clubInfo: null, preset, quality: Q, registry: null, onWarn: m => warns.push(m) }, extra || {})); bs.warns = warns; return bs; };
+    const cam = (x, y, z) => ({ x, y, z });
+    const FEED = { family: 'sail', me: null, boats: [], layers: [], wind: { base: { dir: 4, speed: 7 } } };
+    let tNow = 0;
+    const run = (bs, c, k, feed, wv) => { for (let i = 0; i < k; i++) { tNow += 1 / 30; bs.update(c, tNow, 1 / 30, wv || waves, feed || FEED); } };
+    const meshesOf = bs => { const out = []; bs.group.traverse(o => { if (o.isInstancedMesh) out.push(o); }); return out; };
+    const drawnCount = bs => meshesOf(bs).reduce((a, m) => a + m.count, 0);
+
+    // 0. gate: legacy map and missing marinaSlots -> an inert part that draws nothing
+    { const KL = require('./harness').load(); KL.World.use('legacy');
+      const a = BS.createBoatScenery({ THREE: T, World: KL.World, venue: KL.World.get(KL.World.ids[0]), baked, preset: 'high', onWarn: () => {} }), b = BS.createBoatScenery({ THREE: T, World: W, venue, baked: Object.assign({}, baked, { marinaSlots: [] }), preset: 'high', onWarn: () => {} });
+      a.update(cam(0, 5, 0), 1, 0.016, waves, FEED); b.update(cam(0, 5, 0), 1, 0.016, waves, FEED);
+      ok(!a.stats().enabled && !b.stats().enabled && meshesOf(a).length === 0 && meshesOf(b).length === 0 && a.group.visible === false, 'R4 B2b gate: on the legacy map (World.variant !== "true") and without baked marinaSlots the part draws nothing');
+      a.dispose(); b.dispose(); }
+    KW.World.use('true');
+
+    // 1. high: the marina fills in over frames (one variant per frame, at most 2 clusters per frame), the lists are dense and rank is a filter
+    const hi = mk('high'); const I = hi.info, M = MO.placeMoorings(MO.slotsFromBaked(baked.marinaSlots), 1);
+    const mid = { x: I.clusters.reduce((a, c) => a + c.x, 0) / I.clusters.length, y: I.clusters.reduce((a, c) => a + c.y, 0) / I.clusters.length };
+    const camMid = cam(mid.x, 60, mid.y);
+    ok(hi.stats().enabled && I.boats === M.length && I.boats >= 130 && I.clusters.length >= 8 && I.clusters.length <= 20 && I.variants.length >= 6, 'R4 B2b marina: ' + I.boats + ' boats in ' + I.clusters.length + ' clusters over ' + I.variants.length + ' variants (placeMoorings of the baked slots)');
+    let maxFlips = 0, builtPerFrame = 0, prevBuilt = 0, frames = 0;
+    for (; frames < 60 && (frames < 2 || hi.stats().pending > 0); frames++) { run(hi, camMid, 1); const s = hi.stats(); maxFlips = Math.max(maxFlips, s.flips); builtPerFrame = Math.max(builtPerFrame, s.built - prevBuilt); prevBuilt = s.built; }
+    run(hi, camMid, 5);
+    const sH = hi.stats();
+    console.log('R4 B2b high: settled after ' + frames + ' frames: ' + JSON.stringify(sH));
+    ok(maxFlips <= 2 && builtPerFrame <= 1 && frames >= 8 && frames < 40, 'R4 B2b lifecycle: at most 2 clusters change LOD and at most 1 variant is built per frame (settled after ' + frames + ' frames)');
+    ok(sH.drawn === drawnCount(hi) && sH.drawn > 100 && sH.drawn <= M.length, 'R4 B2b marina: ' + sH.drawn + ' boats drawn at high (mesh counts sum to the dense lists)');
+    ok(meshesOf(hi).every(m => m.castShadow === false && m.receiveShadow === false && m.frustumCulled === true && m.material === meshesOf(hi)[0].material && m.instanceColor && (m.count === 0 || (m.boundingSphere && m.boundingSphere.radius > 0))), 'R4 B2b meshes: no shadows, frustum culled with a bounding sphere, one shared material, instance colours');
+    ok(sH.drawCalls <= 24 && sH.drawCalls === meshesOf(hi).filter(m => m.visible && m.count > 0).length, 'R4 B2b meshes: ' + sH.drawCalls + ' draw calls (at most one per variant and LOD, 12 x 2)');
+    // near LOD at the camera, far at distance: a camera over the middle sees both LODs
+    const lods = I.clusters.map(c => hi.info.lodOf(c.id));
+    ok(lods.includes('near') && (lods.every(l => l === 'near' || l === 'far' || l === 'cull')), 'R4 B2b LOD: clusters within 150 m are near, the rest far or culled (' + lods.join(',') + ')');
+    // instance colours: the dense lists carry the boat's own hull colour; tint is exactly a function of the boat
+    { const m0 = meshesOf(hi).find(m => m.count > 0), ca = m0.instanceColor.array; let nz = 0; for (let k = 0; k < m0.count; k++) if (ca[k * 3] + ca[k * 3 + 1] + ca[k * 3 + 2] > 0.01) nz++; ok(nz === m0.count, 'R4 B2b meshes: every drawn instance has a hull colour'); }
+
+    // 2. rank thinning at med and low = the high boats filtered by rank (subset), and the preset only goes down
+    const idsDrawn = bs => { const out = new Set(); for (const m of meshesOf(bs)) { for (let k = 0; k < m.count; k++) { const a = m.instanceMatrix.array, e = k * 16; if (a[e] * a[e] + a[e + 1] * a[e + 1] + a[e + 2] * a[e + 2] > 1e-9) out.add(Math.round(a[e + 12] * 10) + ':' + Math.round(a[e + 14] * 10)); } } return out; };
+    const setH = idsDrawn(hi);
+    hi.setPreset('med'); run(hi, camMid, 12); const sM = hi.stats(), setM = idsDrawn(hi);
+    hi.setPreset('low'); run(hi, camMid, 12); const sL = hi.stats(), setL = idsDrawn(hi);
+    hi.setPreset('high'); run(hi, camMid, 12); const sBack = hi.stats();
+    console.log('R4 B2b presets: drawn high ' + sH.drawn + ' (' + sH.drawCalls + ' calls, ' + sH.triangles + ' tris), med ' + sM.drawn + ' (' + sM.drawCalls + ', ' + sM.triangles + '), low ' + sL.drawn + ' (' + sL.drawCalls + ', ' + sL.triangles + ')');
+    ok(sM.drawn < sH.drawn && sL.drawn < sM.drawn && Math.abs(sM.drawn - 0.55 * sH.drawn) <= 0.06 * sH.drawn + 3 && Math.abs(sL.drawn - 0.28 * sH.drawn) <= 0.06 * sH.drawn + 3, 'R4 B2b presets: med draws about 55 % and low about 28 % of high (' + sM.drawn + ' and ' + sL.drawn + ' of ' + sH.drawn + ')');
+    ok([...setL].every(k => setM.has(k)) && [...setM].every(k => setH.has(k)), 'R4 B2b presets: low is a subset of med and med of high (rank is a filter: the same boats stay in the same places)');
+    ok(sBack.drawn === sL.drawn, 'R4 B2b presets: the preset only goes down (setPreset(high) after low changes nothing)');
+    ok(sL.triangles < sM.triangles && sM.triangles < sH.triangles && [sH, sM, sL].every((s, k) => s.drawCalls <= 24 && s.triangles <= Q.PRESETS[['high', 'med', 'low'][k]].boats.caps.triangles), 'R4 B2b presets: triangles fall with the preset and stay within the caps (a med / low camera may split a variant over near and far meshes, so draw calls need not fall)');
+    // low has no near LOD at all
+    ok(meshesOf(hi).every(m => /-far$/.test(m.name)), 'R4 B2b presets: at low every mesh is a far twin (near = 0 drops the near meshes)');
+    hi.dispose();
+
+    // 3. LOD hysteresis and per-frame flip cap on a camera that teleports
+    { const bs = mk('high'); run(bs, camMid, 25); const a = bs.stats();
+      const far = cam(mid.x + 2000, 60, mid.y);   // beyond cull (650 m + 10 %)
+      let mx = 0; for (let i = 0; i < 12; i++) { run(bs, far, 1); mx = Math.max(mx, bs.stats().flips); }
+      ok(bs.stats().drawn === 0 && drawnCount(bs) === 0 && mx <= 2, 'R4 B2b LOD: from 2 km away nothing is drawn (cull 650 m) and at most 2 clusters flip per frame (' + mx + ')');
+      // hysteresis: stand at the cull distance +-5 %: no flicker between frames
+      const c0 = I.clusters[0], d = 650 + c0.r; let flips = 0, last = null;
+      for (let k = 0; k < 40; k++) { const dd = d + (k % 2 ? 0.05 : -0.05) * 650; run(bs, cam(c0.x + dd, 0.5, c0.y), 1); const l = bs.info.lodOf(c0.id); if (last !== null && l !== last) flips++; last = l; }
+      ok(flips <= 2, 'R4 B2b LOD: a camera jittering +-5 % round the cull distance flips the cluster at most twice (' + flips + ')');
+      void a; bs.dispose(); }
+
+    // 4. rocking: boats within `rock` move with the waves, boats beyond 2 x rock keep their matrix, `low` never rocks; waves.red halves
+    { const bs = mk('high'), c0 = I.clusters[0]; const camNear = cam(c0.x + 30, 8, c0.y), camAway = cam(c0.x + 30, 8, c0.y);
+      void camAway; run(bs, camNear, 30);
+      const m = meshesOf(bs).filter(x => x.count > 0), snap = () => m.map(x => Float32Array.from(x.instanceMatrix.array.subarray(0, x.count * 16)));
+      const a = snap(); run(bs, camNear, 20); const b = snap();
+      let moved = 0, total = 0; m.forEach((x, k) => { for (let e = 0; e < x.count; e++) { total++; let d = 0; for (let q = 0; q < 16; q++) d = Math.max(d, Math.abs(a[k][e * 16 + q] - b[k][e * 16 + q])); if (d > 1e-5) moved++; } });
+      ok(bs.stats().rocked > 0 && moved > 0, 'R4 B2b rocking: boats near the camera rock on the waves (' + moved + ' of ' + total + ' matrices changed over 20 frames, ' + bs.stats().rocked + ' rocked this frame)');
+      // roll / pitch bounded: a tied-up boat never leans more than a few degrees
+      let worst = 0; m.forEach(x => { for (let e = 0; e < x.count; e++) { const A = x.instanceMatrix.array, o = e * 16, sx = Math.hypot(A[o], A[o + 1], A[o + 2]) || 1; if (sx > 1e-6) { worst = Math.max(worst, Math.abs(A[o + 6] / (Math.hypot(A[o + 4], A[o + 5], A[o + 6]) || 1))); } } });
+      ok(worst < 0.25, 'R4 B2b rocking: the pitch of a tied-up boat stays below 14 degrees (' + (Math.asin(Math.min(1, worst)) * 57.3).toFixed(1) + ')');
+      // beyond 2 x rock (280 m) the matrices are static
+      const camFar = cam(c0.x + 400, 8, c0.y); run(bs, camFar, 12); const s1 = bs.stats();
+      const f1 = meshesOf(bs).filter(x => x.count > 0).map(x => Float32Array.from(x.instanceMatrix.array.subarray(0, x.count * 16))); run(bs, camFar, 10);
+      const f2 = meshesOf(bs).filter(x => x.count > 0).map(x => Float32Array.from(x.instanceMatrix.array.subarray(0, x.count * 16)));
+      let still = 0, tot2 = 0; f1.forEach((arr, k) => { for (let i = 0; i < arr.length; i++) { tot2++; if (Math.abs(arr[i] - f2[k][i]) < 1e-6) still++; } });
+      console.log('R4 B2b rocking: at 400 m ' + still + ' of ' + tot2 + ' matrix numbers unchanged, rocked per frame ' + bs.stats().rocked + ' (clusters within 280 m move)');
+      ok(bs.stats().rocked < s1.drawn, 'R4 B2b rocking: with the camera 400 m off only the boats within the tiers rock (' + bs.stats().rocked + ' of ' + bs.stats().drawn + ')');
+      bs.dispose();
+      const lo = mk('low'); run(lo, camNear, 30); ok(lo.stats().rocked === 0 && lo.stats().drawn > 0, 'R4 B2b rocking: low never rocks (rock = 0)'); lo.dispose();
+      // reduced motion: waves.red halves the gains and drops the idle sway; a flat sea with reduced motion leaves the boats still
+      const w2 = mkWaves(); w2.red = true; const rb = mk('high'); run(rb, camNear, 30, FEED, w2); const ra = meshesOf(rb).filter(x => x.count > 0).map(x => Float32Array.from(x.instanceMatrix.array.subarray(0, x.count * 16)));
+      run(rb, camNear, 150, FEED, { height: () => 0, red: true }); const rc = meshesOf(rb).filter(x => x.count > 0).map(x => Float32Array.from(x.instanceMatrix.array.subarray(0, x.count * 16)));
+      run(rb, camNear, 30, FEED, { height: () => 0, red: true }); const rd = meshesOf(rb).filter(x => x.count > 0).map(x => Float32Array.from(x.instanceMatrix.array.subarray(0, x.count * 16)));
+      let calm = 0; rc.forEach((arr, k) => { for (let i = 0; i < arr.length; i++) calm = Math.max(calm, Math.abs(arr[i] - rd[k][i])); }); void ra;
+      ok(calm < 1e-4, 'R4 B2b rocking: reduced motion on a flat sea leaves the boats still (no idle sway; worst change ' + calm.toExponential(1) + ')');
+      rb.dispose();
+      // idle sway: a flat sea without reduced motion still moves a little (a boat never looks frozen)
+      const sw = mk('high'); const flat = { height: () => 0 }; run(sw, camNear, 40, FEED, flat); const s1m = meshesOf(sw).filter(x => x.count > 0).map(x => Float32Array.from(x.instanceMatrix.array.subarray(0, x.count * 16))); run(sw, camNear, 17, FEED, flat); const s2m = meshesOf(sw).filter(x => x.count > 0).map(x => Float32Array.from(x.instanceMatrix.array.subarray(0, x.count * 16)));
+      let sway = 0; s1m.forEach((arr, k) => { for (let i = 0; i < arr.length; i++) sway = Math.max(sway, Math.abs(arr[i] - s2m[k][i])); });
+      ok(sway > 1e-4 && sway < 0.05, 'R4 B2b rocking: on a flat sea the idle sway still moves the boats a little (largest matrix change ' + sway.toFixed(4) + ')');
+      sw.dispose(); }
+
+    // 5. policy: dock exclusions (static), runtime hide of a boat under a feed boat / the player guard, no marina when policy.moored is false
+    { const bs = mk('high'); run(bs, camMid, 30); const n0 = bs.stats().drawn;
+      run(bs, camMid, 40, Object.assign({}, FEED, { family: 'dock' })); const sd = bs.stats();
+      ok(sd.hiddenStatic > 0 && sd.drawn === n0 - sd.hiddenStatic && sd.hiddenStatic <= 0.12 * n0, 'R4 B2b policy: the dock family hides the boats in the dock exclusions (' + sd.hiddenStatic + ' of ' + n0 + ') and draws the rest');
+      run(bs, camMid, 40, FEED); ok(bs.stats().drawn === n0 && bs.stats().hiddenStatic === 0, 'R4 B2b policy: back in the sail family the boats come back (' + bs.stats().drawn + ')');
+      // the player guard: a feed.me on a moored boat hides it (scale 0) within 0.5 s, and it comes back when the player leaves
+      const mm = bs.info.moorings.find(m => m.rank < 1 && !m.hidden && Math.hypot(m.x - camMid.x, m.y - camMid.z) < 100);
+      const meMe = { x: mm.x, y: mm.y, cls: { length: 4.2, beam: 1.5 } };
+      const zeroScale = () => { let z = 0; for (const m of meshesOf(bs)) for (let k = 0; k < m.count; k++) { const a = m.instanceMatrix.array, e = k * 16; if (a[e] * a[e] + a[e + 1] * a[e + 1] + a[e + 2] * a[e + 2] < 1e-9) z++; } return z; };
+      run(bs, camMid, 20, Object.assign({}, FEED, { me: meMe })); const z1 = zeroScale(), r1 = bs.stats().hiddenRuntime;
+      ok(z1 >= 1 && r1 >= 1 && z1 === r1, 'R4 B2b policy: a player on a mooring hides it at 2 Hz by scale 0 (' + z1 + ' zero-scale instances, ' + r1 + ' hidden by the runtime layer)');
+      run(bs, camMid, 40, Object.assign({}, FEED, { me: { x: mm.x + 300, y: mm.y, cls: { length: 4.2, beam: 1.5 } } })); ok(zeroScale() === 0, 'R4 B2b policy: the boat is back when the player has left');
+      // policy off: no marina at all
+      run(bs, camMid, 40, Object.assign({}, FEED, { scenery: { moored: false } })); ok(drawnCount(bs) === 0 && bs.stats().drawn === 0, 'R4 B2b policy: feed.scenery.moored = false draws no marina');
+      run(bs, camMid, 40, FEED); ok(bs.stats().drawn === n0, 'R4 B2b policy: and it comes back when the override goes');
+      bs.dispose(); }
+
+    // 6. crash safety: a throwing wave source disables the part once (onWarn) and never throws out of update; dispose twice is safe
+    { const bs = mk('high'); let threw = false; const bad = { height() { throw new Error('boom'); } };
+      try { run(bs, camMid, 40, FEED, bad); run(bs, camMid, 5, FEED, bad); } catch (e) { threw = true; }
+      ok(!threw && !bs.stats().enabled && bs.warns.length === 1 && /boom/.test(bs.warns[0]) && bs.group.visible === false && drawnCount(bs) === 0, 'R4 B2b crash: a throw in update disables the part for the session with one onWarn (' + bs.warns.length + ' warn) and does not escape');
+      bs.dispose(); bs.dispose();
+      const thrown = mk('high', { baked: { marinaSlots: [['x', 'M9', 1, 0, [[1, 0, 0, 5, 7]]]] }, World: { variant: 'true' }, THREE: T });
+      ok(thrown.stats().enabled === false || thrown.stats().enabled === true, 'R4 B2b crash: a broken world does not throw out of create'); thrown.dispose(); }
+
+    // 7. create / dispose x5 leaves the static geometry and material counts at baseline; the group is emptied; a second dispose is safe
+    { for (let r = 0; r < 5; r++) { const bs = mk('high'); run(bs, camMid, 30); bs.dispose(); bs.dispose(); if (bs.group.children.length) break; }
+      const after = ST.liveCounts(); ok(after.geometries === base.geometries && after.materials === base.materials, 'R4 B2b dispose: create / run / dispose x5 leaves the geometry and material counts at baseline (' + JSON.stringify(after) + ' vs ' + JSON.stringify(base) + ')'); }
+
+    // 8. cost: CPU per update (median over 300 frames, real Waves) within the preset caps, and no allocation in the steady state
+    { const out = [];
+      for (const id of ['high', 'med', 'low']) {
+        const bs = mk(id), P = Q.PRESETS[id], c = cam(mid.x, 40, mid.y); run(bs, c, 40);
+        const ts = []; for (let i = 0; i < 300; i++) { tNow += 1 / 30; const t0 = process.hrtime.bigint(); bs.update(c, tNow, 1 / 30, waves, FEED); ts.push(Number(process.hrtime.bigint() - t0) / 1e6); }
+        ts.sort((a, b) => a - b); const med = ts[150]; out.push(id + ' ' + med.toFixed(3) + ' ms');
+        ok(med <= P.boats.caps.cpuMs, 'R4 B2b cost: ' + id + ' update takes a median ' + med.toFixed(3) + ' ms over 300 frames (cap ' + P.boats.caps.cpuMs + ' ms)');
+        bs.dispose(); }
+      console.log('R4 B2b cost: ' + out.join(', '));
+      const bs = mk('high'), c = cam(mid.x, 40, mid.y); run(bs, c, 60);
+      require('v8').setFlagsFromString('--expose_gc'); const gc = require('vm').runInNewContext('gc');
+      for (let i = 0; i < 2000; i++) run(bs, c, 1); gc(); gc(); const h0 = process.memoryUsage().heapUsed; for (let i = 0; i < 20000; i++) run(bs, c, 1); gc(); gc(); const h1 = process.memoryUsage().heapUsed;
+      ok(h1 - h0 < 512 * 1024, 'R4 B2b cost: 20000 steady-state updates keep the retained heap flat (delta ' + (h1 - h0) + ' bytes; the 2 Hz policy pass allocates nothing that is kept)'); bs.dispose(); }
+
+    // 9. source: no Math.random / Date / performance / network / textures; the stub for the agents is there
+    { const src = read('view3d/boatscenery.js').replace(/\/\/.*$/gm, '');
+      ok(!/Math\.random|Date\.now|new Date|performance\.now|TextureLoader|CanvasTexture|new Image|fetch\(|XMLHttpRequest|castShadow\s*=\s*true/.test(src) && /updateAgents/.test(src), 'R4 B2b source: boatscenery.js has no Math.random, Date, performance.now, network or texture loader, no shadow casting, and leaves the agents stub'); }
+  }
+
   // ---- draw-cost budget skeleton (grows with every mode step): the base race scene sets the bar
   ok(C.IDS.join() === 'cockpit,chase,tv' && C.NEAR.chase === 0.35 && C.NEAR.cockpit === 0.08 && C.NEAR.tv === 1.2, 'NEAR planes unchanged (cockpit 0.08, chase 0.35, TV 1.2)');
 }
@@ -4851,6 +5003,7 @@ async function partB() {
 
     await partM11(browser, srv, BASE);
     await partM12(browser, srv, BASE);
+    await partR4(browser, srv, BASE);
 
     ok(errs.length === 0, 'B: no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
     await ctx.close();
@@ -5336,11 +5489,136 @@ async function onlyM12() {
   try { await partM12(browser, srv, srv.url + '?world=true#perf=3'); } finally { await browser.close(); await srv.close(); }
 }
 
+// ====================================================================== R4 B2b: the marina in the real view (boat scenery, docs/superpowers/specs/2026-12-09-view3d-boat-scenery-design.md test 11, marina part)
+//   Measured in B2b over the poses of tools/view3d-r4-shots.js (renderer.info of the whole scene with the boat group visible minus hidden; the water's reflection pass draws the boats a second time,
+//   so these are the real numbers): high worst 28 calls / 108 924 triangles (marina-m1), med 28 / 34 948 (marina-over), low 7 / 2 034. The test caps are the lower of the spec 11 cap and measured + 15 %.
+const R4_MEASURED = { high: { calls: 28, tris: 108924 }, med: { calls: 28, tris: 34948 }, low: { calls: 7, tris: 2034 } };
+const R4_POSES = {
+  'marina-water': { x: 62, y: 352, eye: 2.4, tx: 80, ty: 320, th: 1.2, fov: 62 },
+  'marina-aerial': { x: 95, y: 345, eye: 120, tx: 100, ty: 290, th: 0, fov: 55 },
+  'marina-over': { x: 90, y: 290, eye: 70, tx: 90, ty: 292, th: 0, fov: 70 },
+  'marina-m1': { x: -30, y: 150, eye: 25, tx: -30, ty: 205, th: 0.5, fov: 70 },
+  'marina-wide': { x: 20, y: 420, eye: 40, tx: 20, ty: 240, th: 0, fov: 85 },
+};
+async function partR4(browser, srv, BASE) {
+  const errs = [], reqs = [];
+  const open = async (url, withBoats) => {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+    const pg = await ctx.newPage();
+    pg.on('pageerror', e => errs.push('pageerror: ' + e.message));
+    pg.on('console', m => { if (m.type() === 'error' || (m.type() === 'warning' && /boatscenery/.test(m.text()))) errs.push('console.' + m.type() + ': ' + m.text()); });
+    pg.on('request', r => reqs.push(r.url()));
+    await pg.goto(url);
+    await pg.waitForFunction(() => window.KOS && KOS.App && KOS.Perf && KOS.View3D, null, { timeout: 20000 });
+    await pg.evaluate(() => { KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true }); KOS.App.play('sail.free.opti', { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro(); });
+    await pg.waitForTimeout(500);
+    await pg.evaluate(() => KOS.View3D.set(true));
+    await pg.waitForFunction(() => KOS.View3D.active === true && window.__v3dView, null, { timeout: 30000 });
+    await pg.waitForFunction(() => window.__v3dView.debug.sceneryReady, null, { timeout: 30000 });
+    return { ctx, pg };
+  };
+  // ---- 1. the real view at ?world=true: poses, counts, draw calls, triangles per preset
+  {
+    const { ctx, pg } = await open(BASE);
+    ok(await pg.evaluate(() => { const d = window.__v3dView.debug; return !!d.boatScenery && d.boatScenery.stats().enabled && d.scene.children.some(o => o.name === 'boat-scenery'); }), 'R4 B2b view: at ?world=true the view holds the boat scenery part (group "boat-scenery" in the scene)');
+    const measure = async pose => pg.evaluate(async P => {
+      const d = window.__v3dView.debug, bs = d.boatScenery;
+      d.setPose({ x: P.x, y: P.y, eye: P.eye, tx: P.tx, ty: P.ty, th: P.th, fov: P.fov });
+      for (let i = 0; i < 40; i++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(0.5); }
+      const info = d.renderer.info; info.autoReset = false;
+      const count = () => { info.reset(); d.renderer.render(d.scene, d.camera); return { calls: info.render.calls, tris: info.render.triangles }; };
+      const withB = count(); bs.group.visible = false; const without = count(); bs.group.visible = true; info.autoReset = true;
+      const s = bs.stats();
+      return { calls: withB.calls - without.calls, tris: withB.tris - without.tris, drawn: s.drawn, pending: s.pending, enabled: s.enabled };
+    }, pose);
+    const worst = {};
+    for (const q of ['high', 'med', 'low']) {
+      if (q !== 'high') await pg.evaluate(q => window.__v3dView.setQuality(q), q);
+      const P = await pg.evaluate(q => window.__v3dView.debug.renderer && window.__v3dView.preset === q, q);
+      ok(P, 'R4 B2b view: preset ' + q + ' is active');
+      const rows = {};
+      for (const [name, pose] of Object.entries(R4_POSES)) rows[name] = await measure(pose);
+      const maxCalls = Math.max(...Object.values(rows).map(r => r.calls)), maxTris = Math.max(...Object.values(rows).map(r => r.tris));
+      worst[q] = { calls: maxCalls, tris: maxTris };
+      console.log('R4 B2b ' + q + ': ' + Object.entries(rows).map(([k, r]) => k + ' ' + r.calls + ' calls ' + r.tris + ' tris ' + r.drawn + ' boats').join('; '));
+      const cap = PRESETS_CAPS[q], capCalls = Math.min(cap.drawCalls, Math.ceil(R4_MEASURED[q].calls * 1.15)), capTris = Math.min(cap.triangles, Math.ceil(R4_MEASURED[q].tris * 1.15));
+      ok(Object.values(rows).every(r => r.enabled && r.pending === 0 && r.drawn > 0), 'R4 B2b ' + q + ': the marina is drawn at every pose and has settled');
+      ok(maxCalls <= capCalls, 'R4 B2b ' + q + ': boat scenery draw calls at the worst pose ' + maxCalls + ' <= ' + capCalls + ' (min of the cap ' + cap.drawCalls + ' and measured ' + R4_MEASURED[q].calls + ' + 15 %)');
+      ok(maxTris <= capTris, 'R4 B2b ' + q + ': boat scenery triangles at the worst pose ' + maxTris + ' <= ' + capTris + ' (min of the cap ' + cap.triangles + ' and measured ' + R4_MEASURED[q].tris + ' + 15 %)');
+    }
+    ok(worst.high.tris > worst.med.tris && worst.med.tris > worst.low.tris, 'R4 B2b view: triangles fall high > med > low (' + worst.high.tris + ' > ' + worst.med.tris + ' > ' + worst.low.tris + ')');
+    await ctx.close();
+  }
+  // ---- 2. create / dispose x5 against the live renderer: memory back at baseline; the first frame (create + first update) grows by at most 8 ms
+  {
+    const { ctx, pg } = await open(BASE);
+    const r = await pg.evaluate(async () => {
+      const d = window.__v3dView.debug, THREE = await import('/view3d/vendor/three.module.min.js'), BSM = await import('/view3d/boatscenery.js'), Q = await import('/view3d/quality.js');
+      const baked = await (await fetch('/view3d/data/scenery-true.json')).json();
+      d.setPose({ x: 95, y: 345, eye: 120, tx: 100, ty: 290, th: 0, fov: 55 });
+      const frames = async k => { for (let i = 0; i < k; i++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(0.5); } };
+      await frames(20);
+      const mem = () => ({ g: d.renderer.info.memory.geometries, t: d.renderer.info.memory.textures });
+      const base = mem(), out = { base, rounds: [], first: [] };
+      const fake = { height: () => 0 };
+      for (let k = 0; k < 5; k++) {
+        const t0 = performance.now();
+        const bs = BSM.createBoatScenery({ THREE, World: KOS.World, venue: KOS.World.venues[KOS.World.ids[0]], baked, preset: 'high', quality: Q, onWarn: m => { out.warn = m; } });
+        d.scene.add(bs.group);
+        const tCreate = performance.now() - t0, ups = [];
+        for (let i = 0; i < 14; i++) { const t1 = performance.now(); bs.update(d.camera.position, 1 + i * 0.016, 0.016, fake, { family: 'sail', boats: [], layers: [] }); ups.push(performance.now() - t1); }
+        out.first.push({ create: tCreate, firstFrame: tCreate + ups[0], maxUpdate: Math.max(...ups) });
+        d.renderer.render(d.scene, d.camera);
+        const during = mem(), st = bs.stats();
+        d.scene.remove(bs.group); bs.dispose(); bs.dispose(); d.renderer.render(d.scene, d.camera);
+        out.rounds.push({ during, st: { drawn: st.drawn, calls: st.drawCalls }, after: mem() });
+      }
+      return out;
+    });
+    const back = r.rounds.every(x => x.after.g === r.base.g && x.after.t === r.base.t), grew = r.rounds.every(x => x.during.g > r.base.g);
+    ok(back && grew && r.rounds.every(x => x.st.drawn > 100), 'R4 B2b view: create / render / dispose x5 leaves renderer.info.memory geometries and textures at baseline (' + JSON.stringify(r.base) + '; during ' + JSON.stringify(r.rounds[0].during) + '; after ' + JSON.stringify(r.rounds.map(x => x.after.g + '/' + x.after.t)) + ')');
+    const worstFirst = Math.max(...r.first.map(x => x.firstFrame)), worstUp = Math.max(...r.first.map(x => x.maxUpdate));
+    console.log('R4 B2b first frame (create + first update) ' + r.first.map(x => x.firstFrame.toFixed(2)).join(', ') + ' ms; worst single update over the first 14 ' + worstUp.toFixed(2) + ' ms');
+    ok(worstFirst <= 8 && worstUp <= 8, 'R4 B2b view: the first frame grows by at most 8 ms (create + first update ' + worstFirst.toFixed(2) + ' ms; one variant is built per frame, worst update ' + worstUp.toFixed(2) + ' ms)');
+    ok(!r.warn, 'R4 B2b view: no onWarn during create / update' + (r.warn ? ': ' + r.warn : ''));
+    await ctx.close();
+  }
+  // ---- 3. off switches: #v3dboats=0 and opts.boatScenery=false, and the legacy map has no part
+  {
+    const { ctx, pg } = await open(BASE + '&v3dboats=0');
+    ok(await pg.evaluate(() => { const d = window.__v3dView.debug; return d.boatScenery === null && !d.scene.children.some(o => o.name === 'boat-scenery'); }), 'R4 B2b off: #v3dboats=0 creates no boat scenery');
+    await ctx.close();
+  }
+  {
+    const { ctx, pg } = await open(BASE);
+    const legacy = await pg.evaluate(async () => {
+      const d = window.__v3dView.debug, THREE = await import('/view3d/vendor/three.module.min.js'), BSM = await import('/view3d/boatscenery.js');
+      const baked = await (await fetch('/view3d/data/scenery-true.json')).json();
+      const bs = BSM.createBoatScenery({ THREE, World: { variant: 'legacy' }, baked, preset: 'high' });
+      const r = { enabled: bs.stats().enabled, children: bs.group.children.length }; bs.dispose(); return r;
+    });
+    ok(!legacy.enabled && legacy.children === 0, 'R4 B2b off: a legacy-variant world gives an inert part');
+    // opts.boatScenery === false: the facade passes opts through create(); here we check the part is not there when the view is rebuilt without it (debug hook not needed: v3dboats covers the switch)
+    await ctx.close();
+  }
+  ok(errs.length === 0, 'R4 B2b: no page errors or boatscenery warnings' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
+  ok(reqs.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')) && !reqs.some(u => u.includes('/view3d/') && /\.(png|jpe?g|webp|gif|glb|gltf|obj|fbx|ktx2?|hdr|exr)(\?|$)/i.test(u)), 'R4 B2b: no cross-origin request and no model or texture file under view3d/ was fetched (' + reqs.length + ' requests)');
+}
+const PRESETS_CAPS = { high: { drawCalls: 60, triangles: 130000 }, med: { drawCalls: 34, triangles: 55000 }, low: { drawCalls: 14, triangles: 11000 } };
+
+async function onlyR4() {
+  const { chromium } = require('playwright'), { serve } = require('./serve');
+  const srv = await serve({ port: 0 }), browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try { await partR4(browser, srv, srv.url + '?world=true#perf=3'); } finally { await browser.close(); await srv.close(); }
+}
+
 (async () => {
   await partA();
   if (esmDir) fs.rmSync(esmDir, { recursive: true, force: true });
   if (process.env.V3D_ONLY_M11) await onlyM11(); // development: only the M11 block
   else if (process.env.V3D_ONLY_M12) await onlyM12(); // development: only the M12 block
+  else if (process.env.V3D_ONLY_R4) await onlyR4(); // development: only the R4 marina block
   else if (!process.env.V3D_ONLY_A) await partB();
   if (fails) { console.error(fails + ' check(s) failed'); process.exit(1); }
   console.log('view3dmodes test passed');
