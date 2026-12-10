@@ -13,8 +13,14 @@
 // variant is built per frame. The water's planar reflection pass (a second render of the scene from the mirrored camera) draws every boat as its FAR twin: a third mesh per variant ('mir', the far twin of the
 // boats of near clusters) has count 0 in the main pass and its real count in the mirror pass, the near meshes and the poles have count 0 there (onBeforeRender / onAfterRender), so a reflection costs ~60 triangles a boat. Crash-safe: create and update are wrapped; the first throw disables the part for the session (onWarn, never a closed 3D view). No shadows.
 // Allocation-free in the steady state (scratch objects and typed arrays below).
+// Step B4a: the AGENTS (boatlife.js, spec 10): scenery sailors, motor and fishing boats that sail the bay and the Sound. The part owns their lifecycle (2 Hz keep-clear discs, region activation, one spawn per frame outside the view
+// cone, despawn rules, ONE class preloaded at a time through registry.preload: a class that is not loaded is never spawned, so the generic model is never shown) and steps them every frame; it draws nothing of them itself.
+// `agents.list` (every live Agent) and `agents.vessels` (the motor / fish agents' `b` as vessels-layer elements) are read by view3d/index.js, which builds the models with registry.make (a private view map keyed by the agent, sharing
+// boatView / wake / spray / dispose with the feed's boats) and renders the vessels through layers/vessels.js. An agent is never in feed.boats or KOS.Boats, emits no KOS.Events, touches no KOS.Rules / Track / Storage.
+// The first version is crewless: index.js asks the models for their own low model (sailors lod 0); the crews and their LOD come in B4b.
 import { slotsFromBaked, placeMoorings, staticExclusions, applyExclusions, hiddenByExclusions, hashStr, mulberry32 } from './moorings.js';
-import { createPolicy, policyFor, createKeepClear, collectKeepClear, hideStatics } from './boatpolicy.js';
+import { createPolicy, policyFor, createKeepClear, collectKeepClear, hideStatics, trafficBlocked } from './boatpolicy.js';
+import * as BL from './boatlife.js';
 import { ride } from './layers/common.js';
 import { createStatics, VARIANTS as STATIC_VARIANTS, encodeCover } from './boats/static.js';
 import { PRESETS, ORDER } from './quality.js';
@@ -70,8 +76,8 @@ export function createBoatScenery(o) {
 function inertPart(THREE) {
   const group = THREE ? new THREE.Group() : { name: '', visible: false, parent: null };
   group.name = 'boat-scenery'; group.visible = false;
-  const info = { enabled: false, boats: 0, clusters: [], agents: 0 };
-  return { group, update() {}, setPreset() {}, setNight() {}, stats: () => ({ enabled: false, boats: 0, drawn: 0, meshes: 0, drawCalls: 0, triangles: 0, clusters: 0, pending: 0, agents: 0 }), info, dispose() { if (group.parent) group.parent.remove(group); }, disabled: true };
+  const info = { enabled: false, boats: 0, clusters: [], agents: 0, agentList: [] };
+  return { group, update() {}, setPreset() {}, setNight() {}, stats: () => ({ enabled: false, boats: 0, drawn: 0, meshes: 0, drawCalls: 0, triangles: 0, clusters: 0, pending: 0, agents: 0 }), info, dispose() { if (group.parent) group.parent.remove(group); }, agents: { list: [], vessels: [] }, spawnAgent() { return null; }, disabled: true };
 }
 
 function clubMooring(r) {   // a club slot record (club.js info.boatSlots.moorings) as a mooring of the renderer
@@ -301,6 +307,7 @@ function build(o, warn) {
       dirty = true;
     }
     collectKeepClear(feed, discs, cam.x, cam.z);
+    agentsPolicy(feed, cam);
     stat.hiddenRt = hideStatics(all, feed, discs, rt);
     for (let i = 0; i < n; i++) if (rt[i] !== rtPrev[i]) {
       rtPrev[i] = rt[i];
@@ -339,7 +346,7 @@ function build(o, warn) {
   }
 
   // ------------------------------------------------------------------ update
-  function update(camPos, t, dt, waves, feed) {
+  function update(camPos, t, dt, waves, feed, fwd) {
     if (disabled || disposed) return;
     try {
       frame++; clock += dt || 0;
@@ -378,7 +385,7 @@ function build(o, warn) {
         stat.rocked = rocked;
       }
       for (const v of variants) for (const lod of LODS) { const e = v[lod]; if (e && e.touched) { e.touched = false; e.mesh.instanceMatrix.needsUpdate = true; } }
-      updateAgents(camPos, t, dt, waves, feed);
+      updateAgents(camPos, t, dt, feed, fwd);
     } catch (e) { fail('update', e); }
   }
   function needsBuild(v) {
@@ -403,13 +410,132 @@ function build(o, warn) {
       else { compose(i, sH[i], sP[i], sR[i], 0); put(i); }
     }
   }
-  function updateAgents() { /* B4: scenery sailors (boatlife.js) are wired here; nothing in B2b */ }
+  // ------------------------------------------------------------------ the agents (B4a, spec 10)
+  const registry = o.registry && typeof o.registry.preload === 'function' && typeof o.registry.has === 'function' ? o.registry : null;
+  const venueObj = typeof o.venue === 'string' ? World.get(o.venue) : o.venue;
+  const AGL = [], VES = [], QUEUE = [];                       // live agents, the vessel agents' elements, group followers waiting for their frame
+  const badClass = new Set(); let preloading = null, nextN = 1, spawnWait = 0, playerDisc = -1;
+  const crng = mulberry32(hashStr('agents:class')), spRng = { s: hashStr('agents:spawn') }, spOut = { x: 0, y: 0, heading: 0 };
+  const act = { bay: false, sound: false };
+  const isWater = (x, y, minDepth) => !World.isLand(venueObj, x, y) && World.depthAt(venueObj, x, y) >= (minDepth || 0);
+  const wOut = { dir: 0, speed: 0 };
+  let curWind = null;
+  const windA = { at(x, y, out) {   // the mode's own wind at the agent's position (radians FROM, knots); a plain { base } wind (node tests) is read as it is
+    const w = curWind, r = w && typeof w.at === 'function' ? w.at(x, y) : w && (w.base || w), q = out || wOut;
+    q.dir = r && typeof r.dir === 'number' ? r.dir : 0; q.speed = r && typeof r.speed === 'number' ? r.speed : 0; return q;
+  } };
+  const plr = { x: 0, y: 0, vx: 0, vy: 0, r: 70 };
+  const env = { wind: windA, isWater, keepClear: discs, nClear: 0, camera: { x: 0, y: 0 }, forward: { x: 0, y: 0 }, player: null, others: AGL, nOthers: 0, regionActive: true, now: 0 };
+  let agentCap = 0;
+  const hasRegistry = () => !!registry;
+
+  /** 2 Hz: the policy's traffic cap, which regions the camera activates, the start-line zone discs of a race, the race rule on the live agents, the index of the player's own disc. */
+  function agentsPolicy(feed, cam) {
+    agentCap = hasRegistry() && typeof pol.traffic === 'number' ? Math.min(pol.traffic, B.agents.max) : 0;
+    // the start line of a race: nothing within 300 m of it (the course box + 250 m is already tiled into the discs by collectKeepClear): discs of 310 m every 150 m along it, traffic-only (t = 1)
+    const kp = pol.keep;
+    if (agentCap > 0 && kp.on) {
+      const len = Math.hypot(kp.bx - kp.ax, kp.by - kp.ay), steps = Math.max(1, Math.min(12, Math.ceil(len / 150)));
+      for (let k = 0; k <= steps && discs.n < discs.length; k++) { const d = discs[discs.n++], u = k / steps; d.x = kp.ax + (kp.bx - kp.ax) * u; d.y = kp.ay + (kp.by - kp.ay) * u; d.r = kp.startR + 10; d.t = 1; }
+    }
+    playerDisc = -1; const me = feed && feed.me;
+    if (me) for (let i = 0; i < discs.n; i++) if (discs[i].t === 1 && Math.abs(discs[i].x - me.x) < 0.5 && Math.abs(discs[i].y - me.y) < 0.5) { playerDisc = i; break; }
+    // the regions: grown by 450 m round the camera, but none in the marina basin or with the camera on land (the basin is for the moored boats and the player's lessons)
+    let basin = agentCap <= 0;
+    if (!basin) {
+      for (let i = 0; i < clusters.length && !basin; i++) { const c = clusters[i]; if (!c.club && c.d < 120) basin = true; }
+      if (!basin && World.isLand(venueObj, cam.x, cam.z)) basin = true;
+    }
+    for (const id of BL.REGION_IDS) act[id] = !basin && BL.regionActive(id, cam.x, cam.z);
+    if (kp.on) for (let i = 0; i < AGL.length; i++) { const a = AGL[i]; if (!a.ghost && trafficBlocked(pol, feed, a.b.x, a.b.y)) ghost(a, 'race'); }
+  }
+  function ghost(a, why) { a.ghost = true; a.state = 'ghost'; a.ghostT = 0; a.ghostWhy = why; a.b.speed = 0; }
+
+  function addAgent(a) {
+    AGL.push(a);
+    if (a.kind === 'vessel') { const b = a.b, c = a.c; b.kind = a.cls; b.L = c.length; b.B = c.beam; b.color = c.colors.hull; VES.push(b); }
+  }
+  function removeAgent(i) {
+    const a = AGL[i]; AGL.splice(i, 1);
+    if (a.kind === 'vessel') { const k = VES.indexOf(a.b); if (k >= 0) VES.splice(k, 1); }
+    for (let j = 0; j < AGL.length; j++) if (AGL[j].leader === a) { AGL[j].leader = null; AGL[j].wn = 0; }
+    a.view = null;
+  }
+  /** A class is usable when it is loaded (vessels have no model file here). One class is requested at a time; a class that stays unloaded after its request is dropped for the session. */
+  function loaded(id) {
+    if (BL.VESSELS[id] || registry.has(id)) return true;
+    if (!preloading && !badClass.has(id)) {
+      let p; try { p = registry.preload([id]); } catch (e) { p = null; }
+      preloading = Promise.resolve(p).then(() => {}, () => {}).then(() => { preloading = null; if (!registry.has(id)) badClass.add(id); });
+    }
+    return false;
+  }
+  function regionCount(id) { let n = 0; for (let i = 0; i < AGL.length; i++) if (AGL[i].region === id) n++; return n; }
+  function chooseClass(region) {
+    const cl = BL.classesFor(region, preset.id).filter(c => !badClass.has(c));
+    if (!cl.length) return null;
+    let want = cl[0], best = 1e9;   // the class with the fewest boats alive (ties and the order by the seeded draw): a mix, not four of a kind
+    for (let k = 0; k < cl.length; k++) { let n = 0; for (let i = 0; i < AGL.length; i++) if (AGL[i].cls === cl[k]) n++; const sc = n + crng() * 0.9; if (sc < best) { best = sc; want = cl[k]; } }
+    if (loaded(want)) return want;
+    for (let k = 0; k < cl.length; k++) if (cl[k] !== want && (BL.VESSELS[cl[k]] || registry.has(cl[k]))) return cl[k];   // meanwhile a class that is already here
+    return null;
+  }
+  /** At most one agent enters per frame: a waiting group follower, else a new one (a leader and 1-2 Optimist followers count as the first of up to 3 frames). */
+  function trySpawn(dt) {
+    if (QUEUE.length) { addAgent(QUEUE.shift()); return; }
+    if (spawnWait > 0) { spawnWait -= dt; return; }
+    if (AGL.length >= agentCap) return;
+    let region = null, br = 2;
+    for (const id of BL.REGION_IDS) { if (!act[id]) continue; const cnt = regionCount(id), pop = BL.popFor(id, preset.id); if (cnt >= pop) continue; if (cnt / pop < br) { br = cnt / pop; region = id; } }
+    if (!region) return;
+    const cls = chooseClass(region);
+    if (!cls) { spawnWait = 0.5; return; }
+    const sp = { region, classId: cls, preset: preset.id, rng: spRng };
+    if (!BL.spawnPoint(sp, env, spOut) || trafficBlocked(pol, curFeed, spOut.x, spOut.y)) { spawnWait = 0.4; return; }
+    const room = Math.min(agentCap, BL.popFor(region, preset.id)) - AGL.length;
+    const nf = region === 'bay' && cls === 'opti' && room >= 2 && crng() < 0.5 ? Math.min(room - 1, 1 + (crng() < 0.5 ? 1 : 0)) : 0;
+    const od = { classId: cls, region, n: nextN, slot: AGL.length, x: spOut.x, y: spOut.y, heading: spOut.heading };
+    const grp = nf ? BL.createGroup(od, nf) : [BL.createAgent(od)];
+    nextN += grp.length;
+    addAgent(grp[0]); for (let i = 1; i < grp.length; i++) QUEUE.push(grp[i]);
+  }
+  let curFeed = null;
+  function updateAgents(camPos, t, dt, feed, fwd) {
+    if (!registry) return;
+    curFeed = feed; curWind = feed && feed.wind;
+    const d = dt > 0.1 ? 0.1 : dt || 0, me = feed && feed.me;
+    env.camera.x = camPos.x; env.camera.y = camPos.z; env.now = t;
+    if (fwd) { env.forward.x = fwd.x; env.forward.y = fwd.z; } else { env.forward.x = 0; env.forward.y = 0; }
+    env.nClear = discs.n;
+    if (me && playerDisc >= 0) { discs[playerDisc].x = me.x; discs[playerDisc].y = me.y; }
+    if (me && !me.hidden && playerDisc >= 0) { plr.x = me.x; plr.y = me.y; plr.vx = me.vx || 0; plr.vy = me.vy || 0; plr.r = discs[playerDisc].r; env.player = plr; } else env.player = null;
+    env.nOthers = AGL.length;
+    for (let i = 0; i < AGL.length; i++) { const a = AGL[i]; env.regionActive = act[a.region]; BL.stepAgent(a, d, env); }
+    const cap = Math.min(agentCap, B.agents.max);
+    for (let i = AGL.length - 1; i >= 0; i--) { const a = AGL[i]; env.regionActive = act[a.region]; if (BL.shouldDespawn(a, env, preset.id, i, cap)) removeAgent(i); }
+    env.regionActive = true;
+    if (agentCap > 0 && d > 0) trySpawn(d);
+  }
+  /** Tests and tools: an agent at a given place (no region, camera or cone rules); the model still needs its class to be loaded (index.js builds it on the next frame). */
+  function spawnAgent(a) {
+    const ag = BL.createAgent(Object.assign({ n: nextN++ }, a));
+    addAgent(ag); return ag;
+  }
+  function countRoot(root, out) {
+    if (!root) return;
+    root.traverseVisible(ob => {
+      if (!(ob.isMesh || ob.isPoints || ob.isLine || ob.isSprite) || !ob.geometry && !ob.isSprite) return;
+      out.calls++;
+      const g = ob.geometry; if (g) out.tris += (g.index ? g.index.count : g.getAttribute('position') ? g.getAttribute('position').count : 0) / 3;
+    });
+  }
 
   function fail(where, e) {
     if (disabled) return;
     disabled = true; group.visible = false;
     for (const v of variants) for (const lod of LODS) { const x = v[lod]; if (x) { x.mesh.count = 0; x.mesh.visible = false; x.n = 0; } }
     if (poleMesh) { poleMesh.count = 0; poleMesh.visible = false; }
+    AGL.length = 0; VES.length = 0; QUEUE.length = 0;   // index.js drops the agents' views on the next frame
     warn('boatscenery: ' + where + ' disabled the boat scenery for this session: ' + (e && e.message));
   }
 
@@ -430,11 +556,15 @@ function build(o, warn) {
     let mirCalls = 0, mirTris = 0;
     for (const v of variants) for (const lod of LODS) { const e = v[lod]; if (!e) continue; meshes++; if (!e.mesh.visible || e.n === 0 || disabled) continue; if (lod === 'mir') { mirCalls++; mirTris += e.n * e.tris; } else { calls++; tris += e.n * e.tris; } }
     if (poleMesh && poleMesh.visible && poleCount > 0 && !disabled) { calls++; tris += poleCount * poleTris; }
+    const ag = { calls: 0, tris: 0 };   // the agents' models (their navigation light meshes included) count in the draw budget
+    for (let i = 0; i < AGL.length; i++) { const a = AGL[i]; if (a.ghost) continue; const vw = a.view || a.b.view; if (vw) countRoot(vw.root, ag); }
+    calls += ag.calls; tris += ag.tris;
     let pending = 0; for (const c of clusters) if (c.want !== c.applied) pending++;
-    return { enabled: !disabled, boats: nM, clubBoats: n - nM, clubHidden: stat.hiddenClub || 0, drawn: stat.drawn, meshes, drawCalls: calls, triangles: Math.round(tris), clusters: clusters.length, pending: pending + variants.filter(needsBuild).length, flips: stat.flips, hiddenStatic: stat.hiddenStatic, hiddenRuntime: stat.hiddenRt, rocked: stat.rocked, built: builtN, poles: poleCount, mirrorCalls: mirCalls, mirrorTriangles: Math.round(mirTris), agents: 0 };
+    return { enabled: !disabled, boats: nM, clubBoats: n - nM, clubHidden: stat.hiddenClub || 0, drawn: stat.drawn, meshes, drawCalls: calls, triangles: Math.round(tris), clusters: clusters.length, pending: pending + variants.filter(needsBuild).length, flips: stat.flips, hiddenStatic: stat.hiddenStatic, hiddenRuntime: stat.hiddenRt, rocked: stat.rocked, built: builtN, poles: poleCount, mirrorCalls: mirCalls, mirrorTriangles: Math.round(mirTris), agents: AGL.length, agentCalls: ag.calls, agentTriangles: Math.round(ag.tris) };
   }
   function dispose() {
     if (disposed) return; disposed = true; disabled = true;
+    AGL.length = 0; VES.length = 0; QUEUE.length = 0;
     if (group.parent) group.parent.remove(group);
     for (const v of variants) for (const lod of LODS) { const e = v[lod]; if (e) { group.remove(e.mesh); e.mesh.dispose(); v[lod] = null; } }
     if (poleMesh) { group.remove(poleMesh); poleMesh.dispose(); poleMesh = null; }
@@ -445,14 +575,18 @@ function build(o, warn) {
   }
   makePoles();
   const info = {
-    enabled: true, boats: nM, slots: slots.length, agents: 0,
+    enabled: true, boats: nM, slots: slots.length,
+    get agents() { let n = 0; for (let i = 0; i < AGL.length; i++) if (!AGL[i].ghost) n++; return n; },
+    get agentList() { return AGL; }, get activeRegions() { return { bay: act.bay, sound: act.sound }; }, get agentCap() { return agentCap; },
     clusters: clusters.map(c => ({ id: c.id, n: c.boats.length, x: c.cx, y: c.cy, r: c.r })),
     variants: variants.map(v => v.key), poles: poleTotal,
     get moorings() { return marina; },
+    /** The marina moorings that are drawn right now as far as the policy goes (not hidden by the dock exclusions, the 2 Hz runtime hide or the preset's rank filter; the LOD is not looked at). */
+    visibleMoorings() { const out = []; if (!moored || disabled) return out; for (let i = 0; i < nM; i++) if (!all[i].hidden && !rt[i] && !rankOff(i)) out.push(all[i]); return out; },
     get clubMoorings() { return all.slice(nM); },
     get clubStatics() { return cs; },
     policy: pol,
     lodOf(id) { const c = clusters.find(q => q.id === id); return c ? c.applied : null; },
   };
-  return { group, update, setPreset, setNight, stats, info, dispose, get disabled() { return disabled; } };
+  return { group, update, setPreset, setNight, stats, info, dispose, agents: { list: AGL, vessels: VES }, spawnAgent, get disabled() { return disabled; } };
 }

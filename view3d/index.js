@@ -14,7 +14,7 @@ import { PRESETS, setPreset, createGovernor, createParts, createProbe } from './
 import { Waves, createOcean, createSky, sunDirection, NIGHT_SUN_EL } from './ocean.js';
 import { createScenery } from './scenery.js';
 import { createBoatScenery } from './boatscenery.js';
-import { make as makeBoat, preload as preloadClasses } from './boats/registry.js';
+import { make as makeBoat, preload as preloadClasses, has as hasClass } from './boats/registry.js';
 import { createLayerHost } from './layers/host.js';
 import { createMarks3d } from './marks3d.js';
 import { createWake, createSpray, glowSprite } from './effects.js';
@@ -79,6 +79,8 @@ export function create(host, feed, opts) {
   const seaKey = w => (w.sea ? w.sea.windKey : w.base.dir + ':' + w.base.speed); // changes when the wind (or the mission's sea override) changes
   let renderer = null, scene = null, camera = null, ocean = null, sky = null, sun = null, hemi = null, waves = null;
   let views = new Map(), marks = null, layerHost = null;
+  let agentViews = new Map(), agGen = 0, agQual = null, agQualFor = null, agLayersOn = false; // the boat scenery's agents (B4a): a private view map keyed by the agent, rendered through the same poseBoat / wake / spray / dispose paths
+  const agLayer = { key: 'scenery-vessels', type: 'vessels', list: null }, agLayers = [], agFwd = new THREE.Vector3();
   let camId = IDS.includes(opts.camera) ? opts.camera : 'cockpit', cams = null, lookPtr = null, hud = null, minimap = null;
   let lost = false, lostCount = 0, destroyed = false, loseExt = null;
   let skyBase = null, skyOn = false, skyDark = 0, nightK = 0, nightLive = false, nightObjs = null, lantern = null, hemiCols = null, sceneryNight = false;
@@ -160,7 +162,7 @@ export function create(host, feed, opts) {
       // boat scenery (marina, spec 2026-12-09): after the scenery; opts.boatScenery === false or #v3dboats=0 switches it off (tests and diagnosing)
       const boatsOff = opts.boatScenery === false || (typeof location !== 'undefined' && /[#&?]v3dboats=0/.test(location.href));
       if (!boatsOff) {
-        boatScenery = createBoatScenery({ THREE, World: W, venue: f.venue || W.venues[W.ids[0]], baked: d.baked, clubInfo: scenery.info.club, preset, quality: { PRESETS }, registry: { make: makeBoat, preload: preloadClasses }, onWarn: m => { if (typeof console !== 'undefined') console.warn('[view3d] ' + m); } });
+        boatScenery = createBoatScenery({ THREE, World: W, venue: f.venue || W.venues[W.ids[0]], baked: d.baked, clubInfo: scenery.info.club, preset, quality: { PRESETS }, registry: { make: makeBoat, preload: preloadClasses, has: hasClass }, onWarn: m => { if (typeof console !== 'undefined') console.warn('[view3d] ' + m); } });
         if (nightK > 0.3) boatScenery.setNight(nightK);
         scene.add(boatScenery.group); parts.add(boatScenery);
       }
@@ -185,6 +187,8 @@ export function create(host, feed, opts) {
   function disposeScene() {
     sceneryGen++;
     for (const v of views.values()) disposeView(v);
+    for (const v of agentViews.values()) disposeView(v);
+    agentViews = new Map(); agLayersOn = false;
     if (layerHost) { layerHost.dispose(); layerHost = null; }
     if (marks) { marks.dispose(); marks = null; }
     if (boatScenery) { parts.remove(boatScenery); boatScenery.dispose(); boatScenery = null; }
@@ -211,35 +215,74 @@ export function create(host, feed, opts) {
     v.model.dispose();
   }
 
-  function boatView(b, isMe) {
-    let v = views.get(b);
+  // the view of one boat in a view map (the feed's boats: keyed by the boat; the scenery's agents: keyed by the agent, with the agent's own index for the crew's look)
+  function boatView(b, isMe, map, key, index) {
+    map = map || views; key = key || b;
+    let v = map.get(key);
     if (!v) {
-      v = { model: makeBoat(b, { isPlayer: isMe, index: views.size, sailor: isMe ? { profile: guardedProfile } : null }), wake: null, spray: null };
+      v = { model: makeBoat(b, { isPlayer: isMe, index: index !== undefined ? index : map.size, sailor: isMe ? { profile: guardedProfile } : null }), wake: null, spray: null };
       if (renderer.shadowMap.enabled) v.model.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
       scene.add(v.model.root);
-      views.set(b, v);
+      map.set(key, v);
     }
     return v;
   }
 
   // one boat: hull on the waves, sail from the physics, wake and spray at the presets that have them (all visual, nothing written back)
   const seaOut = { hs: 0, white: 0, dir: 0 };
-  function poseBoat(b, v, dt, t, dist) {
-    const m = v.model;
+  function poseBoat(b, v, dt, t, dist, ag) {   // ag: an agent's options { q: the quality its model reads, wake: the wake / spray are on at this distance }
+    const m = v.model, q = ag ? ag.q : preset, wm = ag && !ag.wake ? 'none' : preset.wake;
     m.root.visible = true;
     m.setGhost(!!b.ghost);
     if (m.setCrewMood && b.water != null) m.setCrewMood(b.capsized ? 'capsized' : (b.swamped || b.water > 0.05) ? 'swamped' : 'normal', b.water); // only boats that carry a `water` field (the RIB missions' dinghies): swamped sinks and turns the hull blue, capsized has the sailor in the water
     if (m.setCrewMood && b.wet != null && b.water == null) m.setCrewMood('wet', b.wet); // the Soslag duel: the wet meter 0..100 darkens the crew's clothes and the cockpit (boats/hboat.js)
     if (m.setNight) m.setNight(nightK); // the navigation lights show above night 0.3 (boats/navlights.js)
-    m.update(b, dt, { waves, t, isPlayer: b === feedMe, quality: preset, dist, night: nightK });
+    m.update(b, dt, { waves, t, isPlayer: b === feedMe, quality: q, dist, night: nightK });
     const sp = b.capsized ? 0 : b.speed, fx = Math.sin(b.heading), fy = -Math.cos(b.heading);
     const rib = !!(b.cls && b.cls.motor); // a power boat: the big wake with a prop-wash patch, spray from both bow tubes (M4)
-    if (preset.wake === 'none') { if (v.wake) { v.wake.dispose(); v.wake = null; } } else if (!v.wake) v.wake = createWake(scene, waves, rib ? { big: true } : undefined);
-    if (preset.wake !== 'ribbon+sprites') { if (v.spray) { v.spray.dispose(); v.spray = null; } } else if (!v.spray) v.spray = createSpray(scene);
+    if (wm === 'none') { if (v.wake) { v.wake.dispose(); v.wake = null; } } else if (!v.wake) v.wake = createWake(scene, waves, rib ? { big: true } : undefined);
+    if (wm !== 'ribbon+sprites') { if (v.spray) { v.spray.dispose(); v.spray = null; } } else if (!v.spray) v.spray = createSpray(scene);
     const len = (b.cls && b.cls.length) || 2.31, thr = rib ? Math.abs(b.throttle || 0) : 0;
     const planeK = rib ? (m.info && m.info.planeK ? m.info.planeK() : (b.planing ? 1 : 0)) : 0; // 0..1, eased by the model
     if (v.wake) v.wake.update(dt, t, { x: b.x, z: b.y, heading: b.heading, speed: sp, sternX: b.x - fx * len / 2, sternZ: b.y - fy * len / 2, size: 1 + 0.6 * planeK, wash: thr > 0.02 ? Math.min(1, 0.3 + thr) : 0 });
     if (v.spray) v.spray.update(dt, { white: waves.sample(b.x + fx * len / 2, b.y + fy * len / 2, seaOut).white, bowX: b.x + fx * len / 2, bowY: m.pose.heave + (rib ? 0.3 : 0.15), bowZ: b.y + fy * len / 2, fwdX: fx, fwdZ: fy, rx: -fy, rz: fx, speed: sp, slam: Math.min(1, m.slam), spread: rib ? 0.62 : 0.4, back: rib ? 0.9 : 0 });
+  }
+  // the scenery's agents (boat scenery B4a): sailing agents get a model through the private view map, motor / fish agents go to the vessels layer (agentLayers). Crewless first version: the model's own low model
+  // (sailors lod 0 and the low detail), the crews and their LOD come in B4b. Wake and spray near the camera only.
+  function agentQuality() {
+    if (agQualFor !== preset) { agQualFor = preset; agQual = Object.assign({}, preset, { aiDetail: 'low', sailors: { lod0: 0, lod1: 0, lod2: 0 } }); }
+    return agQual;
+  }
+  const agOpt = { q: null, wake: false };
+  function syncAgents(dt, t, cx, cz) {
+    const bs = boatScenery;
+    if (!bs || bs.disabled) { if (agentViews.size) { for (const v of agentViews.values()) { disposeView(v); scene.remove(v.model.root); } agentViews.clear(); } return; }
+    const L = bs.agents.list, gen = ++agGen, wl = preset.id === 'high' ? 160 : preset.id === 'med' ? 100 : 0;
+    agOpt.q = agentQuality();
+    for (let i = 0; i < L.length; i++) {
+      const a = L[i];
+      if (a.kind !== 'sail') continue;
+      let v = agentViews.get(a);
+      if (a.ghost) { if (v) { v.gen = gen; hideView(v); } continue; }
+      const dist = Math.hypot(a.b.x - cx, a.b.y - cz);
+      v = boatView(a.b, false, agentViews, a, a.seed & 0xffff); v.gen = gen; a.view = v.model;
+      agOpt.wake = wl > 0 && dist < (v.wake ? wl * 1.1 : wl);
+      poseBoat(a.b, v, dt, t, dist, agOpt);
+    }
+    for (const [a, v] of agentViews) if (v.gen !== gen) { disposeView(v); scene.remove(v.model.root); agentViews.delete(a); if (a.view === v.model) a.view = null; }
+  }
+  // the vessel agents as one more vessels layer of the layer host (a private list: the part's live array), added once the first one exists
+  function agentLayers(ls) {
+    const bs = boatScenery;
+    if (!bs || bs.disabled || (!agLayersOn && !bs.agents.vessels.length)) return ls;
+    agLayersOn = true; agLayer.list = bs.agents.vessels;
+    agLayers.length = 0; if (ls) for (let i = 0; i < ls.length; i++) agLayers.push(ls[i]);
+    agLayers.push(agLayer);
+    return agLayers;
+  }
+  function tagVessels() {   // the part counts the vessel models in the draw budget: hand it each element's view
+    const rec = layerHost && layerHost.instances.get(agLayer.key); if (!rec) return;
+    const live = rec.inst.live; if (live) for (let i = 0; i < live.length; i++) { const o = live[i]; o.el.view = o.view; }
   }
   // a stand-in for the player's model when `me` is a hidden anchor and the feed names no visible camera focus: just a pose for the camera
   const anchor = { root: new THREE.Object3D(), head: new THREE.Vector3(0, 1.2, 0), pose: { heave: 0 } };
@@ -362,8 +405,9 @@ export function create(host, feed, opts) {
     applySky(f.sky || null, dt, nightK);
     applyNight(nightK, f, me, mv);
     applyLantern(f.lantern || null, me, mv);
-    if (layerHost) layerHost.update(f.layers, t, dt, waves, f);
-    if (boatScenery) boatScenery.update(camera.position, t, dt, waves, f);
+    if (layerHost) layerHost.update(agentLayers(f.layers), t, dt, waves, f);
+    if (boatScenery) { camera.getWorldDirection(agFwd); boatScenery.update(camera.position, t, dt, waves, f, agFwd); syncAgents(dt, t, cx, cz); tagVessels(); }
+    else if (agentViews.size) syncAgents(dt, t, cx, cz);
     if (ocean.setVenue) ocean.setVenue(f.venue);
     if (marks && f.course) { marks.update(t, waves, f.wind.dir != null ? f.wind.dir : f.wind.base.dir, f.hud.nextMark()); if (preset.id === 'low') marks.beacon.visible = false; } // the beacon is high and med only (spec 11.2)
     if (poseOverride) {
@@ -488,7 +532,7 @@ export function create(host, feed, opts) {
     get preset() { return preset.id; },
     get probing() { return !!probe; },
     debug: {
-      get renderer() { return renderer; }, get scenery() { return scenery; }, get boatScenery() { return boatScenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get views() { return views; }, get layers() { return layerHost; }, get cam() { return cams; }, get hud() { return hud; }, get minimap() { return minimap; }, get waves() { return waves; }, get sky() { return { on: skyOn, dark: skyDark, flash: flash.level, bg: scene ? scene.backgroundIntensity : 1, sun: sun ? sun.intensity : 0, hemi: hemi ? hemi.intensity : 0, fog: scene ? scene.fog.color.getHex() : 0, fogDensity: scene ? scene.fog.density : 0, night: nightK, exposure: renderer.toneMappingExposure }; },
+      get renderer() { return renderer; }, get scenery() { return scenery; }, get boatScenery() { return boatScenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get views() { return views; }, get agentViews() { return agentViews; }, get layers() { return layerHost; }, get cam() { return cams; }, get hud() { return hud; }, get minimap() { return minimap; }, get waves() { return waves; }, get sky() { return { on: skyOn, dark: skyDark, flash: flash.level, bg: scene ? scene.backgroundIntensity : 1, sun: sun ? sun.intensity : 0, hemi: hemi ? hemi.intensity : 0, fog: scene ? scene.fog.color.getHex() : 0, fogDensity: scene ? scene.fog.density : 0, night: nightK, exposure: renderer.toneMappingExposure }; },
       /** The night preset's parts (tests): stars / moon / lantern as the scene holds them. */
       get night() { const N = nightObjs; return { k: nightK, live: nightLive, stars: !!(N && N.stars.visible), starCount: N ? N.stars.geometry.attributes.position.count : 0, moonLight: !!(N && N.moon.visible), moonIntensity: N ? N.moon.intensity : 0, lantern: lantern ? { sprite: lantern.sprite.visible, light: !!(lantern.light && lantern.light.visible), vignette: !!(lantern.vig && lantern.vig.style.display !== 'none'), pos: lantern.sprite.position.clone() } : null, skyNight: !!(sky && sky.night) }; },
       // fixed camera pose for tests and reference shots: {x, y, eye, tx, ty, th, fov} in game metres (y south), or null to release it
