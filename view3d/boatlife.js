@@ -120,7 +120,7 @@ export function createAgent(o) {
     wpt, wn: 0, wi: 0, tackSide: 1, mode: 'cruise', state: 'cruise',
     stateT: 0, tackT: 0, avoidT: 0, stuckT: 0, age: 0, seed, spawnN: n, view: null, ghost: false,
     // private (plain numbers; the record never grows after creation)
-    rs, minDepth: MIN_DEPTH[cls.id] || 2.5, ghostT: 0, inactiveT: 0, discT: 0, manT: 99, avoidSide: 0, avoidH: 0, avoidDec: 0, landSide: 1, hD: 0, holdH: 0, holdT: 0,
+    rs, minDepth: MIN_DEPTH[cls.id] || 2.5, ghostT: 0, inactiveT: 0, discT: 0, manT: 99, avoidSide: 0, avoidH: 0, avoidDec: 0, landSide: 1, hD: 0, holdH: 0, holdT: 0, fT: 0, farT: 0, fhPrev: 0,
     legX: 0, legY: 0, stuckX: 0, stuckY: 0, vcruise: 0, wander: 0, group: o.group || 0, leader: null, fBack: 0, fSide: 0, ghostWhy: '',
   };
   if (vessel) a.vcruise = cls.kn[0] + (cls.kn[1] - cls.kn[0]) * rnd(a);
@@ -168,6 +168,7 @@ function waypointOk(a, env, x, y, soft) {
     const dx = x - d.x, dy = y - d.y, rr = d.r + WPT_MARGIN;
     if (dx * dx + dy * dy < rr * rr) return false;
   }
+  if (pl) { const dx = x - pl.x, dy = y - pl.y, rr = (pl.r || R_PLAYER) + 20; if (dx * dx + dy * dy < rr * rr) return false; }   // not a mark the boat could only reach by dodging the player
   if (soft) return true;
   const m = REGIONS[a.region].margin * 0.5;
   return okPoint(a, env, x + m, y) && okPoint(a, env, x - m, y) && okPoint(a, env, x, y + m) && okPoint(a, env, x, y - m);
@@ -175,10 +176,11 @@ function waypointOk(a, env, x, y, soft) {
 /** Picks waypoint slot k: >= 150 m from the previous waypoint (and from the boat), validated; the seeded RNG only. Falls back to relaxed tries, then to the boat's own spot. */
 function pickWaypoint(a, env, k) {
   const r = REGIONS[a.region], b = a.b, w = a.wpt[k];
+  const mx = a.c.keel ? Math.min(250, 0.2 * (r.x1 - r.x0)) : 0, my = a.c.keel ? Math.min(250, 0.2 * (r.y1 - r.y0)) : 0;   // keelboats stay well inside the region: their beats are not squeezed against its invisible edge
   const prev = k > 0 ? a.wpt[k - 1] : a.wn > 0 ? a.wpt[a.wn - 1] : b;
   for (let tries = 0; tries < 24; tries++) {
     const soft = tries >= 12;
-    const x = r.x0 + (r.x1 - r.x0) * rnd(a), y = r.y0 + (r.y1 - r.y0) * rnd(a);
+    const x = r.x0 + mx + (r.x1 - r.x0 - 2 * mx) * rnd(a), y = r.y0 + my + (r.y1 - r.y0 - 2 * my) * rnd(a);
     const dp = Math.hypot(x - prev.x, y - prev.y), db = Math.hypot(x - b.x, y - b.y);
     if (dp < WPT_MIN_DIST * (tries < 18 ? 1 : 0.6) || db < WPT_MIN_DIST * 0.6) continue;
     if (!waypointOk(a, env, x, y, soft)) continue;
@@ -203,6 +205,7 @@ function initCourse(a, env) {
       sp = Math.min(a.c.polar(Math.abs(wrapPi(dir - h)), wf.speed > 0 ? wf.speed : 0), a.c.maxKn) * KT * SPEED_K * 0.8;
     }
     if (ld) { h = ld.b.heading; sp = ld.b.speed; }
+    if (a.kind !== 'vessel') { const wf2 = env.wind.at(b.x, b.y, _w) || _w; a.tackSide = wrapPi(wf2.dir - h) >= 0 ? 1 : -1; }   // the side it is already on
     b.heading = h; b.speed = sp; b.vx = Math.sin(h) * sp; b.vy = -Math.cos(h) * sp;
   }
   a.stuckX = b.x; a.stuckY = b.y;
@@ -257,7 +260,7 @@ function considerHazard(a, hx, hy, hvx, hvy, R, thr, isPlayer, pdx, pdy) {
   const rx = hx - b.x, ry = hy - b.y, d = Math.sqrt(rx * rx + ry * ry);
   if (d < 1.5 * R) _hazNear = true;
   const bvx = Math.sin(b.heading) * sp, bvy = -Math.cos(b.heading) * sp;
-  const c0 = cpa(rx, ry, hvx - bvx, hvy - bvy, AVOID_H);
+  const c0 = cpa(rx, ry, hvx - bvx, hvy - bvy, R === R_AGENT ? 25 : AVOID_H);   // a slow dinghy pair is looked at 25 s ahead, the player and the discs 40 s
   if (d >= R && c0 >= thr * R) return;
   if (!isPlayer && hvx === 0 && hvy === 0 && R !== R_AGENT && d < R * 1.06 && !_rimSet) { _rimSet = true; _rimH = Math.atan2(-rx, ry); }   // already on the rim of a mission disc: straight out
   const sev = Math.min(d, c0) / R;
@@ -299,7 +302,7 @@ function hazardScan(a, env, dir, ng, tws) {
   const pl = env.player, nC = env.nClear | 0, kc = env.keepClear;
   if (pl) {
     const pvx = pl.vx || 0, pvy = pl.vy || 0, ps = Math.sqrt(pvx * pvx + pvy * pvy);
-    const R = pl.r || R_PLAYER;
+    const R = (pl.r || R_PLAYER) * (ps < 0.3 ? 0.5 : 1);   // a player at rest is passed at half the distance: no dodging back and forth round a boat that goes nowhere (hard clear still frees 12 m)
     considerHazard(a, pl.x, pl.y, pvx, pvy, R, 1.1, true, ps > 0.1 ? pvx / ps : 0, ps > 0.1 ? pvy / ps : 1);
   }
   for (let i = 0; i < nC; i++) {
@@ -415,14 +418,21 @@ function stepSailCore(a, dt, env) {
     tx = ld.b.x - fx * a.fBack + Math.cos(lh) * a.fSide; ty = ld.b.y - fy * a.fBack + Math.sin(lh) * a.fSide;
     slotD = Math.hypot(tx - b.x, ty - b.y);
     if (okPoint(a, env, tx + ld.b.vx * 3.5, ty + ld.b.vy * 3.5)) { tx += ld.b.vx * 3.5; ty += ld.b.vy * 3.5; }   // steer to where the slot will be, not to where it is (no slalom behind the leader)
+    // a slot behind a shore (the line to it runs into land, or the heading had to bend, for > 3 s): follow the leader's own course (water, validated) until the slot is reachable again; a follower > 80 m behind for 20 s leaves the group
+    { const L = Math.max(25, 3 * b.speed) + 15, sd = slotD > 1 ? slotD : 1, px = b.x + (tx - b.x) / sd * L, py = b.y + (ty - b.y) / sd * L;
+      if (!okPoint(a, env, px, py) || a.fhPrev > 0) a.fT += dt; else a.fT = a.fT > 2 * dt ? a.fT - 2 * dt : 0;
+      if (slotD > 80) a.farT += dt; else a.farT = 0; }
+    if (a.farT > 20) { a.leader = null; a.wn = 0; a.fT = 0; a.farT = 0; return stepSailCore(a, dt, env); }
+    if (a.fT > 3 && ld.wn > 0) { tx = ld.wpt[ld.wi].x; ty = ld.wpt[ld.wi].y; }
   } else { tx = a.wpt[a.wi].x; ty = a.wpt[a.wi].y; }
   let dx = tx - b.x, dy = ty - b.y;
-  if (!ld && dx * dx + dy * dy < WPT_REACH * WPT_REACH) {
+  const pl = env.player, dd = dx * dx + dy * dy;
+  if (!ld && (dd < WPT_REACH * WPT_REACH || (pl && dd < 250 * 250 && Math.hypot(tx - pl.x, ty - pl.y) < (pl.r || R_PLAYER)))) {   // reached, or the player has come to sit on it: the next one
     pickWaypoint(a, env, a.wi); a.wi = (a.wi + 1) % a.wn; a.legX = b.x; a.legY = b.y;
     tx = a.wpt[a.wi].x; ty = a.wpt[a.wi].y; dx = tx - b.x; dy = ty - b.y;
   }
   const dist = ld ? slotD : Math.sqrt(dx * dx + dy * dy);
-  const bearing = ld && slotD < 6 ? ld.b.heading : Math.atan2(dx, -dy);   // a follower inside its slot deadband holds the leader's heading; speed closes the gap
+  const bearing = ld && slotD < 6 && a.fT <= 3 ? ld.b.heading : Math.atan2(dx, -dy);   // a follower inside its slot deadband holds the leader's heading; speed closes the gap
   const tb = Math.abs(wrapPi(dir - bearing));
   // mode with hysteresis
   const ng = cls.noGo;
@@ -434,9 +444,9 @@ function stepSailCore(a, dt, env) {
   a.stateT += dt; a.manT += dt; if (a.avoidDec > 0) a.avoidDec -= dt;
   hazardScan(a, env, dir, ng, tws);
   const la = lookAhead(a, env, 15);
-  const canMan = !_hazNear && a.manT > 15 && tws > 0.5;      // 15 s between tacks / gybes, except to get off a lee shore (canLand)
-  const pinned = a.stuckT > 2 && b.speed < 0.4;      // pinned against a shore / the region edge: the only way out is a tack, even next to a hazard
-  const canLand = (!_hazNear || pinned) && a.manT > 6 && tws > 0.5;
+  const canMan = !_hazNear && a.manT > (cls.keel ? 45 : 15) && tws > 0.5 && (b.speed > cls.uRef * 0.6 || a.stuckT > 2);      // 15 s between tacks / gybes, except to get off a lee shore (canLand)
+  const pinned = a.stuckT > 2 && b.speed < 0.4;      // pinned against a shore / the region edge: the only way out is a tack, even next to a hazard (as is a boat on the rim of a mission disc whose way out lies across the wind: _rimSet)
+  const canLand = (!_hazNear || pinned || _rimSet) && a.manT > (pinned ? 6 : 12) && tws > 0.5 && (b.speed > cls.uRef * 0.6 || pinned);   // never begin a tack without way on: it would end in irons
   // lateral offset from the rhumb line (leg start -> target)
   let lat = 0;
   { const lx = tx - a.legX, ly = ty - a.legY, ll = Math.sqrt(lx * lx + ly * ly) || 1; lat = (lx * (b.y - a.legY) - ly * (b.x - a.legX)) / ll; }
@@ -463,6 +473,7 @@ function stepSailCore(a, dt, env) {
     if (a.state !== 'tack' && a.state !== 'gybe') {
       _urgent = _hazAct && _hazScore < 0.8;
       // sticky detour: a heading that had to be bent round land / shallows is kept for 4 s, so the bow does not flip between the wanted bearing and the detour every few seconds
+      const hW = hD;   // the wanted heading before any detour is applied
       if (a.holdT > 0) { a.holdT -= dt; if (!_hazAct && a.avoidT <= 0) hD = a.holdH; }
       if (ng > 0) hD = clampNoGo(a, hD, dir);
       hD = freeHeading(a, env, hD, dir, ng); if (_fhOff !== 0) { speedK = Math.min(speedK, 0.75); if (a.holdT <= 0) { a.holdH = hD; a.holdT = 4; } else a.holdH = hD; }
@@ -472,8 +483,13 @@ function stepSailCore(a, dt, env) {
       if (ng > 0 && a.state !== 'tack' && a.state !== 'gybe' && !_urgent) {
         const sc = twa !== 0 ? (twa > 0 ? 1 : -1) : a.tackSide, twaD = wrapPi(dir - hD), u = twa + wrapPi(twaD - twa);
         const hD0 = hD;
-        if (twa * u < 0) { if (Math.abs(twaD) < PI / 2 || Math.abs(twa) < PI / 2) hD = dir - sc * (ng + 3 * D2R); else hD = dir - sc * 165 * D2R; }
+        if (twa * u < 0) {
+          if (Math.abs(twaD) < PI / 2 || Math.abs(twa) < PI / 2) hD = dir - sc * (ng + 3 * D2R); else hD = dir - sc * 165 * D2R;
+        }
         else if (Math.abs(u) > PI || Math.abs(twaD) > 165 * D2R) hD = dir - sc * 165 * D2R;
+        // the wanted heading lies across the wind (a cruise leg, a follower's slot): that takes a proper tack / gybe, not a boat parked at the edge of the no-go zone or on a 165 degree run
+        { const uW = twa + wrapPi(wrapPi(dir - hW) - twa);
+          if ((twa * uW < 0 || Math.abs(uW) > PI) && (canMan || (_rimSet && canLand)) && (a.mode === 'cruise' || ld || _rimSet)) beginManeuver(a, Math.abs(twa) < PI / 2 ? 'tack' : 'gybe', dir); }
         if (hD !== hD0 && a.holdT <= 0 && cls.keel) { a.holdH = hD; a.holdT = 3; }   // the clamped heading is kept for 3 s too, keelboats only (no sawing along the edge of the no-go zone)
         // the clamped heading runs into land / the region edge while the wanted one was free: the only way out is a proper tack or gybe
         if (hD !== hD0 && canLand && !clearAhead(a, env, hD)) beginManeuver(a, Math.abs(twa) < PI / 2 ? 'tack' : 'gybe', dir);
@@ -481,7 +497,8 @@ function stepSailCore(a, dt, env) {
     }
   }
   // in irons (head to wind and nearly stopped): fall off to the closer side before anything else, the bow is blown off (physics.js does the same)
-  const irons = ng > 0 && ang < ng && b.speed < cls.uRef * 0.7 && tws > 1;
+  const inMan = (a.state === 'tack' || a.state === 'gybe');   // a manoeuvre that has begun is finished (its own timeout, tackT x 3 + 6 s, bounds it): irons would blow the bow back and the next tack would begin 6 s later
+  const irons = !inMan && ng > 0 && ang < ng && b.speed < cls.uRef * 0.7 && tws > 1;
   if (irons) { const sd = twa !== 0 ? (twa > 0 ? 1 : -1) : a.tackSide; hD = dir - sd * (ng + 8 * D2R); a.tackSide = sd; }
   // steering
   const err = wrapPi(hD - b.heading);
@@ -496,6 +513,7 @@ function stepSailCore(a, dt, env) {
   if (ld) tgtMs *= clamp(0.82 + (dist - 14) / 60, 0.7, 1.18);
   tgtMs *= speedK;
   b.speed += (tgtMs - b.speed) * approach(dt, tgtMs > b.speed ? cls.accelT : cls.decelT);
+  a.fhPrev = a.state === 'tack' || a.state === 'gybe' ? 0 : _fhOff;
   poseSail(a, dt, tws, dir);
 }
 

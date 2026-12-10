@@ -2530,6 +2530,7 @@ async function partA() {
       env.others = agents; env.nOthers = agents.length;
       let minRatio = 1e9, outside = 0, onLand = 0, steps = 0, ghosts = 0, moved = 0, nextN = 100, maneuvers = 0, nearManeuvers = 0; const why = {};
       const start = agents.map(a => ({ x: a.b.x, y: a.b.y }));
+      const avd = new Map();   // per agent id: [steps, steps in 'avoid']
       const wag = new Map();   // per agent id: { h, d, quiet, rev, keel, fol } sampled every 0.5 s
       let wagT = 0;
       const rng = { s: 777 }, sp = { x: 0, y: 0, heading: 0 };
@@ -2543,15 +2544,17 @@ async function partA() {
           if ((a.state === 'tack' || a.state === 'gybe') && was !== 'tack' && was !== 'gybe') {   // 10.3: never begun within 1.5 x radius of a hazard
             maneuvers++;
             let near = Math.hypot(a.b.x - fx.player.x, a.b.y - fx.player.y) < 1.5 * 70;
-            for (let k = 0; k < env.nClear; k++) { const d = env.keepClear[k]; if (Math.abs(d.x - fx.player.x) < 0.5 && Math.abs(d.y - fx.player.y) < 0.5) continue; if (Math.hypot(a.b.x - d.x, a.b.y - d.y) < 1.5 * d.r) near = true; }
+            for (let k = 0; k < env.nClear; k++) { const d = env.keepClear[k]; if (Math.abs(d.x - fx.player.x) < 0.5 && Math.abs(d.y - fx.player.y) < 0.5) continue; const dd = Math.hypot(a.b.x - d.x, a.b.y - d.y); if (dd < 1.5 * d.r && dd >= 1.06 * d.r) near = true; }   // on the rim of a mission disc (< 1.06 r) the way out may lie across the wind: that tack / gybe is allowed (the alternative is a ghost)
             if (near && a.b.speed >= 0.6) nearManeuvers++;   // a boat pinned against the shore (< 0.4 m/s for 2 s) may tack out even next to a disc
           }
-          if (a.ghost) {   // an emergency: respawn elsewhere (10.3) as the part does, counted
-            ghosts++; why[a.ghostWhy + ' ' + a.cls] = (why[a.ghostWhy + ' ' + a.cls] || 0) + 1;
+          if (a.ghost) {   // an emergency: respawn elsewhere (10.3) as the part does, counted once (a ghost that finds no spawn point stays in its place)
+            if (a.counted) continue;
+            a.counted = true; ghosts++; why[a.ghostWhy + ' ' + a.cls] = (why[a.ghostWhy + ' ' + a.cls] || 0) + 1;
             if (BL.spawnPoint({ region: 'bay', classId: a.cls, preset: 'high', rng }, env, sp)) { const na = BL.createAgent({ classId: a.cls, region: 'bay', n: nextN++, slot: i, x: sp.x, y: sp.y, heading: sp.heading }); agents[i] = na; }
             continue;
           }
           steps++;
+          { let v = avd.get(a.id); if (!v) avd.set(a.id, v = [0, 0]); v[0]++; if (a.state === 'avoid') v[1]++; }
           if (a.kind === 'sail') { let w = wag.get(a.id); if (!w) wag.set(a.id, w = { h: a.b.heading, d: 0, calm: true, rev: 0, keel: !!a.c.keel, fol: !!a.leader, t: 0 }); if (a.state === 'tack' || a.state === 'gybe' || a.state === 'avoid') w.calm = false; }
           const x = a.b.x, y = a.b.y;
           if (x < bay.x0 || x > bay.x1 || y < bay.y0 || y > bay.y1) outside++;
@@ -2566,10 +2569,12 @@ async function partA() {
       { let revK = 0, revD = 0, revF = 0, tK = 0, tD = 0, tF = 0; for (const w of wag.values()) { const mn = w.t / 60; if (w.fol) { revF += w.rev; tF += mn; } else if (w.keel) { revK += w.rev; tK += mn; } else { revD += w.rev; tD += mn; } }
         const rK = tK ? revK / tK : 0, rD = tD ? revD / tD : 0, rF = tF ? revF / tF : 0;
         ok(rK <= 0.5 && rD <= 1 && rF <= 1, 'R4 B1c ' + fx.name + ': no bow wagging outside tack / gybe / avoid: heading reversals > 1.5 deg per 0.5 s per minute: keelboats ' + rK.toFixed(2) + ' (<= 0.5), dinghies ' + rD.toFixed(2) + ' (<= 1), Optimist followers ' + rF.toFixed(2) + ' (<= 1)'); }
+      { let worst = 0, worstId = ''; for (const [id, v] of avd) if (v[0] >= 300 && v[1] / v[0] > worst) { worst = v[1] / v[0]; worstId = id; }
+        console.log('R4 B1c ' + fx.name + ': worst share of time in avoid ' + (worst * 100).toFixed(1) + ' % (' + worstId + '; the fixture discs crowd the bay, the cap is tested on the open bay below)'); }
       agents.forEach((a, i) => { if (!a.ghost) moved += Math.hypot(a.b.x - (start[i] ? start[i].x : a.b.x), a.b.y - (start[i] ? start[i].y : a.b.y)); });
       ghostsAll += ghosts; spawnedAll += agents.length;
       ok(minRatio >= 0.9 && outside === 0 && onLand === 0 && steps > 1000, 'R4 B1c ' + fx.name + ': 600 s x ' + agents.length + ' agents (' + steps + ' steps): never inside a disc (min ' + minRatio.toFixed(2) + ' r, >= 0.9), never outside the region (' + outside + '), never on land (' + onLand + '), ' + ghosts + ' emergency ghosts ' + JSON.stringify(why) + ', ' + env.nClear + ' discs');
-      ok(nearManeuvers === 0, 'R4 B1c ' + fx.name + ': no tack or gybe begun within 1.5 x radius of a hazard unless pinned against the shore (' + maneuvers + ' manoeuvres)');
+      ok(nearManeuvers === 0, 'R4 B1c ' + fx.name + ': no tack or gybe begun within 1.5 x radius of a hazard unless pinned against the shore or on the rim of a disc (' + maneuvers + ' manoeuvres)');
       ok(agents.some(a => a.kind === 'sail' && a.b.distanceSailed > 600), 'R4 B1c ' + fx.name + ': the boats really sail (longest run ' + Math.round(Math.max(...agents.map(a => a.b.distanceSailed))) + ' m in 600 s)');
     }
     ok(ghostsAll <= 2, 'R4 B1c: emergency ghosts over the four 600 s fixtures: ' + ghostsAll + ' of ' + spawnedAll + ' agents (<= 2: a ghost is a rare emergency, not a mechanism)');
@@ -2676,6 +2681,48 @@ async function partA() {
       for (let t = 0; t < 400; t += 1 / 3) { for (const g of grp) BL.stepAgent(g, 1 / 3, genv); if (t > 60 && !grp[0].ghost) for (const f of grp.slice(1)) if (!f.ghost) { const gp = Math.hypot(f.b.x - grp[0].b.x, f.b.y - grp[0].b.y); maxGap = Math.max(maxGap, gp); gaps.push(gp); } }
       gaps.sort((p, q) => p - q); const med = gaps[gaps.length >> 1] || 0;
       ok(!grp[0].ghost && maxGap < 130 && med < 40,  'R4 B1c group: followers stay with the leader over 400 s (median gap ' + med.toFixed(0) + ' m, max ' + maxGap.toFixed(0) + ' m; a loose pursuit)');
+      // a stationary player in an open bay: nobody dodges for long (review: dinghies spent 25-39 % of the time in 'avoid' on a 6 s dodge heading)
+      { let worst = 0, worstId = '', shown = '', sum = 0, nAg = 0; const pl0 = { x: 0, y: -330, vx: 0, vy: 0 };
+        for (const wd of [225, 270]) {
+          const wnd = { at(x, y, out) { out.dir = wd * Math.PI / 180 + 0.1 * Math.sin(x / 300); out.speed = 8 + 2 * Math.sin(y / 200 + x / 500); return out; } };
+          const oe = { wind: wnd, isWater, keepClear: [], nClear: 0, camera: cam, forward: fwd, player: pl0, others: [], nOthers: 0, regionActive: true };
+          const ag = population({}, oe, 'high', 50); oe.others = ag; oe.nOthers = ag.length;
+          const cnt = ag.map(() => [0, 0]);
+          for (let t = 0; t < 900; t += DT) for (let i = 0; i < ag.length; i++) { const q = ag[i]; if (q.ghost) continue; BL.stepAgent(q, DT, oe); if (!q.ghost) { cnt[i][0]++; if (q.state === 'avoid') cnt[i][1]++; } }
+          ag.forEach((q, i) => { const f = cnt[i][0] > 300 ? cnt[i][1] / cnt[i][0] : 0; shown += ' ' + q.cls + ' ' + (f * 100).toFixed(0); sum += f; nAg++; if (f > worst) { worst = f; worstId = q.cls + ' ' + wd; } });
+        }
+        console.log('R4 B1c avoid share in an open bay with a stationary player (%):' + shown);
+        ok(worst < 0.25 && sum / nAg < 0.15, 'R4 B1c avoid: with a stationary player in the open bay the mean share of 900 s in avoid is ' + (sum / nAg * 100).toFixed(1) + ' % (< 15) and the worst agent ' + (worst * 100).toFixed(1) + ' % (< 25, ' + worstId + '; was 25-39 % per dinghy, from waypoints beside the player and its 70 m disc)'); }
+      // training groups across winds and starts (review: followers jammed against a shore tacked every 6 s without turning and the group fell apart)
+      { const starts = [[0, -300], [150, -500], [-80, -250], [-120, -400], [140, -700]], ivAll = [], gapAll = []; let n = 0, bad = '', tackless = 0, minIv = 1e9, detached = 0, fake = 0, triples = 0;
+        for (const wd of [225, 270, 200]) for (const [sx, sy] of starts) {
+          const wnd = { at(x, y, out) { out.dir = wd * Math.PI / 180 + 0.1 * Math.sin(x / 300); out.speed = 8 + 2 * Math.sin(y / 200 + x / 500); return out; } };
+          const g = BL.createGroup({ classId: 'opti', region: 'bay', n: 40, slot: n++, x: sx, y: sy, heading: 0 }, 2);
+          const ge = { wind: wnd, isWater, keepClear: [], nClear: 0, camera: cam, player: null, others: g, nOthers: 3, regionActive: true };
+          const last = [-1e9, -1e9], prev = ['', ''], hist = [[], []], sgn0 = [0, 0];
+          for (let t = 0; t < 900; t += DT) {
+            for (const q of g) BL.stepAgent(q, DT, ge);
+            for (let i = 0; i < 2; i++) {
+              const f = g[i + 1]; if (f.ghost) continue;
+              if ((f.state === 'tack' || f.state === 'gybe') && prev[i] !== f.state) {
+                if (last[i] > -1e8) { ivAll.push(t - last[i]); minIv = Math.min(minIv, t - last[i]); }
+                last[i] = t; hist[i].push(t);
+                const h = hist[i]; if (h.length >= 3 && h[h.length - 1] - h[h.length - 3] < 30) triples++;
+                sgn0[i] = Math.sign(f.b.twa);
+              }
+              if ((prev[i] === 'tack' || prev[i] === 'gybe') && f.state !== prev[i] && Math.sign(f.b.twa) === sgn0[i]) tackless++;   // a manoeuvre that ended on the side it began on: the heading never crossed the wind
+              prev[i] = f.state;
+              if (t > 60 && f.leader && !g[0].ghost) gapAll.push(Math.hypot(f.b.x - g[0].b.x, f.b.y - g[0].b.y));
+            }
+          }
+          for (let i = 1; i < 3; i++) { if (g[i].ghost) bad += ' ghost(' + wd + ',' + sx + ',' + sy + ')'; if (!g[i].leader) detached++; }
+        }
+        ivAll.sort((p, q) => p - q); gapAll.sort((p, q) => p - q);
+        const ivMed = ivAll.length ? ivAll[ivAll.length >> 1] : 1e9, gMed = gapAll[gapAll.length >> 1], g95 = gapAll[Math.floor(gapAll.length * 0.95)];
+        console.log('R4 B1c group matrix: ' + n + ' starts, ' + ivAll.length + ' follower manoeuvre intervals (median ' + ivMed.toFixed(0) + ' s, min ' + minIv.toFixed(0) + ' s), gap median ' + gMed.toFixed(0) + ' m, p95 ' + g95.toFixed(0) + ' m, ' + detached + ' detached, ' + triples + ' times three manoeuvres within 30 s, ' + tackless + ' that never crossed the wind');
+        ok(n === 15 && ivMed >= 20 && minIv >= 10, 'R4 B1c group matrix: over 3 winds x 5 starts (3 near a shore) x 900 s, follower tack / gybe intervals have median ' + ivMed.toFixed(0) + ' s (>= 20) and none under ' + minIv.toFixed(0) + ' s (>= 10)');
+        ok(gMed < 40 && g95 < 130 && detached === 0 && !bad, 'R4 B1c group matrix: follower gap to the leader median ' + gMed.toFixed(0) + ' m (< 40), p95 ' + g95.toFixed(0) + ' m (< 130), no follower detached or ghosted (' + detached + ')' + bad);
+        ok(tackless === 0, 'R4 B1c group matrix: every follower tack / gybe ends on the other side of the wind (' + tackless + ' that did not, ' + triples + ' bursts of three in 30 s reported)'); }
       // motor and fish (Sound): cruise 4-6 m/s, wander, water, region
       const sound = BL.REGIONS.sound, venv = { wind, isWater, keepClear: [], nClear: 0, camera: { x: 2000, y: -1450 }, player: null, others: [], nOthers: 0, regionActive: true };
       const mo = BL.createAgent({ classId: 'motor', region: 'sound', n: 40, x: 2000, y: -1500, heading: 1 }), fi = BL.createAgent({ classId: 'fish', region: 'sound', n: 41, x: 2200, y: -1300, heading: 2 });
