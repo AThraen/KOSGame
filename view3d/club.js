@@ -5,7 +5,7 @@
 // Frames: club frame (u, v) = along / across the clubhouse (rot degrees), v < 0 is the front (north, towards the slip and the water);
 // game (x, y) -> three (X = x, Z = y); a Buf with `.m` set takes its coordinates in a local frame (x, y up, z) placed in the world.
 import * as THREE from './vendor/three.module.min.js';
-import { buildHullGeometry } from './boats/opti.js';
+import { createStatics, GROUND_Y as SG } from './boats/static.js';
 
 const UP = [0, 1, 0], DOWN = [0, -1, 0];
 const GY = 0.1; // ground level in a frame whose y = 0 is BASE (land top - 0.1 m)
@@ -566,11 +566,6 @@ export function createClub(ctx) {
 
     // dinghy park: north of the shed row (v ~ -29), a wooden fence on the south side, rows of dinghies on trolleys with masts
     const park = { u0: -22, u1: 24, v0: -47, v1: -33 };
-    const hullG = own(buildHullGeometry(false)); hullG.scale(1, 1, 1);
-    const trolG = new Buf(false), mastG = new Buf(false);
-    frameBox(trolG, -0.4, 0.4, 0.15, 0.2, -0.95, 0.95, C(0x4e5359));     for (const sx of [-0.5, 0.5]) for (let a = 0; a < 8; a++) { const a0 = a * 0.785, a1 = (a + 1) * 0.785; trolG.quad([sx, 0.17 + Math.sin(a0) * 0.17, 0.05 + Math.cos(a0) * 0.17], [sx, 0.17 + Math.sin(a1) * 0.17, 0.05 + Math.cos(a1) * 0.17], [sx + 0.07 * Math.sign(sx), 0.17 + Math.sin(a1) * 0.17, 0.05 + Math.cos(a1) * 0.17], [sx + 0.07 * Math.sign(sx), 0.17 + Math.sin(a0) * 0.17, 0.05 + Math.cos(a0) * 0.17], [Math.sign(sx), 0, 0], C(0x1c1c1e)); }
-    frameBox(trolG, -0.3, 0.3, 0.2, 0.34, -0.8, -0.5, C(0x4b5056)); frameBox(trolG, -0.3, 0.3, 0.2, 0.34, 0.5, 0.8, C(0x4b5056));
-    cyl(mastG, 0, 0, 0.0, 2.6, 0.028, 5, C(0xcfd3d6), false); frameBox(mastG, -0.02, 0.02, 0.62, 0.66, 0.05, 1.8, C(0xb9bec2)); frameBox(mastG, -0.07, 0.07, 0.66, 0.78, 0.1, 1.75, C(0xe6e2d4)); // mast, boom and the furled sail on it
     const slots = [], rows = 4, pitchU = 2.75, pitchV = 2.65;
     for (let rI = 0; rI < rows; rI++) for (let c = 0; ; c++) {
       const u = park.u0 + 1.6 + c * pitchU, v = park.v0 + 1.6 + rI * pitchV; if (u > park.u1 - 1.2) break;
@@ -578,29 +573,107 @@ export function createClub(ctx) {
       const j = hash2(x, y); if (j < 0.1) continue; // a few gaps
       slots.push({ u, v, x, y, j, zest: j > 0.78 });
     }
+    // ---- the boats (B3): boats/static.js models, one merged geometry per variant (hull + fittings), trolleys and racks as pieces; the shared tint material
+    const statics = createStatics(); own({ dispose: () => statics.dispose() });
+    const boatSlots = info.boatSlots = { statics: [], moorings: [], racks: [], groups: ['park', 'slipRamp'], park: { u0: park.u0, u1: park.u1, v0: park.v0, v1: park.v1 } };
+    const ZERO = new Float32Array(16); ZERO[15] = 1;
+    /** A hideable static boat or rack: `parts` = the instances it owns ({mesh, idx, base}); setHidden writes a zero-scale matrix (or the base one back) and flags the mesh. */
+    const staticRec = (grp, id, x, y, heading, L, B) => {
+      const rec = { id, grp, x, y, heading, L, B, boat: { L, B }, parts: [], hidden: false,
+        setHidden(h) { h = !!h; if (h === rec.hidden) return; rec.hidden = h; for (const p of rec.parts) { p.mesh.instanceMatrix.array.set(h ? ZERO : p.base, p.idx * 16); p.mesh.instanceMatrix.needsUpdate = true; } } };
+      boatSlots.statics.push(rec); return rec;
+    };
+    const attach = (rec, mesh, idx) => { rec.parts.push({ mesh, idx, base: Float32Array.from(mesh.instanceMatrix.array.subarray(idx * 16, idx * 16 + 16)) }); };
     // sort nearest the clubhouse first so the preset's count keeps the useful ones
     slots.sort((a, b) => Math.hypot(a.x - club.x, a.y - club.y) - Math.hypot(b.x - club.x, b.y - club.y));
     // white / pale hulls with the odd blue or red accent (a park of club boats is mostly white from above)
     const HULL = [0xf2f4f6, 0xe9ecef, 0xf5f5f0, 0xe4e8ec, 0xf2f4f6, 0xdfe8f0, 0xf2f4f6, 0xeceff2, 0xd8e4f2, 0xf2f4f6, 0xe9ecef, 0xcfdcec];
     const hullColor = j => j > 0.955 ? 0x2d6fd0 : j > 0.915 ? 0xd23a2c : HULL[Math.floor(j * 977) % HULL.length];
-    /** Instanced hulls + trolleys + masts for a list of {x, y, j, zest, yaw?}; name suffix keeps the meshes apart. */
-    addDinghies = (list, suffix, high, med) => {
+    boatSlots.hullColor = hullColor;
+    const EY = new THREE.Euler(0, 0, 0, 'YXZ'), TROLLEY_Y = -SG.trolley;   // the hull origin stands this far above the ground on a trolley (the wheels reach -0.43 below it)
+    /** Registers an InstancedMesh of the boats: shared material, white tint unless colours are given, thinned by preset through `ord` (indices into the source list, increasing). */
+    const instMesh = (kind, variant, name, n, colors) => {
+      const im = new THREE.InstancedMesh(statics.full(kind, variant), statics.material, n);
+      im.name = name; im.userData.cull = true; im.castShadow = false; im.receiveShadow = false;
+      for (let k = 0; k < n; k++) im.setColorAt(k, colors ? colors[k] : WHITE);
+      group.add(im); tiered.push({ obj: im, tier: 'prop' });
+      return im;
+    };
+    const finish = im => { im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; };
+    /** Instanced boats on trolleys for a list of {x, y, j, zest, yaw?, gy?}: Optimists (rigged: mast + furled sail, or covered) and Zests, each on a trolley; name suffix keeps the meshes apart;
+     *  opts.grp is the policy group of the hideable records ('park' or 'slipRamp'). */
+    addDinghies = (list, suffix, high, med, opts) => {
       if (!list.length) return;
-      const hullM = matStd({ roughness: 0.5, side: THREE.DoubleSide }), hI = new THREE.InstancedMesh(hullG, hullM, list.length), tI = new THREE.InstancedMesh(own(trolG.geometry()), stdMat({ roughness: 0.7 }), list.length), mI = new THREE.InstancedMesh(own(mastG.geometry()), stdMat({ roughness: 0.4, metalness: 0.5 }), list.length);
-      hI.name = 'dinghies' + suffix; tI.name = 'dinghy-trolleys' + suffix; mI.name = 'dinghy-masts' + suffix;
+      const grp = (opts && opts.grp) || 'park', N = list.length;
+      const kindOf = s => (s.zest ? 'zest' : hash2(s.x * 1.7, s.y * 0.3) < 0.35 ? 'fit' : 'opti');
+      const sets = { opti: [], fit: [], zest: [] };
+      list.forEach((s, k) => sets[kindOf(s)].push(k));
+      const defs = { opti: ['opti', 0, 'dinghies-opti'], fit: ['opti', 2, 'dinghies-opti-fit'], zest: ['zest', 0, 'dinghies-zest'] };
+      const trol = instMesh('trolley', 0, 'dinghy-trolleys' + suffix, N, null);
+      const meshes = [], recs = list.map((s, k) => {
+        const yaw = s.yaw !== undefined ? s.yaw : -club.rot * Math.PI / 180 + 1.5708 + (s.j - 0.5) * 0.12;
+        const rec = staticRec(grp, grp + ':' + suffix + k, s.x, s.y, -yaw, s.zest ? 3.9 : 2.6, 1.3); rec.zest = !!s.zest; rec.ground = s.gy !== undefined ? s.gy : BASE + GY;
+        return rec;
+      });
+      const cols = {}; for (const key in sets) cols[key] = sets[key].map(k => C(hullColor(list[k].j)));
+      for (const key in sets) {
+        if (!sets[key].length) continue;
+        const [kind, variant, nm] = defs[key], im = instMesh(kind, variant, nm + suffix, sets[key].length, cols[key]);
+        sets[key].forEach((k, q) => {
+          const s = list[k], yaw = -recs[k].heading, gy = recs[k].ground + TROLLEY_Y;
+          EY.set(s.pitch || 0, yaw, 0); Q4.setFromEuler(EY); P4.set(s.x, gy, s.y); S4.set(1, 1, 1); M4.compose(P4, Q4, S4); im.setMatrixAt(q, M4);
+          attach(recs[k], im, q);
+        });
+        finish(im); meshes.push({ mesh: im, ord: sets[key] });
+      }
       list.forEach((s, k) => {
-        const yaw = s.yaw !== undefined ? s.yaw : -club.rot * Math.PI / 180 + 1.5708 + (s.j - 0.5) * 0.12, sc = s.zest ? 1.1 : 1;
-        E4.set(0, yaw, 0); Q4.setFromEuler(E4); P4.set(s.x, GY + BASE + 0.45, s.y); S4.set(sc, sc, sc); M4.compose(P4, Q4, S4); hI.setMatrixAt(k, M4);
-        P4.set(s.x, BASE + GY, s.y); S4.set(1, 1, 1); M4.compose(P4, Q4, S4); tI.setMatrixAt(k, M4);
-        // masts stand in the boat, a little forward
-        const fw = new THREE.Vector3(0, 0, -0.8).applyQuaternion(Q4); P4.set(s.x + fw.x, BASE + GY + 0.55, s.y + fw.z); S4.set(1, 1, 1); M4.compose(P4, Q4, S4); mI.setMatrixAt(k, M4);
-        hI.setColorAt(k, C(hullColor(s.j)));
+        const yaw = -recs[k].heading, gy = recs[k].ground + TROLLEY_Y;
+        EY.set(s.pitch || 0, yaw, 0); Q4.setFromEuler(EY); P4.set(s.x, gy, s.y); S4.set(s.zest ? 1.2 : 1, 1, s.zest ? 1.5 : 1); M4.compose(P4, Q4, S4); trol.setMatrixAt(k, M4); trol.setColorAt(k, WHITE);
+        attach(recs[k], trol, k);
         placements.push({ kind: 'dinghy', x: s.x, z: s.y });
       });
-      for (const im of [hI, tI, mI]) { im.instanceMatrix.needsUpdate = true; im.userData.cull = true; group.add(im); tiered.push({ obj: im, tier: 'prop' }); counted.push({ mesh: im, total: list.length, high: high || 1, med: med || 0.5 }); own(im.material); }
-      if (hI.instanceColor) hI.instanceColor.needsUpdate = true;
-      info.dinghies += list.length;
+      finish(trol); meshes.push({ mesh: trol, ord: list.map((s, k) => k) });
+      for (const m of meshes) counted.push({ mesh: m.mesh, total: m.ord.length, ord: m.ord, of: N, high: high || 1, med: med || 0.5 });
+      info.dinghies += N;
     };
+    // ---- two steel racks of keel-up Optimists along the park's fence side (3 tiers, 8 m, 5 boats a tier); they replace only the trolley slots they would collide with
+    {
+      const RACK_BAYS = 5, BAY = 1.6, TIER = 0.7, TIERS = 3, RL = RACK_BAYS * BAY, RD = 2.5, vR = park.v1 - 1.9;
+      const ux = F.world(1, 0), u0w = F.world(0, 0), uvx = ux[0] - u0w[0], uvz = ux[1] - u0w[1], yawR = Math.atan2(-uvz, uvx);   // local +X along the club's u axis
+      const racks = [];
+      for (const uc of [-11.5, 5.5]) {
+        const cs = [[-RL / 2, -RD / 2], [RL / 2, -RD / 2], [RL / 2, RD / 2], [-RL / 2, RD / 2]].map(p => F.world(uc + p[0], vR + p[1]));
+        if (cs.every(p => landR(p[0], p[1], 0.4))) racks.push({ u: uc, v: vR, c: F.world(uc, vR) });
+      }
+      for (let i = slots.length - 1; i >= 0; i--) { const s = slots[i]; if (racks.some(r => Math.abs(s.u - r.u) < RL / 2 + 1.5 && Math.abs(s.v - r.v) < RD / 2 + 1.5)) { slots.splice(i, 1); } }
+      const nUnits = racks.length * TIERS * RACK_BAYS;
+      if (nUnits) {
+        const rackM = instMesh('rack', 0, 'dinghy-racks', nUnits, null), boatC = [];
+        const rm = [];
+        racks.forEach((r, ri) => {
+          const rec = staticRec('park', 'rack:' + ri, r.c[0], r.c[1], Math.PI / 2 - yawR, RL, RD); rec.rack = true;
+          boatSlots.racks.push({ x: r.c[0], y: r.c[1], u: r.u, v: r.v, L: RL, D: RD, tiers: TIERS, bays: RACK_BAYS, rec });
+          rm.push({ rec, ri });
+        });
+        const hullCols = []; let ci = 0;
+        for (const { ri } of rm) for (let t = 0; t < TIERS; t++) for (let b = 0; b < RACK_BAYS; b++) hullCols.push(C(hullColor(hash2(ri * 31 + t * 7 + 1.3, b * 5 + 0.7))));
+        const boatM = instMesh('opti', 1, 'dinghy-racks-boats', nUnits, hullCols);
+        let k = 0;
+        for (const { rec, ri } of rm) {
+          const r = racks[ri];
+          for (let t = 0; t < TIERS; t++) for (let b = 0; b < RACK_BAYS; b++, k++) {
+            const [x, y] = F.world(r.u + (b - (RACK_BAYS - 1) / 2) * BAY, r.v), jit = (hash2(x * 3.1, y * 2.3) - 0.5) * 0.05;
+            E4.set(0, yawR, 0); Q4.setFromEuler(E4); P4.set(x, BASE + GY + t * TIER, y); S4.set(BAY / 1.32, TIER / 0.6, 1); M4.compose(P4, Q4, S4); rackM.setMatrixAt(k, M4); attach(rec, rackM, k);
+            E4.set(0, yawR + jit, 0); Q4.setFromEuler(E4); P4.set(x, BASE + GY + t * TIER + 0.07, y); S4.set(1, 1, 1); M4.compose(P4, Q4, S4); boatM.setMatrixAt(k, M4); attach(rec, boatM, k);
+            placements.push({ kind: 'dinghy', x, z: y });
+          }
+        }
+        finish(rackM); finish(boatM);
+        const ord = Array.from({ length: nUnits }, (_, i) => i);
+        counted.push({ mesh: rackM, total: nUnits, ord, of: nUnits, high: 1, med: 14 / 30 }); counted.push({ mesh: boatM, total: nUnits, ord, of: nUnits, high: 1, med: 14 / 30 });
+        info.racks = racks.length; info.rackBoats = nUnits;
+      }
+    }
     addDinghies(slots, '');
 
     // fence: wooden board panels on posts with concrete block feet along the south and west sides of the park (the shed side)
@@ -743,6 +816,19 @@ export function createClub(ctx) {
         list.push({ x: p[0], y: p[1], j: hash2(p[0], p[1]), zest: false, yaw }); placements.push({ kind: 'trolley', x: p[0], z: p[1] });
       }
       if (addDinghies) addDinghies(list, '-slip', 1, 1);
+    }
+    { // boats on and at the ramp (B3): two dinghies on trolleys on the slab (dry, bow down the ramp), a trolley half in the water at its foot and one dinghy afloat alongside (the last two are moorings of the boat scenery)
+      const Lr = t1 - t0, rampY = s => LAND_Y + 0.03 - (LAND_Y + 0.3) * Math.min(1, Math.max(0, s / Lr)), pitch = -Math.atan2(LAND_Y + 0.3, Lr), pt = (lat, s) => at(lat, -s), ramp = [];
+      for (const [lat, s, yw] of [[0.2, 2.9, 0.04], [-0.3, 5.9, -0.05]]) { const p = pt(lat, s); ramp.push({ x: p[0], y: p[1], j: hash2(p[0], p[1]), zest: false, yaw: -hd + yw, gy: rampY(s), pitch }); placements.push({ kind: 'trolley', x: p[0], z: p[1] }); }
+      if (addDinghies) addDinghies(ramp, '-ramp', 1, 1, { grp: 'slipRamp' });
+      const bsl = info.boatSlots || (info.boatSlots = { statics: [], moorings: [], racks: [] });
+      const rect = (x, y, h, L, B) => { const fx = Math.sin(h), fy = -Math.cos(h), rx = Math.cos(h), ry = Math.sin(h); for (const a of [-L / 2 - 0.5, 0, L / 2 + 0.5]) for (const b of [-B / 2 - 0.5, 0, B / 2 + 0.5]) if (isLand(x + fx * a + rx * b, y + fy * a + ry * b)) return false; return true; };   // the hull plus half a metre all round is water
+      let half = null, afloat = null;
+      for (let s = Lr + 0.4; s < Lr + 5 && !half; s += 0.25) { const p = pt(0, s); if (rect(p[0], p[1], hd, 2.6, 1.3)) half = { x: p[0], y: p[1], s }; }
+      for (let s = Lr - 0.5; s < Lr + 6 && !afloat; s += 0.5) for (const lat of [3.4, -3.4, 4.2, -4.2, 5, -5]) { const p = pt(lat, s); if (!afloat && rect(p[0], p[1], hd + 0.12, 2.6, 1.3)) afloat = { x: p[0], y: p[1] }; }
+      if (half) for (const [kind, L, B, id] of [['opti', 2.31, 1.13, 'slip-half-boat'], ['trolley', 2.0, 1.0, 'slip-half-trolley']]) bsl.moorings.push({ id, grp: 'slip', idx: 1, kind, variant: 0, L, B, x: half.x, y: half.y, heading: hd, hull: 0xf2f4f6, g: 0.7 });
+      if (afloat) bsl.moorings.push({ id: 'slip-afloat', grp: 'slip', idx: 0, kind: 'opti', variant: 0, L: 2.31, B: 1.13, x: afloat.x, y: afloat.y, heading: hd + 0.12, hull: 0xdfe8f0, g: 0.9 });
+      info.slipBoats = ramp.length + (half ? 1 : 0) + (afloat ? 1 : 0);
     }
     // two blade flags and a trolley rack at the ramp
     // (reuses the shared flag buffers by drawing small extra meshes)
@@ -887,6 +973,28 @@ export function createClub(ctx) {
     }
   }
 
+  // ======================================================================= RIBs at jetty C and the two mooring buoys (B3): slot lists for the boat scenery (info.boatSlots.moorings), drawn there
+  {
+    const bsl = info.boatSlots || (info.boatSlots = { statics: [], moorings: [], racks: [] });
+    const berths = ((venue && venue.berths) || G.berths || []).filter(b => b.jetty === 'C').sort((a, b) => (a.id < b.id ? -1 : 1));
+    // priority: the coach RIB first (3 at high, 2 at med, 1 at low), the standard RIBs next, the last berth only when everything is shown
+    const ORDER = { C3: 0, C1: 1, C2: 2, C4: 3 }, TUBE = { C1: 0xe6e8ea, C2: 0xe6e8ea, C3: 0xd9532c, C4: 0x2c4a7a };
+    berths.forEach((b, i) => {
+      const coach = b.id === 'C3', L = coach ? 6.0 : 4.8, B = coach ? 2.3 : 2.1, slack = (hash2(b.x, b.y) - 0.5) * 0.04;
+      bsl.moorings.push({ id: 'rib-' + b.id, grp: 'jetties', idx: ORDER[b.id] !== undefined ? ORDER[b.id] : 4 + i, kind: 'rib', variant: coach ? 1 : 0, L, B, x: b.x, y: b.y, heading: b.heading + slack, hull: TUBE[b.id] || 0xe6e8ea, g: 0.55, berth: b.id });
+    });
+    let buoys = []; try { buoys = (World.hasAnchor && !World.hasAnchor('pier', 'mooringBuoys')) ? [] : (World.anchor('pier', 'mooringBuoys') || []); } catch (e) { buoys = []; }
+    // buoy 1: the H-boat (white hull, mast and boom covered); buoy 0: an Optimist with a canvas cover. Both lie head to wind (boatscenery.js swings them); the float stays on the buoy
+    const BUOYBOATS = [{ i: 1, id: 'hboat', kind: 'hboat', variant: 0, L: 8.28, B: 2.18, hull: 0xf2f4f6, idx: 0 }, { i: 0, id: 'opti', kind: 'opti', variant: 2, L: 2.31, B: 1.13, hull: 0xd8e4f2, idx: 1 }];
+    for (const bb of BUOYBOATS) {
+      const b = buoys[bb.i]; if (!b) continue;
+      const back = bb.L / 2 + 1.2;
+      bsl.moorings.push({ id: 'buoy-' + bb.i + '-' + bb.id, grp: 'buoy', idx: bb.idx, kind: bb.kind, variant: bb.variant, L: bb.L, B: bb.B, x: b.x, y: b.y, heading: 0, hull: bb.hull, g: bb.kind === 'hboat' ? 0.55 : 0.9, buoy: { x: b.x, y: b.y }, back, swing: true });
+      bsl.moorings.push({ id: 'buoy-' + bb.i + '-float', grp: 'buoy', idx: bb.idx, kind: 'buoy', variant: 0, L: 0.8, B: 0.8, x: b.x, y: b.y, heading: 0, hull: 0xe8602a, g: 0.9, buoy: { x: b.x, y: b.y }, back: 0, swing: true, float: true });
+    }
+    info.ribs = berths.length; info.buoyBoats = BUOYBOATS.filter(bb => buoys[bb.i]).length;
+  }
+
   // ======================================================================= presets
   let cur = ctx.preset || { id: 'high' };
   const ctr = club ? new THREE.Vector3(club.x, 0, club.y) : new THREE.Vector3();
@@ -894,7 +1002,7 @@ export function createClub(ctx) {
     cur = p || cur;
     const hi = cur.id === 'high', med = cur.id === 'med';
     for (const t of tiered) t.obj.visible = t.tier === 'detail' ? cur.id !== 'low' : t.tier === 'fine' ? hi && nearOk : (hi || (med && nearOk));
-    for (const c of counted) c.mesh.count = Math.ceil(c.total * (hi ? c.high : med ? c.med : 0));
+    for (const c of counted) { const f = hi ? c.high : med ? c.med : 0; if (c.ord) { const cut = Math.ceil(c.of * f); let n = 0; while (n < c.ord.length && c.ord[n] < cut) n++; c.mesh.count = n; } else c.mesh.count = Math.ceil(c.total * f); }
   }
   let nearOk = true, camNear = null;
   /** Tiers: 'detail' (everything but low), 'prop' (small props: high within 700 m, medium within 150 m, low none), 'fine' (the smallest: high within 700 m only). */

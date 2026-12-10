@@ -1,4 +1,6 @@
 // KØS SEJL 3D - boatscenery.js: the boat scenery part (docs/superpowers/specs/2026-12-09-view3d-boat-scenery-design.md, sections 3, 7 (LOD, instance order), 8.1-8.4, 12).
+// Step B2b: the MARINA; step B3 adds the CLUB's boats: the moorings of clubInfo.boatSlots (RIBs at jetty C, the dinghies at the slip, the two buoy boats with their floats, which swing with the wind)
+// join the marina's list and run through the same renderer, the static ones (trolleys, racks, the ramp, built by club.js) are only hidden / shown here (policy flags, dock exclusions, the 2 Hz runtime hide).
 // Step B2b: the MARINA. Moored boats in the real boxes (baked marinaSlots -> moorings.js placements), one InstancedMesh per (variant, LOD), rocking on the harbour
 // sea state, the boatpolicy hiding (static dock exclusions, 2 Hz runtime hide, player guard). Club boats and the agents come in B3 / B4 (stub below).
 //
@@ -11,7 +13,7 @@
 // variant is built per frame. The water's planar reflection pass (a second render of the scene from the mirrored camera) draws every boat as its FAR twin: a third mesh per variant ('mir', the far twin of the
 // boats of near clusters) has count 0 in the main pass and its real count in the mirror pass, the near meshes and the poles have count 0 there (onBeforeRender / onAfterRender), so a reflection costs ~60 triangles a boat. Crash-safe: create and update are wrapped; the first throw disables the part for the session (onWarn, never a closed 3D view). No shadows.
 // Allocation-free in the steady state (scratch objects and typed arrays below).
-import { slotsFromBaked, placeMoorings, staticExclusions, applyExclusions } from './moorings.js';
+import { slotsFromBaked, placeMoorings, staticExclusions, applyExclusions, hiddenByExclusions, hashStr, mulberry32 } from './moorings.js';
 import { createPolicy, policyFor, createKeepClear, collectKeepClear, hideStatics } from './boatpolicy.js';
 import { ride } from './layers/common.js';
 import { createStatics, VARIANTS as STATIC_VARIANTS, encodeCover } from './boats/static.js';
@@ -72,6 +74,13 @@ function inertPart(THREE) {
   return { group, update() {}, setPreset() {}, setNight() {}, stats: () => ({ enabled: false, boats: 0, drawn: 0, meshes: 0, drawCalls: 0, triangles: 0, clusters: 0, pending: 0, agents: 0 }), info, dispose() { if (group.parent) group.parent.remove(group); }, disabled: true };
 }
 
+function clubMooring(r) {   // a club slot record (club.js info.boatSlots.moorings) as a mooring of the renderer
+  const R = mulberry32(hashStr('club:' + r.id));
+  const m = { slot: { row: 'club:' + r.grp, kind: 'club', hostId: 'club' }, boat: { kind: r.kind, variant: r.variant, L: r.L, B: r.B, hull: r.hull, cover: -1, cov: -1, bowIn: false, side: 0 }, x: r.x, y: r.y, heading: r.heading, rank: 0, phase: R() * TWO_PI, period: 3 + 3 * R(), hidden: false, club: r };
+  if (r.swing) { m.heading = 0; m.x = r.buoy.x - Math.sin(0) * r.back; m.y = r.buoy.y + Math.cos(0) * r.back; r.sw = r.buoy.x * 0.13 + r.buoy.y * 0.07; r.hInit = false; r.h = 0; }
+  return m;
+}
+
 function build(o, warn) {
   const { THREE, World, baked } = o;
   if (!World || World.variant !== 'true' || !baked || !Array.isArray(baked.marinaSlots) || !baked.marinaSlots.length) return null;   // the legacy map has no real marina
@@ -81,7 +90,10 @@ function build(o, warn) {
   const group = new THREE.Group(); group.name = 'boat-scenery';
   const statics = createStatics(), material = statics.material;
   const slots = slotsFromBaked(baked.marinaSlots);
-  const all = placeMoorings(slots, 1);          // every boat of `high`: lower presets filter by rank
+  const marina = placeMoorings(slots, 1);       // every boat of `high`: lower presets filter by rank
+  const nM = marina.length, cb = o.clubInfo && o.clubInfo.boatSlots || null, cs = cb ? cb.statics : [];
+  const all = marina.slice();
+  for (const r of (cb ? cb.moorings : [])) all.push(clubMooring(r));
   const n = all.length;
 
   // ------------------------------------------------------------------ per-boat tables
@@ -99,7 +111,7 @@ function build(o, warn) {
   all.forEach((m, i) => {
     const row = m.slot.row;
     let ci = cluIdx.get(row);
-    if (ci === undefined) { ci = clusters.length; cluIdx.set(row, ci); clusters.push({ id: row, boats: [], cx: 0, cy: 0, r: 0, want: 'cull', applied: 'cull', d: 1e9 }); }
+    if (ci === undefined) { ci = clusters.length; cluIdx.set(row, ci); clusters.push({ id: row, boats: [], cx: 0, cy: 0, r: 0, want: 'cull', applied: 'cull', d: 1e9, club: !!m.club }); }
     cluOf[i] = ci; clusters[ci].boats.push(i);
     const key = m.boat.kind + ':' + m.boat.variant;
     let vi = varIdx.get(key);
@@ -117,6 +129,7 @@ function build(o, warn) {
     let sx = 0, sy = 0; for (const i of c.boats) { sx += all[i].x; sy += all[i].y; }
     c.cx = sx / c.boats.length; c.cy = sy / c.boats.length;
     for (const i of c.boats) c.r = Math.max(c.r, Math.hypot(all[i].x - c.cx, all[i].y - c.cy) + all[i].boat.L / 2);
+    if (c.club && c.boats.some(i => all[i].club.swing)) c.r += 12;   // a boat on a buoy swings round it (back <= L / 2 + 1.2)
   }
 
   // ------------------------------------------------------------------ poles of the pole berths (every slot of the row, occupied or empty)
@@ -140,6 +153,16 @@ function build(o, warn) {
   const _pos = new THREE.Vector3(), _scl = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, 'YXZ'), _m = new THREE.Matrix4();
   const rr = { y: 0, pitch: 0, roll: 0 };
   const pol = createPolicy(), discs = createKeepClear();
+  const exS = new Uint8Array(cs.length), rtS = new Uint8Array(cs.length), swingIdx = []; let clubKey = '';
+  for (let i = nM; i < n; i++) if (all[i].club.swing) swingIdx.push(i);
+  /** Is the club mooring shown under the policy flags and the preset's counts (ribs / buoy / slip boats)? The slip count includes the 2 ramp boats of club.js (drawn at high and med). */
+  function clubShown(r) {
+    const f = pol.club, cl = B.club || PRESETS.high.boats.club;
+    if (r.grp === 'jetties') return f.jetties && r.idx < cl.ribs;
+    if (r.grp === 'buoy') return f.buoys && r.idx < cl.buoy;
+    return f.slip && r.idx < Math.max(0, cl.slip - (preset.id === 'low' ? 0 : 2));
+  }
+  const rankOff = i => { const m = all[i]; return m.club ? !clubShown(m.club) : m.rank >= B.moored.frac; };
   let frame = 0, clock = 0, polAcc = 1e9, disabled = false, disposed = false, family = null, moored = true;
   let dirty = true, builtN = 0, lastCam = { x: 0, y: 0, z: 0 }, lastCamRef = null;
   const stat = { drawn: 0, flips: 0, hiddenStatic: 0, hiddenRt: 0, built: 0, rocked: 0 };
@@ -204,13 +227,14 @@ function build(o, warn) {
   function lodOfBoat(i) { return clusters[cluOf[i]].applied; }
   function rebuild() {
     dirty = false;
-    const frac = B.moored.frac, on = moored && !disabled;
+    const on = moored && !disabled;
     for (const v of variants) { if (v.near) v.near.n = 0; if (v.far) v.far.n = 0; if (v.mir) v.mir.n = 0; }
     for (let i = 0; i < n; i++) { meshOf[i] = null; posOf[i] = -1; mirOf[i] = null; mposOf[i] = -1; }
     let drawn = 0, hs = 0;
-    if (on) for (let i = 0; i < n; i++) {
-      const m = all[i]; if (m.hidden) { hs++; continue; }
-      if (m.rank >= frac) continue;
+    if (!disabled) for (let i = 0; i < n; i++) {
+      const m = all[i]; if (!m.club && !on) continue;
+      if (m.hidden) { hs++; continue; }
+      if (rankOff(i)) continue;
       const lod = lodOfBoat(i); if (lod === 'cull') continue;
       const v = variants[vOf[i]]; if (!v.built) continue;
       const e = lod === 'near' ? v.near : v.far; if (!e) continue;
@@ -247,7 +271,7 @@ function build(o, warn) {
 
   // ------------------------------------------------------------------ LOD per cluster (10 % hysteresis), at most MAX_FLIPS applied per frame
   function lodWant(c, d) {
-    const near = B.moored.near, cull = B.moored.cull;
+    const near = B.moored.near, cull = c.club && B.club ? B.club.cull : B.moored.cull;
     const was = c.applied;
     if (was === 'cull') { if (d < cull * (1 - HYST)) return near > 0 && d < near * (1 - HYST) ? 'near' : 'far'; return 'cull'; }
     if (d > cull * (1 + HYST)) return 'cull';
@@ -259,14 +283,19 @@ function build(o, warn) {
   // ------------------------------------------------------------------ the 2 Hz pass: policy, keep-clear, runtime hide, player guard
   function policyPass(feed, cam) {
     policyFor(feed, preset, pol);
-    if (pol.family !== family || pol.moored !== moored) {
-      family = pol.family; moored = pol.moored;
-      let ex = [];
-      try { ex = staticExclusions(family, World); } catch (e) { ex = []; }
-      applyExclusions(all, ex);
+    const ck = pol.club.park + '' + pol.club.slip + pol.club.jetties + pol.club.buoys;
+    if (pol.family !== family || pol.moored !== moored || ck !== clubKey) {
+      const famChanged = pol.family !== family;
+      family = pol.family; moored = pol.moored; clubKey = ck;
+      if (famChanged || !cluIdxDone) {
+        let ex = [];
+        try { ex = staticExclusions(family, World); } catch (e) { ex = []; }
+        applyExclusions(all, ex);
+        for (let i = 0; i < cs.length; i++) exS[i] = hiddenByExclusions(cs[i], ex) ? 1 : 0;
+        cluIdxDone = true;
+      }
       dirty = true;
     }
-    if (!moored) return;
     collectKeepClear(feed, discs, cam.x, cam.z);
     stat.hiddenRt = hideStatics(all, feed, discs, rt);
     for (let i = 0; i < n; i++) if (rt[i] !== rtPrev[i]) {
@@ -275,7 +304,14 @@ function build(o, warn) {
       compose(i, rock ? sH[i] : SAFE_Y, rock ? sP[i] : 0, rock ? sR[i] : 0, 0);
       put(i);
     }
+    if (cs.length) {   // the static club boats (club.js): policy flags, dock exclusions and the runtime hide
+      hideStatics(cs, feed, discs, rtS);
+      const f = pol.club; let h = 0;
+      for (let i = 0; i < cs.length; i++) { const r = cs[i], off = !(r.grp === 'slipRamp' ? f.slip : f.park) || exS[i] === 1 || rtS[i] === 1; if (off) h++; r.setHidden(off); }
+      stat.hiddenClub = h;
+    }
   }
+  let cluIdxDone = false;
 
   // ------------------------------------------------------------------ rocking (8.1)
   function rock(i, t, waves, red) {
@@ -283,7 +319,7 @@ function build(o, warn) {
     const dtb = lastT[i] < 0 ? 1e9 : Math.max(0.001, Math.min(1, t - lastT[i]));
     lastT[i] = t;
     ride(rr, waves, m.x, m.y, m.heading, t, HL * bt.L, HW * bt.B);
-    const g = G_TIED * (red ? 0.5 : 1);
+    const g = (m.club && m.club.g ? m.club.g : G_TIED) * (red ? 0.5 : 1);
     const r01 = (m.period - 3) / 3, T = 3.6 + 2.4 * r01, ph = m.phase;
     let heave = rr.y + SAFE_Y, pitch = rr.pitch * g, roll = rr.roll * g, yaw = 0;
     if (!red) {
@@ -318,18 +354,19 @@ function build(o, warn) {
       }
       stat.flips = flips;
       // one variant is built per frame, the ones a visible cluster needs first
-      if (moored) { const v = variants.find(needsBuild); if (v) buildVariant(v); }
+      { const v = variants.find(needsBuild); if (v) buildVariant(v); }
       if (dirty) rebuild();
       // rocking by distance tier
       const rk = B.moored.rock, red = !!(waves && waves.red);
-      if (rk > 0 && waves && moored) {
+      swingStep(cx, cy, cz, t, dt || 0, waves, red, rk, feed);
+      if (rk > 0 && waves && (moored || n > nM)) {
         const r1 = rk * rk, r2 = 4 * rk * rk, mod = frame % 3;
         let rocked = 0;
         for (const v of variants) for (const lod of ['near', 'far']) {
           const e = v[lod]; if (!e) continue;
           for (let k = 0; k < e.n; k++) {
             const i = e.ids[k];
-            if (rt[i]) continue;
+            if (rt[i] || (i >= nM && all[i].club.swing)) continue;
             const mm = all[i], dx = cx - mm.x, dz = cz - mm.y, d2 = dx * dx + cy * cy + dz * dz;
             if (d2 < r1 || (d2 < r2 && (i % 3) === mod)) { rock(i, t, waves, red); rocked++; }
           }
@@ -342,8 +379,25 @@ function build(o, warn) {
   }
   function needsBuild(v) {
     if (v.built) return false;
-    for (const i of v.boats) if (all[i].rank < B.moored.frac && !all[i].hidden && clusters[cluOf[i]].want !== 'cull') return true;
+    for (const i of v.boats) if ((all[i].club || moored) && !rankOff(i) && !all[i].hidden && clusters[cluOf[i]].want !== 'cull') return true;
     return false;
+  }
+  // ------------------------------------------------------------------ boats on the buoys (spec 8.2): heading = the wind's 'from' direction, 8 s low-pass, +- 6 degrees slow wander; the boat lies astern of its buoy (position follows), the float stays
+  const wrapPi = a => { a %= TWO_PI; return a > Math.PI ? a - TWO_PI : a < -Math.PI ? a + TWO_PI : a; };
+  function windFrom(feed) { const w = feed && feed.wind; const d = w ? (w.dir != null ? w.dir : w.base && w.base.dir) : null; return typeof d === 'number' && d === d ? d : null; }
+  function swingStep(cx, cy, cz, t, dt, waves, red, rk, feed) {
+    if (!swingIdx.length) return;
+    const wd = windFrom(feed), k = dt > 0 ? 1 - Math.exp(-dt / 8) : 0, mod = frame % 3;
+    for (let q = 0; q < swingIdx.length; q++) {
+      const i = swingIdx[q], m = all[i], r = m.club;
+      if (wd !== null) { if (!r.hInit) { r.h = wd; r.hInit = true; } else r.h += wrapPi(wd - r.h) * k; }
+      m.heading = r.h + 0.1 * Math.sin(t / 11 + r.sw);
+      m.x = r.buoy.x - Math.sin(m.heading) * r.back; m.y = r.buoy.y + Math.cos(m.heading) * r.back;
+      if (m.hidden || rt[i] || clusters[cluOf[i]].applied === 'cull' || !clubShown(r)) continue;
+      const dx = cx - m.x, dz = cz - m.y, d2 = dx * dx + cy * cy + dz * dz;
+      if (rk > 0 && waves && (d2 < rk * rk || (d2 < 4 * rk * rk && (i % 3) === mod))) rock(i, t, waves, red);
+      else { compose(i, sH[i], sP[i], sR[i], 0); put(i); }
+    }
   }
   function updateAgents() { /* B4: scenery sailors (boatlife.js) are wired here; nothing in B2b */ }
 
@@ -373,7 +427,7 @@ function build(o, warn) {
     for (const v of variants) for (const lod of LODS) { const e = v[lod]; if (!e) continue; meshes++; if (!e.mesh.visible || e.n === 0 || disabled) continue; if (lod === 'mir') { mirCalls++; mirTris += e.n * e.tris; } else { calls++; tris += e.n * e.tris; } }
     if (poleMesh && poleMesh.visible && poleCount > 0 && !disabled) { calls++; tris += poleCount * poleTris; }
     let pending = 0; for (const c of clusters) if (c.want !== c.applied) pending++;
-    return { enabled: !disabled, boats: n, drawn: stat.drawn, meshes, drawCalls: calls, triangles: Math.round(tris), clusters: clusters.length, pending: pending + (moored ? variants.filter(needsBuild).length : 0), flips: stat.flips, hiddenStatic: stat.hiddenStatic, hiddenRuntime: stat.hiddenRt, rocked: stat.rocked, built: builtN, poles: poleCount, mirrorCalls: mirCalls, mirrorTriangles: Math.round(mirTris), agents: 0 };
+    return { enabled: !disabled, boats: nM, clubBoats: n - nM, clubHidden: stat.hiddenClub || 0, drawn: stat.drawn, meshes, drawCalls: calls, triangles: Math.round(tris), clusters: clusters.length, pending: pending + variants.filter(needsBuild).length, flips: stat.flips, hiddenStatic: stat.hiddenStatic, hiddenRuntime: stat.hiddenRt, rocked: stat.rocked, built: builtN, poles: poleCount, mirrorCalls: mirCalls, mirrorTriangles: Math.round(mirTris), agents: 0 };
   }
   function dispose() {
     if (disposed) return; disposed = true; disabled = true;
@@ -387,10 +441,13 @@ function build(o, warn) {
   }
   makePoles();
   const info = {
-    enabled: true, boats: n, slots: slots.length, agents: 0,
+    enabled: true, boats: nM, slots: slots.length, agents: 0,
     clusters: clusters.map(c => ({ id: c.id, n: c.boats.length, x: c.cx, y: c.cy, r: c.r })),
     variants: variants.map(v => v.key), poles: poleTotal,
-    get moorings() { return all; },
+    get moorings() { return marina; },
+    get clubMoorings() { return all.slice(nM); },
+    get clubStatics() { return cs; },
+    policy: pol,
     lodOf(id) { const c = clusters.find(q => q.id === id); return c ? c.applied : null; },
   };
   return { group, update, setPreset, setNight, stats, info, dispose, get disabled() { return disabled; } };
