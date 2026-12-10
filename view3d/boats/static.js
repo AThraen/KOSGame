@@ -477,7 +477,7 @@ function trolley() {
   const A = new Acc();
   for (const s of [-1, 1]) {
     A.box(s * 0.36 - 0.03, -0.2, -0.95, s * 0.36 + 0.03, -0.12, 0.8, ALU, 0);   // the rails (top at y -0.12, under the Optimist keel at -0.1)
-    A.tube([s * 0.5, -0.26, 0.25], [s * 0.42, -0.26, 0.25], 0.17, 0.17, 8, RUBBER, 0, true);   // the wheels
+    A.tube([s * 0.5, -0.26, 0.25], [s * 0.42, -0.26, 0.25], 0.17, 0.17, 12, RUBBER, 0, true);   // the wheels
   }
   for (const z of [-0.6, 0.3]) A.box(-0.38, -0.21, z - 0.03, 0.38, -0.13, z + 0.03, ALU, 0);
   A.box(-0.39, -0.2, 0.77, 0.39, -0.13, 0.83, ALU, 0);   // the handle bar joining both rails

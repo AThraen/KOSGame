@@ -18,11 +18,12 @@ const POSES = {
   'marina-over': { x: 90, y: 290, eye: 70, tx: 90, ty: 292, th: 0, fov: 70 },                     // straight down over the combs: the most boats in the frustum
   'marina-m1': { x: -30, y: 150, eye: 25, tx: -30, ty: 205, th: 0.5, fov: 70 },                   // the pole berths of M1 from the north
   'dinghy-park': { x: 45, y: 17, eye: 2.6, tx: 22, ty: 27, th: 1.0, fov: 72 },                   // spec 15.3 (B3): trolleys, racks, masts (the park is at about (23, 25), v increases to the south)
-  'dinghy-park-racks': { x: 20, y: 20, eye: 2.4, tx: 28, ty: 30, th: 1.2, fov: 70 },             // B3: the steel racks, from the water side of the park
-  'slipway': { x: 11, y: 16.3, eye: 1.8, tx: 1.5, ty: 3.3, th: 0.3, fov: 72 },                  // spec 15.4: dinghies on the ramp, the trolley at its foot and the one afloat (from behind the ramp top)
+  'dinghy-park-racks': { x: 16, y: 19.5, eye: 3.4, tx: 12.3, ty: 33, th: 1.0, fov: 62 },             // B3: the steel racks, from the water side of the park
+  'slipway': { x: -4, y: -5, eye: 1.8, tx: 6, ty: 9, th: 0.8, fov: 60 },                  // spec 15.4: dinghies on the ramp, the trolley at its foot and the one afloat (from behind the ramp top)
   'slipway-aerial': { x: 14, y: 17, eye: 9, tx: 3, ty: 4, th: 0, fov: 62 },                     // B3: the ramp from above (boats on the slab, the trolley at its foot, the dinghy afloat)
   'club-jetty-aerial': { x: -2, y: -9, eye: 14, tx: -15, ty: 2, th: 0, fov: 62 },                 // B3: the RIBs along C-R from above
-  'club-jetty-ribs': { x: -2, y: -6, eye: 2.0, tx: -14, ty: 3, th: 0.6, fov: 64 },              // spec 15.5: RIBs on C-R from the water north-east of jetty C, the H-boat on its buoy beyond
+  'club-jetty-ribs': { x: -4, y: -9, eye: 3.4, tx: -15, ty: 3, th: 0.2, fov: 64 },              // spec 15.5: RIBs on C-R from the water north-east of jetty C, the H-boat on its buoy beyond
+  'club-buoys': { x: -28, y: -8, eye: 2.4, tx: -40, ty: -14, th: 0.6, fov: 64 },                  // B3 review: the small keelboat on mooringBuoys[0] and the H-boat beyond
   'marina-wide': { x: 20, y: 420, eye: 40, tx: 20, ty: 240, th: 0, fov: 85 },                     // wide: all of M1..M5 in view
 };
 

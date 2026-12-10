@@ -3217,7 +3217,19 @@ async function partA() {
       ok(pale.length >= 40 && pale.filter(Boolean).length / pale.length >= 0.8, 'R4 B3 park: hulls are mostly pale (' + pale.filter(Boolean).length + ' of ' + pale.length + ')'); }
     // 3. every static club boat stands on land (centre and corners of its footprint), the ramp ones included; every rack too
     { const bad = []; for (const s of bsl.statics) { const pts = s.rack ? bsl.racks.flatMap(r => r.rec === s ? [[r.x, r.y]] : []) : rectPts(s.x, s.y, s.heading, s.L * 0.6, s.B * 0.6, 0); if (!pts.every(p => isL(p[0], p[1]))) bad.push(s.id); }
-      ok(bsl.statics.length >= 55 && bad.length === 0, 'R4 B3 land: all ' + bsl.statics.length + ' static club boats and racks stand on land' + (bad.length ? ' (' + bad.slice(0, 4).join(', ') + ')' : '')); }
+      ok(bsl.statics.length >= 44 && bad.length === 0, 'R4 B3 land: all ' + bsl.statics.length + ' static club boats and racks stand on land' + (bad.length ? ' (' + bad.slice(0, 4).join(', ') + ')' : '')); }
+    // 3b. (review) no two static footprints overlap, every static boat stands on the surface that is drawn under it, no dry-stored Optimist is afloat
+    { const CLB = await loadEsm('view3d/club.js'), st = bsl.statics, bad = [];
+      for (let i = 0; i < st.length; i++) for (let j = i + 1; j < st.length; j++) if (CLB.footClash(st[i], st[j], 0)) bad.push(st[i].id + '/' + st[j].id);
+      ok(st.length >= 44 && bad.length === 0, 'R4 B3 clash: no two of the ' + st.length + ' static club footprints (boats, trolleys, racks) overlap' + (bad.length ? ' (' + bad.slice(0, 5).join(' ') + ')' : ''));
+      const ray = new T.Raycaster(), meshesH = []; sc.group.traverse(o => { if (o.isMesh && !o.isInstancedMesh && o.geometry && o.visible && (o.name === 'land' || o.name === 'slip' || o.name === 'club-asphalt' || o.name === 'club-gravel' || o.name === 'club-yard')) meshesH.push(o); });
+      const surf = (x, y) => { ray.set(new T.Vector3(x, 5, y), new T.Vector3(0, -1, 0)); const h = ray.intersectObjects(meshesH, false); return h.length ? h[0].point.y : null; };
+      const off = []; for (const s of st) { if (s.rack) continue; const y = surf(s.x, s.y); if (y === null || Math.abs(y - s.ground) > 0.08) off.push(s.id + ' ground ' + s.ground.toFixed(2) + ' surface ' + (y === null ? 'none' : y.toFixed(2))); }
+      ok(off.length === 0, 'R4 B3 ground: every trolley boat (' + st.filter(s => !s.rack).length + ', the ramp ones included) stands on the surface that is drawn under it (the quay at LAND_Y, no sunk hull or trolley)' + (off.length ? ' (' + off.slice(0, 4).join(', ') + ')' : ''));
+      const ramp = st.filter(s => s.grp === 'slipRamp'); ok(ramp.length === 2 && ramp.every(s => Math.abs(s.ground - 0.9) < 1e-6), 'R4 B3 ramp: two dinghies on trolleys on the slab at the quay height, no pitch (' + ramp.map(s => s.ground.toFixed(2)).join(' / ') + ')');
+      const piers = G.piers || [], inP = (x, y, poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const a = poly[i], b = poly[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+      const sl = bsl.moorings.filter(m => m.grp === 'slip'), dry = sl.filter(m => rectPts(m.x, m.y, m.heading, m.L, m.B, 0).some(p => piers.some(poly => poly && poly.length > 2 && inP(p[0], p[1], poly))));
+      ok(sl.length === 2 && dry.length === 0 && sl.every(m => m.kind === 'opti' && m.variant === 0), 'R4 B3 slip boats: the half-in-water dinghy and the one afloat are rigged (never covered), clear of every pontoon polygon (' + dry.map(m => m.id).join(',') + ')'); }
     // 4. moorings: RIBs from the berth records C1..C4, the slip boats and the buoys are in water
     const berths = (venue.berths || G.berths).filter(b => b.jetty === 'C'), ribs = bsl.moorings.filter(m => m.kind === 'rib');
     ok(berths.length === 4 && ribs.length === 4 && ribs.every(r => { const b = berths.find(q => q.id === r.berth); return b && b.x === r.x && b.y === r.y && Math.abs(r.heading - b.heading) < 0.05; }) && ribs.filter(r => r.variant === 1).length === 1 && ribs.every(r => r.variant === 1 ? (r.L === 6 && r.B === 2.3) : (r.L === 4.8 && r.B === 2.1)), 'R4 B3 RIBs: placed from the berth records C1..C4 of jetty C (position and heading), one 6.0 x 2.3 coach RIB and three 4.8 x 2.1');
@@ -3225,8 +3237,8 @@ async function partA() {
     { const wet = bsl.moorings.filter(m => m.grp === 'slip' || m.grp === 'buoy'); const bad = wet.filter(m => m.kind !== 'buoy' && !m.swing && !rectPts(m.x, m.y, m.heading, m.L, m.B, 0).every(p => !isL(p[0], p[1])));
       if (bad.length) console.log('  slip/buoy not in water:', bad.map(m => m.id + '@' + m.x.toFixed(1) + ',' + m.y.toFixed(1)).join(' '));
       ok(wet.length >= 6 && bad.length === 0 && bsl.moorings.filter(m => m.grp === 'slip').length === 2 && bsl.moorings.filter(m => m.grp === 'buoy' && m.kind !== 'buoy').length === 2, 'R4 B3 slip and buoys: a dinghy half in the water on its trolley, a dinghy afloat and two buoy boats, all in water' + (bad.length ? ' (' + bad.map(m => m.id).join(', ') + ')' : '')); }
-    { const bu = W.anchor('pier', 'mooringBuoys'), h = bsl.moorings.find(m => m.id === 'buoy-1-hboat'), o = bsl.moorings.find(m => m.id === 'buoy-0-opti');
-      ok(h && o && h.kind === 'hboat' && Math.hypot(h.buoy.x + 55, h.buoy.y + 5) < 1e-6 && Math.hypot(o.buoy.x + 36, o.buoy.y + 18) < 1e-6 && o.kind === 'opti' && o.variant === 2 && bsl.moorings.filter(m => m.float).length === 2, 'R4 B3 buoys: the H-boat lies on mooringBuoys[1] (-55, -5), an Optimist with a cover on [0] (-36, -18), each with a buoy float'); void bu; }
+    { const bu = W.anchor('pier', 'mooringBuoys'), h = bsl.moorings.find(m => m.id === 'buoy-1-hboat'), o = bsl.moorings.find(m => m.id === 'buoy-0-sloop');
+      ok(h && o && h.kind === 'hboat' && Math.hypot(h.buoy.x + 55, h.buoy.y + 5) < 1e-6 && Math.hypot(o.buoy.x + 36, o.buoy.y + 18) < 1e-6 && o.kind === 'sloop' && !bsl.moorings.some(m => m.grp === 'buoy' && m.kind === 'opti') && bsl.moorings.filter(m => m.float).length === 2, 'R4 B3 buoys: the H-boat lies on mooringBuoys[1] (-55, -5), a small keelboat on [0] (-36, -18), each with a buoy float'); void bu; }
     // 5. the part: policy per family, preset counts, swing, runtime hide
     const mk = (preset, clubInfo) => { const warns = []; const bs = BS.createBoatScenery({ THREE: T, World: W, venue, baked, clubInfo: clubInfo === undefined ? ci : clubInfo, preset, quality: Q, registry: null, onWarn: m => warns.push(m) }); bs.warns = warns; return bs; };
     const cam = { x: -25, y: 7, z: 2 };
@@ -3235,16 +3247,17 @@ async function partA() {
     const run = (bs, k, feed) => { for (let i = 0; i < k; i++) { tNow += 1 / 30; bs.update(cam, tNow, 1 / 30, waves, feed || FEED()); } };
     const meshes = bs => { const out = []; bs.group.traverse(o => { if (o.isInstancedMesh && o.name !== 'boat-poles' && !/-mir$/.test(o.name)) out.push(o); }); return out; };
     const nOf = (bs, re) => meshes(bs).filter(m => re.test(m.name)).reduce((a, m) => a + m.count, 0);
-    const clubDrawn = bs => ({ rib: nOf(bs, /^boats-rib:/), hboat: nOf(bs, /^boats-hboat:/), opti: nOf(bs, /^boats-opti:/), buoy: nOf(bs, /^boats-buoy:/), trolley: nOf(bs, /^boats-trolley:/) });
-    const hi = mk('high');
-    run(hi, 60);
+    const clubDrawn = bs => ({ rib: nOf(bs, /^boats-rib:/), hboat: nOf(bs, /^boats-hboat:/), opti: nOf(bs, /^boats-opti:/), sloop: nOf(bs, /^boats-sloop:/) - (bs.base ? nOf(bs.base, /^boats-sloop:/) : 0), buoy: nOf(bs, /^boats-buoy:/), trolley: nOf(bs, /^boats-trolley:/) });
+    const withBase = bs => { bs.base = mk(bs.presetId || 'high', null); return bs; };
+    const hi = withBase(mk('high'));
+    run(hi, 60); run(hi.base, 60);
     const D = clubDrawn(hi);
-    ok(hi.stats().enabled && hi.stats().clubBoats === 10 && D.rib === 3 && D.hboat === 1 && D.opti === 3 && D.buoy === 2, 'R4 B3 part: at high 3 RIBs, the H-boat and the Optimist on their buoys with 2 floats, the afloat dinghy and the one half in the water are drawn (' + JSON.stringify(D) + ')');
-    const famNum = f => { run(hi, 40, FEED(f)); return { d: clubDrawn(hi), st: bsl.statics.filter(s => s.hidden).length, ramp: bsl.statics.filter(s => s.grp === 'slipRamp' && s.hidden).length }; };
+    ok(hi.stats().enabled && hi.stats().clubBoats === 10 && D.rib === 3 && D.hboat === 1 && D.sloop === 1 && D.opti === 2 && D.buoy === 2, 'R4 B3 part: at high 3 RIBs, the H-boat and a small keelboat on their buoys with 2 floats, the rigged dinghy afloat and the one half in the water are drawn (' + JSON.stringify(D) + ')');
+    const famNum = f => { run(hi, 40, FEED(f)); run(hi.base, 40, FEED(f)); return { d: clubDrawn(hi), st: bsl.statics.filter(s => s.hidden).length, ramp: bsl.statics.filter(s => s.grp === 'slipRamp' && s.hidden).length }; };
     const dock = famNum('dock'), rib = famNum('rib'), row = famNum('rowschool'), sail = famNum('sail');
-    ok(dock.d.rib === 0 && dock.d.hboat === 0 && dock.d.opti === 0 && dock.d.buoy === 0 && dock.d.trolley === 0 && dock.ramp === 2, 'R4 B3 policy: the dock family hides the RIBs, the buoy boats and their floats and every slip boat (afloat, half in water and the ramp ones) (' + JSON.stringify(dock.d) + ')');
-    ok(rib.d.rib === 0 && rib.d.hboat === 1 && rib.d.opti === 3 && rib.ramp === 0, 'R4 B3 policy: the rib family hides the RIBs only (' + JSON.stringify(rib.d) + ')');
-    ok(row.d.rib === 3 && row.d.hboat === 0 && row.d.buoy === 0 && row.d.opti === 0 && row.ramp === 2, 'R4 B3 policy: rowschool hides the afloat boats and the buoy boats (the RIBs stay) (' + JSON.stringify(row.d) + ')');
+    ok(dock.d.rib === 0 && dock.d.hboat === 0 && dock.d.sloop === 0 && dock.d.opti === 0 && dock.d.buoy === 0 && dock.d.trolley === 0 && dock.ramp === 2, 'R4 B3 policy: the dock family hides the RIBs, the buoy boats and their floats and every slip boat (afloat, half in water and the ramp ones) (' + JSON.stringify(dock.d) + ')');
+    ok(rib.d.rib === 0 && rib.d.hboat === 1 && rib.d.sloop === 1 && rib.d.opti === 2 && rib.ramp === 0, 'R4 B3 policy: the rib family hides the RIBs only (' + JSON.stringify(rib.d) + ')');
+    ok(row.d.rib === 3 && row.d.hboat === 0 && row.d.sloop === 0 && row.d.buoy === 0 && row.d.opti === 0 && row.ramp === 2, 'R4 B3 policy: rowschool hides the afloat boats and the buoy boats (the RIBs stay) (' + JSON.stringify(row.d) + ')');
     ok(sail.d.rib === 3 && sail.d.hboat === 1 && sail.st === 0 && sail.ramp === 0, 'R4 B3 policy: back to sail everything is shown again (no static club boat hidden: ' + sail.st + ')');
     // dock: no visible club slot (static or mooring) inside a dock static exclusion
     { run(hi, 40, FEED('dock')); const ex = MO.staticExclusions('dock', W), vis = bsl.statics.filter(s => !s.hidden), inside = vis.filter(s => MO.hiddenByExclusions({ x: s.x, y: s.y, heading: s.heading, boat: { L: s.L, B: s.B } }, ex));
@@ -3256,10 +3269,10 @@ async function partA() {
       const f = FEED('sail'); f.me = me; f.boats = [me]; run(hi, 40, f); const hid = s.hidden; me.x += 12; f.boats = [me]; run(hi, 40, f);
       ok(hid === true && s.hidden === false, 'R4 B3 hide: a trolley boat under the player is hidden at 2 Hz and shown again when the player moves away (' + hid + ' -> ' + s.hidden + ')'); }
     // preset counts and low = far twins only
-    { const cnt = id => { const b = mk(id); run(b, 60); const o = clubDrawn(b); const far = meshes(b).filter(m => /^boats-(rib|hboat|opti|buoy|trolley)/.test(m.name)).every(m => /-far$/.test(m.name) || id !== 'low'); b.dispose(); return { o, far }; };
+    { const cnt = id => { const b = mk(id); b.base = mk(id, null); run(b, 60); run(b.base, 60); const o = clubDrawn(b); const far = meshes(b).filter(m => /^boats-(rib|hboat|opti|buoy|trolley)/.test(m.name)).every(m => /-far$/.test(m.name) || id !== 'low'); b.base.dispose(); b.dispose(); return { o, far }; };
       const m = cnt('med'), l = cnt('low');
-      ok(m.o.rib === 2 && m.o.hboat === 1 && m.o.opti === 2 && l.o.rib === 1 && l.o.hboat === 1 && l.o.opti === 1 && l.o.buoy === 1 && l.far, 'R4 B3 presets: med 2 RIBs and both buoy boats, low 1 RIB, the H-boat on its buoy and the afloat dinghy, far twins only (med ' + JSON.stringify(m.o) + ', low ' + JSON.stringify(l.o) + ')'); }
-    hi.dispose();
+      ok(m.o.rib === 2 && m.o.hboat === 1 && m.o.sloop === 1 && m.o.opti === 1 && l.o.rib === 1 && l.o.hboat === 1 && l.o.sloop === 0 && l.o.opti === 1 && l.o.buoy === 1 && l.far, 'R4 B3 presets: med 2 RIBs and both buoy boats, low 1 RIB, the H-boat on its buoy and the afloat dinghy, far twins only (med ' + JSON.stringify(m.o) + ', low ' + JSON.stringify(l.o) + ')'); }
+    hi.base.dispose(); hi.dispose();
     // 6. buoy boats swing with the wind: 8 s low-pass, within the wander of +-6 degrees, the bow towards the buoy, the boat astern of it
     { const bs = mk('high'), mH = () => bs.info.clubMoorings.find(m => m.club.id === 'buoy-1-hboat'), fl = () => bs.info.clubMoorings.find(m => m.club.id === 'buoy-1-float');
       const feed = d => ({ family: 'sail', me: null, boats: [], layers: [], wind: { base: { dir: d, speed: 7 } } });
@@ -3277,7 +3290,7 @@ async function partA() {
     // 7. rocking: the moored club boats rock (afloat dinghies g 0.9, RIBs g 0.55)
     { const bs = mk('high'); run(bs, 60); const a = meshes(bs).filter(m => /^boats-rib:/.test(m.name) && m.count > 0).map(m => Float32Array.from(m.instanceMatrix.array.subarray(0, m.count * 16))); run(bs, 20); const b = meshes(bs).filter(m => /^boats-rib:/.test(m.name) && m.count > 0);
       let moved = 0; b.forEach((m, k) => { for (let q = 0; q < a[k].length; q++) if (Math.abs(a[k][q] - m.instanceMatrix.array[q]) > 1e-6) { moved++; break; } });
-      ok(moved > 0 && bsl.moorings.filter(m => m.kind === 'opti').every(m => m.g >= 0.7) && bsl.moorings.filter(m => m.kind === 'rib').every(m => m.g === 0.55), 'R4 B3 rocking: the RIBs rock on the harbour sea (g 0.55), the afloat dinghies move more (g 0.7 - 0.9)'); bs.dispose(); }
+      ok(moved > 0 && bsl.moorings.filter(m => m.kind === 'opti').length === 2 && bsl.moorings.filter(m => m.kind === 'opti').every(m => m.g >= 0.7) && bsl.moorings.filter(m => m.kind === 'rib').every(m => m.g === 0.55), 'R4 B3 rocking: the RIBs rock on the harbour sea (g 0.55), the afloat dinghies move more (g 0.7 - 0.9)'); bs.dispose(); }
     // 8. the marina is unchanged when the club boats are given: info.boats and the moorings list are the placeMoorings result; no club info = no club boats
     { const a = mk('high', null), b = mk('high'); run(a, 30); run(b, 30);
       ok(a.info.boats === b.info.boats && a.stats().clubBoats === 0 && b.stats().clubBoats === 10 && a.info.moorings.length === b.info.moorings.length, 'R4 B3 part: the marina (' + b.info.boats + ' boats) is the same with and without the club boats; without clubInfo no club boat is created'); a.dispose(); b.dispose(); }
