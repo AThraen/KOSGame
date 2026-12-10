@@ -15,6 +15,7 @@
 // green as flat polygons), buildings (footprint + height, dropped where they overlap water, a landmark or a start-area zone), the
 // footprints of the landmark buildings (depth of the clubhouse etc.), trees (sampled in the green), the three Svanemølleværket chimneys,
 // the two club sheds and the far skyline (tools/skyline-osm.json).
+// It also bakes the marina mooring slots (marinaSlots, from view3d/moorings.js deriveSlots on the true world; design: docs/superpowers/specs/2026-12-09-view3d-boat-scenery-design.md, 5.1).
 // Licensing: the output is an ODbL derived database ("_header" + meta.license + meta.attribution carry the notice). It stays off `main`.
 'use strict';
 const fs = require('fs');
@@ -249,7 +250,12 @@ const GREEN_KIND = (t) => {
   return -1; // pitches, playgrounds, fences: not green
 };
 
-function bake() {
+/** view3d/moorings.js is browser ESM (the directory has no package.json): import it from a data: URL so node needs no flags and no scratch copy. */
+async function loadMoorings() {
+  return import('data:text/javascript;base64,' + Buffer.from(fs.readFileSync(path.join(ROOT, 'view3d', 'moorings.js'))).toString('base64'));
+}
+
+function bake(Moorings) {
   const coast = read('coast'), marine = read('marine'), green = read('green');
   const stamp = e => String((e.osm3s && e.osm3s.timestamp_osm_base) || 'unknown').slice(0, 10);
   const stamps = [coast, marine, green].map(stamp).sort();
@@ -292,6 +298,9 @@ function bake() {
   });
   const counts = [0, 0, 0, 0]; for (const r of rings) counts[r.kind]++;
   const S7 = bakeS7(rings);
+  const marinaSlots = Moorings.deriveSlots(KOS.World);
+  const slotCount = { box: 0, alongside: 0 };
+  for (const r of marinaSlots) slotCount[r[4].length && r[4][0][3] > 0 ? 'box' : 'alongside'] += r[4].length;
 
   return {
     _header: 'Contains information from OpenStreetMap, made available under the Open Database License (ODbL) 1.0. © OpenStreetMap contributors. https://www.openstreetmap.org/copyright . This file is a derived database; it stays off the main branch (see the design spec, ODbL decision).',
@@ -307,10 +316,12 @@ function bake() {
       geo: { origin: GEO_CFG.origin },
       green: { kinds: ['lawn', 'wood', 'beach', 'other'], count: counts, simplifyM: SIMPLIFY, minAreaM2: MIN_AREA },
       buildings: S7.stats,
+      marinaSlots: { rows: marinaSlots.map(r => r[0]), box: slotCount.box, alongside: slotCount.alongside, note: 'marinaSlots: [row, hostId, ax, ay, [[s, x, y, gap, depth], ...]] game metres, from view3d/moorings.js deriveSlots; box rows: (ax, ay) outward normal, gap > 0; alongside rows: (ax, ay) axis along the face (outward normal = (-ay, ax)), gap = depth = 0' },
       rows: 'buildings: [height*2*2 + guess, x0, y0, dx1, dy1, ...] (height in 0.5 m steps, guess = 1 when the height is an area guess); lm: landmark building footprints keyed by OSM id; trees: [x, y, ...] in dm, nearest to the harbour first',
     },
     shore: { cell: CELL, quay },
     green: enc,
+    marinaSlots,
     buildings: S7.buildings, lm: S7.lm, club: S7.club, trees: S7.trees, chimneys: S7.chimneys, skyline: S7.skyline,
   };
 }
@@ -329,18 +340,21 @@ function emit(d) {
   L.push(' "club": ' + JSON.stringify(d.club) + ',');
   L.push(' "chimneys": ' + JSON.stringify(d.chimneys) + ',');
   L.push(' "skyline": ' + JSON.stringify(d.skyline) + ',');
+  L.push(' "marinaSlots": [');
+  d.marinaSlots.forEach((r, i) => L.push('  ' + row(r) + (i < d.marinaSlots.length - 1 ? ',' : '')));
+  L.push(' ],');
   L.push(' "trees": [' + d.trees.join(',') + ']');
   L.push('}', '');
   return L.join('\n');
 }
 
-function main() {
+async function main() {
   const missing = NEEDED.filter(n => !fs.existsSync(path.join(OSM_DIR, n + '.json')));
   if (missing.length) {
     if (flag('check')) { console.log('view3dbake: SKIP (OSM cache incomplete in ' + path.relative(ROOT, OSM_DIR) + ': missing ' + missing.join(', ') + ')'); return 0; }
     console.error('OSM cache missing: ' + missing.map(n => path.join(OSM_DIR, n + '.json')).join(', ')); return 1;
   }
-  const data = bake(), text = emit(data);
+  const data = bake(await loadMoorings()), text = emit(data);
   if (flag('check')) {
     const cur = fs.existsSync(OUT) ? fs.readFileSync(OUT, 'utf8') : '';
     if (cur === text) { console.log('view3dbake: OK (' + text.length + ' bytes, ' + data.green.length + ' green rings, ' + data.buildings.length + ' buildings, ' + data.trees.length / 2 + ' trees, ' + data.shore.quay.length + ' quay cells)'); return 0; }
@@ -349,7 +363,7 @@ function main() {
   }
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   fs.writeFileSync(OUT, text);
-  console.log('scenery-true.json: ' + (text.length / 1024).toFixed(1) + ' KB, green rings ' + data.green.length + ' (' + data.meta.green.count.join('/') + '), quay cells ' + data.shore.quay.length + ', buildings ' + data.buildings.length + ', trees ' + data.trees.length / 2);
+  console.log('scenery-true.json: ' + (text.length / 1024).toFixed(1) + ' KB, green rings ' + data.green.length + ' (' + data.meta.green.count.join('/') + '), quay cells ' + data.shore.quay.length + ', buildings ' + data.buildings.length + ', trees ' + data.trees.length / 2 + ', marina slots ' + data.meta.marinaSlots.box + ' box / ' + data.meta.marinaSlots.alongside + ' alongside');
   return 0;
 }
-process.exit(main());
+main().then(code => process.exit(code), e => { console.error(e); process.exit(1); });

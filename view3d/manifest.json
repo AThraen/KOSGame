@@ -1,5 +1,5 @@
 {
- "v3": "f45aa5468177",
+ "v3": "69715c21fd88",
  "files": [
   "CREDITS.md",
   "boats/classes.json",
@@ -43,6 +43,7 @@
   "lights.js",
   "marks3d.js",
   "minimap.js",
+  "moorings.js",
   "ocean.js",
   "quality.js",
   "rig.js",
