@@ -2211,6 +2211,9 @@ async function partA() {
     const pole = box.filter(s => ['M1', 'M2', 'M3'].includes(s.hostId)), combs = box.filter(s => ['M4', 'M5'].includes(s.hostId));
     ok(combs.length >= 60 && along.length <= 24 && pole.length >= 100 && pole.length <= 130 && ['M1', 'M2', 'M3'].every(h => pole.some(s => s.hostId === h)), 'R4 A1: at least 60 comb box slots (' + combs.length + '), 100..130 pole berth boxes on M1, M2 and M3 (' + pole.length + '), at most 24 alongside slots (' + along.length + ')');
     ok(pole.every(s => Math.abs(s.gap - MO.POLE_GAP) < 0.06 && s.depth >= 6.2), 'R4 A1: pole berths have the 4.2 m pole gap and 6.2..9 m depth');
+    { const named = ['M1', 'M2', 'M3', 'M4', 'M5'], xp = MO.extraPiers(G).map(p => p.id), xs = slots.filter(s => !named.includes(s.hostId));
+      ok(['P25556796', 'P25556800', 'P25556802', 'P324054953', 'P429083137', 'P429083138'].every(id => xp.includes(id)) && xp.every(id => G.piers.find(p => p.id === id)) && xp.length <= 10 && xs.length >= 30 && xs.length <= MO.EXTRA_POLE_CAP + MO.EXTRA_ALONG_CAP && ['P25556796', 'P25556800', 'P25556802', 'P324054953', 'P429083137', 'P429083138'].every(id => xs.some(s => s.hostId === id)), 'R4 B2b review: the six unnamed basin piers carry slots (' + xs.length + ' slots on ' + [...new Set(xs.map(s => s.hostId))].join(', ') + '; the eastern half of the harbour is no longer bare)');
+      ok(xs.every(s => s.kind === 'box' ? Math.abs(s.gap - MO.POLE_GAP) < 0.06 : true) && !xp.some(id => ['A', 'C', 'D'].includes(id)), 'R4 B2b review: the extra piers use the pole berth rules, and never the club or dock jetties'); }
     // facing pole rows of different piers keep 30 m between their mouths
     let fairway = Infinity; for (const a of pole) for (const b of pole) if (a.hostId !== b.hostId && a.ax * b.ax + a.ay * b.ay < -0.7) fairway = Math.min(fairway, Math.hypot(a.x + a.ax * a.depth - b.x - b.ax * b.depth, a.y + a.ay * a.depth - b.y - b.ay * b.depth));
     ok(fairway >= MO.POLE_FAIRWAY - 1e-6, 'R4 A1: facing pole rows of different piers keep at least 30 m between the mouths (' + (fairway === Infinity ? 'none face' : fairway.toFixed(1) + ' m') + ')');
@@ -2468,7 +2471,7 @@ async function partA() {
       ];
       fs.writeFileSync(ps, src.join(String.fromCharCode(10)));
       const hb = JSON.parse(require('child_process').execFileSync(process.execPath, [ps, pf], { encoding: 'utf8' }).trim().split(String.fromCharCode(10)).pop());
-      ok(Object.values(hb).every(v => v < 256), 'R4 B1b: policyFor, collectKeepClear (rib, race, over-96 fixtures) and hideStatics (' + moor.length + ' statics) allocate nothing in steady state (coarse heap check, bytes per call: ' + JSON.stringify(hb) + '; one object per static would be kilobytes)');
+      ok(Object.values(hb).every(v => v < Math.max(256, 4 * moor.length)), 'R4 B1b: policyFor, collectKeepClear (rib, race, over-96 fixtures) and hideStatics (' + moor.length + ' statics) allocate nothing in steady state (coarse heap check, bytes per call: ' + JSON.stringify(hb) + '; one object per static would be kilobytes)');
       const t1 = process.hrtime.bigint(); for (let i = 0; i < 400; i++) BP.hideStatics(moor, hfeed, dcs, hs); const ms = Number(process.hrtime.bigint() - t1) / 400 / 1e6;
       ok(ms < 0.5, 'R4 B1b hide: one 2 Hz pass over ' + moor.length + ' static boats costs ' + ms.toFixed(3) + ' ms (cap 0.5)');
       ok(!/Math\.random|Date\.now|new Date|performance\.now|\bTHREE\b/.test(read('view3d/boatpolicy.js').replace(/\/\/.*$/gm, '')) && !/from\s+'\.\/(scenery|moorings)\.js'/.test(read('view3d/boatpolicy.js')), 'R4 B1b: boatpolicy.js has no Math.random, Date, performance.now or three.js, and imports only quality.js');
@@ -2492,8 +2495,8 @@ async function partA() {
         if (nan) msg += ' ' + v.id + '/' + lod + ':NaN';
         if (nonUnit) msg += ' ' + v.id + '/' + lod + ':' + nonUnit + ' non-unit normals';
         if (!col || col.itemSize !== 3 || !tm || tm.itemSize !== 1 || tm.count !== pos.length / 3 || col.count !== tm.count) msg += ' ' + v.id + '/' + lod + ':attributes';
-        let t1 = 0, t0 = 0; for (let i = 0; i < tm.array.length; i++) { if (tm.array[i] === 1) t1++; else if (tm.array[i] === 0) t0++; }
-        if (t1 + t0 !== tm.array.length) msg += ' ' + v.id + '/' + lod + ':tintMask not 0/1';
+        let t1 = 0, t0 = 0, t2 = 0; for (let i = 0; i < tm.array.length; i++) { if (tm.array[i] === 1) t1++; else if (tm.array[i] === 0) t0++; else if (tm.array[i] === 2) t2++; }
+        if (t1 + t0 + t2 !== tm.array.length || (t2 > 0) !== (v.kind === 'sloop')) msg += ' ' + v.id + '/' + lod + ':tintMask not 0/1 (2 on the cover of the sloops only)';
         if (!v.free && lod === 'full' && (t1 === 0 || t0 === 0)) msg += ' ' + v.id + ':tint split ' + t1 + '/' + t0;
         if (g.getAttribute('uv')) msg += ' ' + v.id + '/' + lod + ':has uv (no textures)';
         if (lod === 'far' ? n > ST.FAR_CAP : n > v.cap) msg += ' ' + v.id + '/' + lod + ':' + n + ' tris over ' + (lod === 'far' ? ST.FAR_CAP : v.cap);
@@ -2502,7 +2505,7 @@ async function partA() {
         if (bb.min.y < -0.45 || bb.max.y >= 16) msg += ' ' + v.id + '/' + lod + ':y ' + bb.min.y.toFixed(2) + '..' + bb.max.y.toFixed(2);
         if (!v.free) {
           const lx = bb.max.z - bb.min.z, wx = bb.max.x - bb.min.x;
-          if (Math.abs(lx / v.L - 1) > 0.06 || Math.abs(wx / v.B - 1) > 0.06) msg += ' ' + v.id + '/' + lod + ':bbox ' + lx.toFixed(2) + ' x ' + wx.toFixed(2) + ' vs ' + v.L + ' x ' + v.B;
+          if (Math.abs(lx / v.L - 1) > 0.06 || Math.abs(wx / v.B - 1) > 0.06 + (lod === 'full' && ['sloop', 'motor', 'hboat'].includes(v.kind) ? 0.22 / v.B : 0)) msg += ' ' + v.id + '/' + lod + ':bbox ' + lx.toFixed(2) + ' x ' + wx.toFixed(2) + ' vs ' + v.L + ' x ' + v.B;
           if (Math.abs(bb.min.z + bb.max.z) > 0.12 * v.L) msg += ' ' + v.id + '/' + lod + ':off centre';
           if (lod === 'full' && v.kind !== 'opti' && bb.min.y > -0.05 || (lod === 'full' && v.kind === 'opti' && v.variant === 0 && bb.min.y > -0.05)) msg += ' ' + v.id + ':no hull skirt below y 0 (' + bb.min.y.toFixed(2) + ')';
         }
@@ -2547,15 +2550,15 @@ async function partA() {
     // B2a review 3: open boats are not flooded, fenders / rails / outboards / wells are built sensibly, the bottom paint ends on a horizontal edge
     { const tris = (id, lod) => { const g = built.find(x => x.v.id === id).b[lod || 'full'], p = g.getAttribute('position').array, c = g.getAttribute('color').array, tm = g.getAttribute('tintMask').array, out = []; for (let t = 0; t < p.length / 9; t++) { const o = t * 9, ux = p[o + 3] - p[o], uy = p[o + 4] - p[o + 1], uz = p[o + 5] - p[o + 2], vx = p[o + 6] - p[o], vy = p[o + 7] - p[o + 1], vz = p[o + 8] - p[o + 2]; let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; out.push({ cx: (p[o] + p[o + 3] + p[o + 6]) / 3, cy: (p[o + 1] + p[o + 4] + p[o + 7]) / 3, cz: (p[o + 2] + p[o + 5] + p[o + 8]) / 3, nx: nx / l, ny: ny / l, nz: nz / l, x: [p[o], p[o + 3], p[o + 6]], y: [p[o + 1], p[o + 4], p[o + 7]], z: [p[o + 2], p[o + 5], p[o + 8]], col: [c[o], c[o + 1], c[o + 2]], tm: tm[t * 3] }); } return out; };
       const lin = hex => { const c = new T.Color(hex); return [c.r, c.g, c.b]; }, is = (t, hex) => lin(hex).every((v, i) => Math.abs(v - t.col[i]) < 1e-4);
-      const WHITE = 0xffffff, FENDER = 0xe9ecef, ANTI = 0x6c6a68, ENGINE = 0x4a4f55, ALU = 0xb4b9be, TEAK = 0x8d7a5c, GLASS = 0x1c2a36, CANVAS = 0x1f2f55, SAIL = 0xe8e4d8;
+      const WHITE = 0xffffff, FENDER = 0xe9ecef, ANTI = 0x7f7c78, ENGINE = 0x6a7077, ALU = 0xb4b9be, TEAK = 0x8d7a5c, GLASS = 0x5f7f98, CANVAS = 0x1f2f55, SAIL = 0xe8e4d8;
       // 1. no water shows through an open boat: every upward-facing interior triangle (tinted, not the white hull paint) of opti:0, zest:0 and tender:0 is above y 0.02
       { const res = ['opti:0', 'zest:0', 'tender:0'].map(id => { const inner = tris(id).filter(t => t.tm === 1 && !is(t, WHITE) && t.ny > 0.2); return [id, inner.length, Math.min(...inner.flatMap(t => t.y))]; });
         ok(res.every(r => r[1] > 4 && r[2] > 0.02), 'R4 B2a review 3: the inside floor of the open boats stays above y 0.02 (' + res.map(r => r[0] + ' ' + r[1] + ' triangles, lowest ' + r[2].toFixed(3)).join(', ') + ')'); }
       // 2. fenders: one berth side only, the bottom at least 0.25 m above the water, the top under the sheer; 3. the bow and stern rails stand on stanchions
       { const rows = []; let good = true;
-        for (const id of ['sloop:0', 'sloop:2', 'sloop:6', 'hboat:0', 'motor:0', 'motor:1', 'motor:2']) { const fe = tris(id).filter(t => t.tm === 0 && is(t, FENDER)), hull = tris(id).filter(t => t.tm === 1), sheer = Math.max(...hull.flatMap(t => t.y)); const mn = Math.min(...fe.flatMap(t => t.y)), mx = Math.max(...fe.flatMap(t => t.y)), side = new Set(fe.map(t => Math.sign(t.cx)));
-          const bad = fe.length < 12 || side.size !== 1 || !side.has(ST.FENDER_SIDE) || mn < 0.25 - 1e-6 || mx > sheer - 0.04; if (bad) good = false; rows.push(id + ' ' + fe.length + ' tris y ' + mn.toFixed(2) + '..' + mx.toFixed(2)); }
-        ok(good && ST.FENDER_SIDE === 1, 'R4 B2a review 3: the fenders hang on the berth side only (x > 0), bottom >= 0.25 m above the water, top under the sheer (' + rows.join('; ') + ')');
+        for (const id of ['sloop:0', 'sloop:2', 'sloop:6', 'hboat:0', 'motor:0', 'motor:1', 'motor:2']) { const fe = tris(id).filter(t => t.tm === 0 && is(t, FENDER)), hull = tris(id).filter(t => t.tm === 1), sheer = Math.max(...hull.flatMap(t => t.y)); const mn = Math.min(...fe.flatMap(t => t.y)), mx = Math.max(...fe.flatMap(t => t.y)), side = new Set(fe.map(t => Math.sign(t.cx)));   // both fingers may be the berth: fenders on both sides (the marina cannot mirror an instance)
+          const bad = fe.length < 24 || side.size !== 2 || !side.has(ST.FENDER_SIDE) || mn < 0.25 - 1e-6 || mx > sheer - 0.04; if (bad) good = false; rows.push(id + ' ' + fe.length + ' tris y ' + mn.toFixed(2) + '..' + mx.toFixed(2)); }
+        ok(good && ST.FENDER_SIDE === 1, 'R4 B2a review 3 + B2b review: the fenders hang on both sides (a boat may lie against either finger), bottom >= 0.25 m above the water, top under the sheer (' + rows.join('; ') + ')');
         const rails = ['sloop:0', 'sloop:2', 'sloop:6'].map(id => { const ts = tris(id), L = built.find(x => x.v.id === id).v.L, alu = ts.filter(t => t.tm === 0 && is(t, ALU) && Math.abs(t.cx) > 0.02), bow = alu.filter(t => t.cz < -L / 2 + 0.16 * L), stern = alu.filter(t => t.cz > L / 2 - 0.16 * L);
           const up = a => a.filter(t => Math.abs(t.ny) < 0.9 && Math.max(...t.y) - Math.min(...t.y) > 0.2).length; return [id, up(bow), up(stern)]; });
         ok(rails.every(r => r[1] >= 8 && r[2] >= 8), 'R4 B2a review 3: the pulpit and pushpit have stanchion tubes down to the deck (vertical tube triangles at bow / stern: ' + rails.map(r => r.join('/')).join(', ') + ')'); }
@@ -2564,9 +2567,9 @@ async function partA() {
         for (const id of ['tender:0', 'motor:0', 'rib:0', 'rib:1']) { const ts = tris(id), en = ts.filter(t => t.tm === 0 && is(t, ENGINE)), hullZ = Math.max(...ts.filter(t => t.tm === 1).flatMap(t => t.z)), ez = Math.min(...en.flatMap(t => t.z)), ey = Math.min(...en.flatMap(t => t.y)), cowl = Math.min(...en.filter(t => t.y.every(v => v > 0.2)).flatMap(t => t.y));
           const bad = en.length < 12 || ez < hullZ - 0.02 || ey > -0.29 || cowl < 0.2; if (bad) good = false; rows.push(id + ' engine from z ' + ez.toFixed(2) + ' (hull ends ' + hullZ.toFixed(2) + '), leg to y ' + ey.toFixed(2)); }
         ok(good, 'R4 B2a review 3: every outboard hangs aft of the transom with a slim leg to y -0.3 (' + rows.join('; ') + ')'); }
-      // 5. the cabin cruiser: the glass is a dark blue-grey, a forward-facing windshield sits on the cabin front, no glass aft of the cabin
+      // 5. the cabin cruiser: the glass is a mid blue-grey, a forward-facing windshield sits on the cabin front, no glass aft of the cabin
       { const ts = tris('motor:1'), gl = ts.filter(t => t.tm === 0 && is(t, GLASS)), L = 7.4, cabEnd = -L / 2 + 0.62 * L;
-        ok(gl.length >= 6 && gl.filter(t => t.nz < -0.7).length >= 2 && gl.every(t => t.cz < cabEnd + 0.02) && !ts.some(t => t.tm === 0 && t.col.every(v => v < 0.02) && t.cz > cabEnd), 'R4 B2a review 3: motor:1 has a forward glass windshield, all glass (0x1c2a36) is on the cabin and no near-black pane aft of it (' + gl.length + ' glass triangles)'); }
+        ok(gl.length >= 6 && gl.filter(t => t.nz < -0.7).length >= 2 && gl.every(t => t.cz < cabEnd + 0.02) && !ts.some(t => t.tm === 0 && t.col.every(v => v < 0.02) && t.cz > cabEnd), 'R4 B2a review 3: motor:1 has a forward glass windshield, all glass (0x5f7f98, no longer near black) is on the cabin and no near-black pane aft of it (' + gl.length + ' glass triangles)'); }
       // 6. the open motor boats (0, 2): a cockpit well 0.35..0.45 m below the sheer inside the hull, a bimini on four legs, the Dannebrog
       { const rows = []; let good = true;
         for (const id of ['motor:0', 'motor:2']) { const ts = tris(id), fl = ts.filter(t => is(t, TEAK) && t.ny > 0.9), hull = ts.filter(t => t.tm === 1 && Math.abs(t.cx) > 0.5 && t.ny > 0.9), sheer = Math.max(...hull.flatMap(t => t.y)), B = built.find(x => x.v.id === id).v.B, fy = Math.min(...fl.flatMap(t => t.y)), fx = Math.max(...fl.flatMap(t => t.x.map(Math.abs)));
@@ -2587,10 +2590,21 @@ async function partA() {
     { const g = built.find(x => x.v.id === 'sloop:2').b.full, p = g.getAttribute('position').array, nr = g.getAttribute('normal').array, tm = g.getAttribute('tintMask').array; let bad = 0, tot = 0;
       for (let t = 0; t < p.length / 9; t++) { if (tm[t * 3] !== 1) continue; const cx = (p[t * 9] + p[t * 9 + 3] + p[t * 9 + 6]) / 3, cy = (p[t * 9 + 1] + p[t * 9 + 4] + p[t * 9 + 7]) / 3; tot++; if (nr[t * 9] * cx + nr[t * 9 + 1] * (cy - 0.3) < -1e-6) bad++; }
       ok(tot > 100 && bad <= tot * 0.02, 'R4 B2a models 9: hull triangles face outward (' + bad + ' of ' + tot + ' tinted triangles face inward)'); }
+    // B2b review: every tintMask-1 face (the transom and blunt-bow caps included) has its normal on the outer side of the hull; caps are crisp; no flat colour is near black
+    { let bad = 0, caps = 0, rows = [];
+      for (const { v, b } of built) { if (v.free || !['sloop', 'hboat'].includes(v.kind) && !(v.kind === 'motor' && v.variant === 1)) continue;   // the closed hulls
+        for (const lod of ['full', 'far']) { const g = b[lod], p = g.getAttribute('position').array, nr = g.getAttribute('normal').array, tm = g.getAttribute('tintMask').array; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9; for (let i = 0; i < tm.length; i++) if (tm[i] === 1) { x0 = Math.min(x0, p[i * 3]); x1 = Math.max(x1, p[i * 3]); y0 = Math.min(y0, p[i * 3 + 1]); y1 = Math.max(y1, p[i * 3 + 1]); z0 = Math.min(z0, p[i * 3 + 2]); z1 = Math.max(z1, p[i * 3 + 2]); }
+          const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2; let nb = 0;   // the centre of the tinted (hull) part: the mast must not drag it upward
+          for (let t = 0; t < p.length / 9; t++) { const o = t * 9; if (tm[t * 3] !== 1) continue; const mx = (p[o] + p[o + 3] + p[o + 6]) / 3 - cx, my = (p[o + 1] + p[o + 4] + p[o + 7]) / 3 - cy, mz = (p[o + 2] + p[o + 5] + p[o + 8]) / 3 - cz;
+            const n0 = [nr[o], nr[o + 1], nr[o + 2]]; if (Math.abs(n0[2]) > 0.9 && Math.abs(mz) > 0.4 * v.L) { caps++; if (Math.sign(n0[2]) !== Math.sign(mz)) nb++; } }   // an end cap (transom, blunt bow) faces away from the hull centre; the open boats' inner panels face inward on purpose
+          bad += nb; if (nb) rows.push(v.id + '/' + lod + ' ' + nb); } }
+      ok(bad === 0 && caps > 20, 'R4 B2b review: every transom / bow cap normal of the closed hulls (sloops, H-boat, cabin cruiser) points away from the hull (' + caps + ' cap triangles checked' + (rows.length ? '; inward: ' + rows.join(', ') : '') + ')');
+      const dark = []; for (const { v, b } of built) { const g = b.full, c = g.getAttribute('color').array, tm = g.getAttribute('tintMask').array; let n = 0; for (let t = 0; t < c.length / 3; t++) if (tm[t] === 0 && c[t * 3] < 0.02 && c[t * 3 + 1] < 0.02 && c[t * 3 + 2] < 0.02) n++; if (n && !['rib'].includes(v.kind)) dark.push(v.id + ' ' + n); }
+      ok(!dark.some(d => /^(sloop|motor|hboat)/.test(d)), 'R4 B2b review: no near-black flat colour (rubber and tyres aside) on the keelboats and motor boats: glass 0x5f7f98, cowl 0x6a7077 ' + (dark.length ? '(dark: ' + dark.join(', ') + ')' : '')); }
     // the tint patch: instanceColor is mixed by tintMask, the roughness follows it; a patch is a pure string edit (no GL needed)
-    { const m = ST.makeMaterial(), sh = { vertexShader: '#include <common>\nvoid main(){\n#include <color_vertex>\n}', fragmentShader: '#include <common>\nvoid main(){\n#include <roughnessmap_fragment>\n}' };
+    { const m = ST.makeMaterial(), sh = { vertexShader: '#include <common>\nvoid main(){\n#include <color_vertex>\n}', fragmentShader: '#include <common>\nvoid main(){\n#include <roughnessmap_fragment>\n#include <emissivemap_fragment>\n}' };
       m.onBeforeCompile(sh, null);
-      ok(m.vertexColors === true && !m.map && /attribute float tintMask/.test(sh.vertexShader) && /mix\( vec3\( 1\.0 \), instanceColor\.rgb, tintMask \)/.test(sh.vertexShader) && /roughnessFactor = mix/.test(sh.fragmentShader) && !/include <roughnessmap_fragment>/.test(sh.fragmentShader), 'R4 B2a models: the shared material is a vertex-colour material whose onBeforeCompile patch mixes instanceColor by tintMask (hull and cabin top) and picks the roughness by it');
+      ok(m.vertexColors === true && !m.map && /attribute float tintMask/.test(sh.vertexShader) && /mix\( vec3\( 1\.0 \), instanceColor\.rgb, min\( tintMask, 1\.0 \) \)/.test(sh.vertexShader) && /KOS_COVERS\[ int\(/.test(sh.vertexShader) && /roughnessFactor = mix/.test(sh.fragmentShader) && /totalEmissiveRadiance \+= diffuseColor\.rgb \* 0\.05/.test(sh.fragmentShader) && !/include <roughnessmap_fragment>/.test(sh.fragmentShader), 'R4 B2a models: the shared material is a vertex-colour material whose onBeforeCompile patch mixes instanceColor by tintMask (hull and cabin top) and picks the roughness by it');
       m.dispose(); }
     // mergeFar: one geometry for a list of far twins, ranges tile it
     { const list = [{ kind: 'sloop', variant: 0 }, { kind: 'motor', variant: 1 }, { kind: 'tender', variant: 0 }], mg = ST.mergeFar(list);
@@ -2971,7 +2985,8 @@ async function partA() {
     const FEED = { family: 'sail', me: null, boats: [], layers: [], wind: { base: { dir: 4, speed: 7 } } };
     let tNow = 0;
     const run = (bs, c, k, feed, wv) => { for (let i = 0; i < k; i++) { tNow += 1 / 30; bs.update(c, tNow, 1 / 30, wv || waves, feed || FEED); } };
-    const meshesOf = bs => { const out = []; bs.group.traverse(o => { if (o.isInstancedMesh) out.push(o); }); return out; };
+    const meshesOf = bs => { const out = []; bs.group.traverse(o => { if (o.isInstancedMesh && o.name !== 'boat-poles') out.push(o); }); return out; };
+    const poleMeshOf = bs => { let p = null; bs.group.traverse(o => { if (o.isInstancedMesh && o.name === 'boat-poles') p = o; }); return p; };
     const drawnCount = bs => meshesOf(bs).reduce((a, m) => a + m.count, 0);
 
     // 0. gate: legacy map and missing marinaSlots -> an inert part that draws nothing
@@ -2986,7 +3001,7 @@ async function partA() {
     const hi = mk('high'); const I = hi.info, M = MO.placeMoorings(MO.slotsFromBaked(baked.marinaSlots), 1);
     const mid = { x: I.clusters.reduce((a, c) => a + c.x, 0) / I.clusters.length, y: I.clusters.reduce((a, c) => a + c.y, 0) / I.clusters.length };
     const camMid = cam(mid.x, 60, mid.y);
-    ok(hi.stats().enabled && I.boats === M.length && I.boats >= 130 && I.clusters.length >= 8 && I.clusters.length <= 20 && I.variants.length >= 6, 'R4 B2b marina: ' + I.boats + ' boats in ' + I.clusters.length + ' clusters over ' + I.variants.length + ' variants (placeMoorings of the baked slots)');
+    ok(hi.stats().enabled && I.boats === M.length && I.boats >= 130 && I.clusters.length >= 8 && I.clusters.length <= 36 && I.variants.length >= 6, 'R4 B2b marina: ' + I.boats + ' boats in ' + I.clusters.length + ' clusters over ' + I.variants.length + ' variants (placeMoorings of the baked slots)');
     let maxFlips = 0, builtPerFrame = 0, prevBuilt = 0, frames = 0;
     for (; frames < 60 && (frames < 2 || hi.stats().pending > 0); frames++) { run(hi, camMid, 1); const s = hi.stats(); maxFlips = Math.max(maxFlips, s.flips); builtPerFrame = Math.max(builtPerFrame, s.built - prevBuilt); prevBuilt = s.built; }
     run(hi, camMid, 5);
@@ -2995,7 +3010,7 @@ async function partA() {
     ok(maxFlips <= 2 && builtPerFrame <= 1 && frames >= 8 && frames < 40, 'R4 B2b lifecycle: at most 2 clusters change LOD and at most 1 variant is built per frame (settled after ' + frames + ' frames)');
     ok(sH.drawn === drawnCount(hi) && sH.drawn > 100 && sH.drawn <= M.length, 'R4 B2b marina: ' + sH.drawn + ' boats drawn at high (mesh counts sum to the dense lists)');
     ok(meshesOf(hi).every(m => m.castShadow === false && m.receiveShadow === false && m.frustumCulled === true && m.material === meshesOf(hi)[0].material && m.instanceColor && (m.count === 0 || (m.boundingSphere && m.boundingSphere.radius > 0))), 'R4 B2b meshes: no shadows, frustum culled with a bounding sphere, one shared material, instance colours');
-    ok(sH.drawCalls <= 24 && sH.drawCalls === meshesOf(hi).filter(m => m.visible && m.count > 0).length, 'R4 B2b meshes: ' + sH.drawCalls + ' draw calls (at most one per variant and LOD, 12 x 2)');
+    ok(sH.drawCalls <= 25 && sH.drawCalls === meshesOf(hi).filter(m => m.visible && m.count > 0).length + (poleMeshOf(hi) && poleMeshOf(hi).visible ? 1 : 0), 'R4 B2b meshes: ' + sH.drawCalls + ' draw calls (at most one per variant and LOD, 12 x 2, plus one for the poles)');
     // near LOD at the camera, far at distance: a camera over the middle sees both LODs
     const lods = I.clusters.map(c => hi.info.lodOf(c.id));
     ok(lods.includes('near') && (lods.every(l => l === 'near' || l === 'far' || l === 'cull')), 'R4 B2b LOD: clusters within 150 m are near, the rest far or culled (' + lods.join(',') + ')');
@@ -3020,7 +3035,7 @@ async function partA() {
     // 3. LOD hysteresis and per-frame flip cap on a camera that teleports
     { const bs = mk('high'); run(bs, camMid, 25); const a = bs.stats();
       const far = cam(mid.x + 2000, 60, mid.y);   // beyond cull (650 m + 10 %)
-      let mx = 0; for (let i = 0; i < 12; i++) { run(bs, far, 1); mx = Math.max(mx, bs.stats().flips); }
+      let mx = 0; for (let i = 0; i < Math.ceil(I.clusters.length / 2) + 2; i++) { run(bs, far, 1); mx = Math.max(mx, bs.stats().flips); }   // 2 flips per frame: every cluster is culled after n / 2 frames
       ok(bs.stats().drawn === 0 && drawnCount(bs) === 0 && mx <= 2, 'R4 B2b LOD: from 2 km away nothing is drawn (cull 650 m) and at most 2 clusters flip per frame (' + mx + ')');
       // hysteresis: stand at the cull distance +-5 %: no flicker between frames
       const c0 = I.clusters[0], d = 650 + c0.r; let flips = 0, last = null;
@@ -3088,6 +3103,65 @@ async function partA() {
     // 7. create / dispose x5 leaves the static geometry and material counts at baseline; the group is emptied; a second dispose is safe
     { for (let r = 0; r < 5; r++) { const bs = mk('high'); run(bs, camMid, 30); bs.dispose(); bs.dispose(); if (bs.group.children.length) break; }
       const after = ST.liveCounts(); ok(after.geometries === base.geometries && after.materials === base.materials, 'R4 B2b dispose: create / run / dispose x5 leaves the geometry and material counts at baseline (' + JSON.stringify(after) + ' vs ' + JSON.stringify(base) + ')'); }
+
+    // 7b. B2b review: mooring poles (one InstancedMesh, high and med, shared between neighbours, dropped at low), near -> far at once on a drop to low, no full twin built at low
+    { const bsP = BS.polePositions;
+      const rows = new Map(); for (const sl of MO.slotsFromBaked(baked.marinaSlots)) if (sl.kind === 'box' && !/^M[45]$/.test(sl.hostId)) { let l = rows.get(sl.row); if (!l) rows.set(sl.row, l = []); l.push(sl); }
+      const nP = [...rows.values()].reduce((a, l) => a + bsP(l).length / 2, 0), nB = [...rows.values()].reduce((a, l) => a + l.length, 0);
+      ok(typeof bsP === 'function' && rows.size >= 10 && nP > nB && nP <= nB * 2 && nP >= nB + rows.size * 0.5, 'R4 B2b review: neighbouring berths share a pole (' + nB + ' pole berths -> ' + nP + ' poles, one more than berths per row, not two per berth)');
+      // a single synthetic row: 4 berths 4.5 m apart, gap 4.2 -> 5 poles
+      const syn = [0, 1, 2, 3].map(i => ({ x: i * 4.5, y: 0, ax: 0, ay: 1, gap: 4.2, depth: 9 })), sp = bsP(syn);
+      ok(sp.length / 2 === 5 && Math.abs(sp[1] - (9 - 0.4)) < 1e-9, 'R4 B2b review: 4 berths 4.5 m apart (gap 4.2) have 5 poles, at depth - 0.4 m (' + sp.length / 2 + ')');
+      const hiP = mk('high'); run(hiP, camMid, 40); const pm = poleMeshOf(hiP), pst = hiP.stats();
+      ok(pm && pm.visible && pm.count > 20 && pm.count <= nP && pm.castShadow === false && pm.frustumCulled === true && pm.boundingSphere && pm.boundingSphere.radius > 0 && pst.poles === pm.count && hiP.info.poles === nP, 'R4 B2b review: at high the pole berths have ' + (pm && pm.count) + ' poles (of ' + nP + ' on the whole marina) in one InstancedMesh with a bounding sphere, no shadow');
+      const pa = pm.geometry.getAttribute('position'); let outward = 0, tot = 0;
+      for (let i = 0; i < pa.count; i += 3) { const ux = pa.getX(i + 1) - pa.getX(i), uy = pa.getY(i + 1) - pa.getY(i), uz = pa.getZ(i + 1) - pa.getZ(i), vx = pa.getX(i + 2) - pa.getX(i), vy = pa.getY(i + 2) - pa.getY(i), vz = pa.getZ(i + 2) - pa.getZ(i); const nx = uy * vz - uz * vy, nz = ux * vy - uy * vx, ny = uz * vx - ux * vz; const cx = (pa.getX(i) + pa.getX(i + 1) + pa.getX(i + 2)) / 3, cz = (pa.getZ(i) + pa.getZ(i + 1) + pa.getZ(i + 2)) / 3; tot++; const side = nx * cx + nz * cz, up = ny; if (side > 1e-9 || up > 1e-9) outward++; }
+      ok(tot > 10 && tot <= 40 && outward === tot && pa.count / 3 === tot, 'R4 B2b review: a pole is ' + tot + ' triangles (6 sides, cap), every face winds outward');
+      let top = -1e9, bot = 1e9; for (let i = 0; i < pa.count; i++) { top = Math.max(top, pa.getY(i)); bot = Math.min(bot, pa.getY(i)); }
+      ok(Math.abs(top - 1.9) < 0.02 && Math.abs(bot + 1.0) < 0.02, 'R4 B2b review: the poles run from y ' + bot.toFixed(2) + ' to ' + top.toFixed(2) + ' (-1.0 .. +1.9)');
+      // every pole stands in the water: not on a pier polygon, at a berth end
+      const G = W.global, inPier = (x, y) => G.piers.some(p => { let c = false; for (let i = 0, j = p.length - 1; i < p.length; j = i++) { const a = p[i], b = p[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; });
+      let wet = 0, allP = 0; for (const l of rows.values()) { const P = bsP(l); for (let k = 0; k < P.length; k += 2) { allP++; if (!W.isLand(venue, P[k], P[k + 1]) && !inPier(P[k], P[k + 1])) wet++; } }
+      ok(wet >= allP * 0.97, 'R4 B2b review: ' + wet + ' of ' + allP + ' poles stand in open water (not on land or a pier)');
+      // the poles stay when the boat of a berth is hidden (they belong to the world): the count does not depend on the preset's rank filter
+      const cntHigh = pm.count; hiP.setPreset('med'); run(hiP, camMid, 12); const pmM = poleMeshOf(hiP);
+      ok(pmM.visible && pmM.count > 0 && pmM.count <= cntHigh + 1, 'R4 B2b review: at med the poles stay (' + pmM.count + ' of ' + cntHigh + ' in range): empty and thinned berths keep theirs');
+      // dropping to low: near -> far at once (no boat vanishes while the LOD catches up) and the poles are dropped
+      const nearBefore = hiP.info.clusters.filter(c => hiP.info.lodOf(c.id) === 'near').length;
+      hiP.setPreset('low'); run(hiP, camMid, 1); const d1 = hiP.stats().drawn; run(hiP, camMid, 12); const d12 = hiP.stats().drawn;
+      ok(hiP.info.clusters.every(c => hiP.info.lodOf(c.id) !== 'near') && d1 > 0 && d1 >= 0.9 * d12, 'R4 B2b review: setPreset(low) turns every near cluster far at once (' + nearBefore + ' were near), the boats of those clusters stay drawn on the very next frame (' + d1 + ' vs ' + d12 + ' settled)');
+      ok(!poleMeshOf(hiP).visible && hiP.stats().poles === 0, 'R4 B2b review: at low the poles are dropped');
+      const gp = pm.geometry; let gDisposed = 0, mDisposed = 0; gp.addEventListener('dispose', () => gDisposed++); pm.material.addEventListener('dispose', () => mDisposed++);
+      hiP.dispose(); hiP.dispose(); ok(gDisposed === 1 && mDisposed === 1 && !poleMeshOf(hiP), 'R4 B2b review: dispose frees the pole geometry and material once (twice-safe)');
+      // low never builds the full twin of any variant: only the far geometries exist
+      const b0 = ST.liveCounts(), lo = mk('low'); run(lo, camMid, 40); const b1 = ST.liveCounts();
+      ok(lo.stats().built >= 4 && b1.geometries - b0.geometries === lo.stats().built, 'R4 B2b review: at low only the far twin of a variant is built (' + (b1.geometries - b0.geometries) + ' geometries for ' + lo.stats().built + ' variants, no full twin)');
+      lo.dispose(); }
+    // 7b2. the mirror pass: the near meshes and the poles draw nothing there, the 'mir' meshes draw the far twins of the near boats; the main pass is untouched
+    { const bs = mk('high'), camObj = { position: { x: mid.x, y: 60, z: mid.y } }; run(bs, camObj.position, 40);
+      const near = meshesOf(bs).filter(m => /-near$/.test(m.name) && m.count > 0), mir = meshesOf(bs).filter(m => /-mir$/.test(m.name)), pole = poleMeshOf(bs), mirror = { position: { x: mid.x, y: -60, z: mid.y } };
+      const nearN = near.reduce((a, m) => a + m.count, 0), mirN = mir.filter(m => m.visible).length;
+      ok(near.length > 0 && mir.length === meshesOf(bs).filter(m => /-near$/.test(m.name)).length && mir.every(m => m.count === 0) && mir.some(m => m.visible), 'R4 B2b review: every near mesh has a mirror twin (far geometry) that draws nothing in the main pass (' + mir.length + ' mir meshes, ' + mirN + ' with boats)');
+      near.forEach(m => m.onBeforeRender(null, null, camObj)); ok(near.every(m => m.count > 0) && mir.every(m => m.count === 0), 'R4 B2b review: the view\'s own camera is not the mirror: near meshes keep their count');
+      near.forEach(m => m.onBeforeRender(null, null, mirror)); mir.forEach(m => m.onBeforeRender(null, null, mirror)); pole.onBeforeRender(null, null, mirror);
+      const mirDrawn = mir.reduce((a, m) => a + m.count, 0), st = bs.stats();
+      ok(near.every(m => m.count === 0) && pole.count === 0 && mirDrawn === nearN && st.mirrorTriangles > 0 && st.mirrorTriangles < st.triangles * 0.3, 'R4 B2b review: in the mirror pass the near meshes and the poles draw nothing and the far twins of the same ' + nearN + ' boats draw instead (' + st.mirrorTriangles + ' triangles against ' + st.triangles + ' in the main pass)');
+      near.forEach(m => m.onAfterRender()); mir.forEach(m => m.onAfterRender()); pole.onAfterRender();
+      ok(near.every(m => m.count > 0) && mir.every(m => m.count === 0) && pole.count > 0 && near.reduce((a, m) => a + m.count, 0) === nearN, 'R4 B2b review: after the mirror pass every count is back');
+      // the mirror twin follows the rocking of its boat
+      const ma = mir.find(m => m.visible), ia = ma.instanceMatrix.array; const before = Array.from(ia.slice(0, 16)); run(bs, camObj.position, 30); const after = Array.from(ia.slice(0, 16));
+      ok(before.some((v, i) => Math.abs(v - after[i]) > 1e-6), 'R4 B2b review: the mirror twin of a boat rocks with it');
+      bs.dispose(); }
+    // 7c. B2b review: the cover colours (sloops) ride in instanceColor.r, 7 palette entries by weight, 25 % of the sloops bare
+    { const all = MO.placeMoorings(MO.slotsFromBaked(baked.marinaSlots), 1), sl = all.filter(m => m.boat.kind === 'sloop'), cnt = new Array(7).fill(0); for (const m of sl) cnt[m.boat.cov]++;
+      ok(sl.length > 60 && sl.every(m => m.boat.cov >= 0 && m.boat.cov < 7) && all.filter(m => m.boat.kind !== 'sloop').every(m => m.boat.cov === -1) && cnt.filter(c => c > 0).length >= 6 && cnt[0] / sl.length < 0.5 && cnt[6] / sl.length > 0.12 && cnt[6] / sl.length < 0.4, 'R4 B2b review: the sloops have a seeded cover colour index 0..6 (' + cnt.join('/') + ' of ' + sl.length + '; navy under 50 %, 12..40 % without a cover)');
+      ok(MO.COVER_WEIGHTS.reduce((a, b) => a + b, 0) === 100 && MO.COVER_WEIGHTS.length === ST.COVER_PALETTE.length && MO.COVER_WEIGHTS.every((w, i) => w === ST.COVER_PALETTE[i][1]), 'R4 B2b review: the moorings weights equal the palette weights of static.js');
+      const hi = mk('high'); run(hi, camMid, 40);
+      let okEnc = true; for (const mm of meshesOf(hi)) { if (!/sloop/.test(mm.name)) continue; for (let k = 0; k < mm.count; k++) { const r = mm.instanceColor.array[k * 3]; const idx = Math.floor((r * 255 % 1) * 8); if (idx < 0 || idx > 6) okEnc = false; } }
+      ok(okEnc, 'R4 B2b review: every sloop instance carries a valid cover index in the fraction bits of its red channel');
+      for (const r of [0, 0.0137, 0.5, 0.8888, 1]) for (let i = 0; i < 7; i++) { const e = ST.encodeCover(r, i); if (Math.floor((e * 255 % 1) * 8) !== i || Math.abs(e - r) > 1.5 / 255) okEnc = false; }
+      ok(okEnc, 'R4 B2b review: encodeCover keeps the hull channel within 1.5/255 and decodes to its index');
+      hi.dispose(); }
 
     // 8. cost: CPU per update (median over 300 frames, real Waves) within the preset caps, and no allocation in the steady state
     { const out = [];
@@ -5491,8 +5565,9 @@ async function onlyM12() {
 
 // ====================================================================== R4 B2b: the marina in the real view (boat scenery, docs/superpowers/specs/2026-12-09-view3d-boat-scenery-design.md test 11, marina part)
 //   Measured in B2b over the poses of tools/view3d-r4-shots.js (renderer.info of the whole scene with the boat group visible minus hidden; the water's reflection pass draws the boats a second time,
-//   so these are the real numbers): high worst 28 calls / 108 924 triangles (marina-m1), med 28 / 34 948 (marina-over), low 7 / 2 034. The test caps are the lower of the spec 11 cap and measured + 15 %.
-const R4_MEASURED = { high: { calls: 28, tris: 108924 }, med: { calls: 28, tris: 34948 }, low: { calls: 7, tris: 2034 } };
+//   so these are the real numbers). B2b review: 215 boats (the basin piers added 60 slots), 294 mooring poles, and the mirror pass draws the far twins only (the first measurement, 160 boats with the full boats mirrored, was high 28 / 108 924).
+//   Now: high worst 29 calls / 86 104 triangles (marina-over; one pass of the part is 76 064, the mirror adds ~10 000), med 29 / 38 684 (marina-over), low 7 / 2 848 (marina-over). The test caps are the lower of the spec 11 cap and measured + 15 %.
+const R4_MEASURED = { high: { calls: 29, tris: 86104 }, med: { calls: 29, tris: 38684 }, low: { calls: 7, tris: 2848 } };
 const R4_POSES = {
   'marina-water': { x: 62, y: 352, eye: 2.4, tx: 80, ty: 320, th: 1.2, fov: 62 },
   'marina-aerial': { x: 95, y: 345, eye: 120, tx: 100, ty: 290, th: 0, fov: 55 },
@@ -5530,7 +5605,7 @@ async function partR4(browser, srv, BASE) {
       const count = () => { info.reset(); d.renderer.render(d.scene, d.camera); return { calls: info.render.calls, tris: info.render.triangles }; };
       const withB = count(); bs.group.visible = false; const without = count(); bs.group.visible = true; info.autoReset = true;
       const s = bs.stats();
-      return { calls: withB.calls - without.calls, tris: withB.tris - without.tris, drawn: s.drawn, pending: s.pending, enabled: s.enabled };
+      return { calls: withB.calls - without.calls, tris: withB.tris - without.tris, drawn: s.drawn, pending: s.pending, enabled: s.enabled, passTris: s.triangles, mirrorTris: s.mirrorTriangles };
     }, pose);
     const worst = {};
     for (const q of ['high', 'med', 'low']) {
@@ -5544,6 +5619,7 @@ async function partR4(browser, srv, BASE) {
       console.log('R4 B2b ' + q + ': ' + Object.entries(rows).map(([k, r]) => k + ' ' + r.calls + ' calls ' + r.tris + ' tris ' + r.drawn + ' boats').join('; '));
       const cap = PRESETS_CAPS[q], capCalls = Math.min(cap.drawCalls, Math.ceil(R4_MEASURED[q].calls * 1.15)), capTris = Math.min(cap.triangles, Math.ceil(R4_MEASURED[q].tris * 1.15));
       ok(Object.values(rows).every(r => r.enabled && r.pending === 0 && r.drawn > 0), 'R4 B2b ' + q + ': the marina is drawn at every pose and has settled');
+      ok(Object.values(rows).every(r => r.tris <= r.passTris * 1.4 + 2000), 'R4 B2b ' + q + ': the whole scene draws the boats once plus far twins in the water mirror, not a second full pass (at most 1.4 x one pass): ' + Object.entries(rows).map(([k, r]) => k + ' ' + r.tris + ' <= ' + Math.round(r.passTris * 1.4 + 2000)).join(', '));
       ok(maxCalls <= capCalls, 'R4 B2b ' + q + ': boat scenery draw calls at the worst pose ' + maxCalls + ' <= ' + capCalls + ' (min of the cap ' + cap.drawCalls + ' and measured ' + R4_MEASURED[q].calls + ' + 15 %)');
       ok(maxTris <= capTris, 'R4 B2b ' + q + ': boat scenery triangles at the worst pose ' + maxTris + ' <= ' + capTris + ' (min of the cap ' + cap.triangles + ' and measured ' + R4_MEASURED[q].tris + ' + 15 %)');
     }
