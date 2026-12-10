@@ -29,6 +29,8 @@ export const BOX_GAP_MIN = 3.5, BOX_GAP_MAX = 9;   // m between finger centres (
 export const ALONG_PITCH = 10, ALONG_CAP = 24, ALONG_MIN_EDGE = 12;
 // pole berths (M1..M3 long edges, review of B1a): boats lie perpendicular to the face between mooring poles, like the combs M4 / M5 (a box slot: gap > 0)
 export const POLE_PITCH = 4.5, POLE_GAP = 4.2, POLE_CAP = 130, POLE_MIN_EDGE = 30, POLE_FAIRWAY = 30, POLE_DEPTHS = [9, 7.5, 6.2];
+// the unnamed marina piers (review of B2b): pole berths and alongside slots on the other pontoons that lie inside the basin, with their own caps (the named piers keep theirs)
+export const EXTRA_BOX = { x0: -150, x1: 250, y0: 160, y1: 360 }, EXTRA_MIN_EDGE = 30, EXTRA_MIN_AREA = 60, EXTRA_POLE_CAP = 60, EXTRA_ALONG_CAP = 16, EXTRA_SKIP = ['A', 'C', 'D'];
 export const ALONG_MAX_L = 9.0, ALONG_MAX_B = 3.2;  // largest hull an alongside slot takes
 const ALONG_HALF_LEN = 4.7, ALONG_OUT0 = 0.25, ALONG_OUT1 = 3.8;   // the validated slot rectangle: +-4.7 m along, 0.25..3.8 m out from the face
 const MIN_DEPTH = 1.8;              // m of water under a slot
@@ -42,6 +44,8 @@ export const VARIANTS = {
   motor: [[5.8, 2.2], [7.4, 2.7], [8.4, 2.9]],
   tender: [[4.0, 1.6]],
 };
+/** Cover palette weights of the sloops (boats/static.js COVER_PALETTE has the colours: navy, grey, sand, burgundy, forest, white, none = a plain hatch). Sums to 100. */
+export const COVER_WEIGHTS = [30, 11, 10, 9, 9, 6, 25];
 const HULLS_SAIL = [[0xf2f4f6, 30], [0xe6e2d6, 14], [0xe9dfbf, 10], [0xb9bec4, 12], [0x1f2f55, 12], [0x7a2323, 6], [0x1f4a31, 6], [0x8fb4d8, 10]];
 const HULLS_MOTOR = [[0xf2f4f6, 50], [0xe9dfbf, 14], [0x1f2f55, 12], [0xa7adb3, 14], [0x1a1a1c, 2], [0x8fb4d8, 8]];
 
@@ -229,6 +233,22 @@ function alongsideRows(World, venue, id, poly, G, bbs) {
   });
 }
 
+const polyArea = ring => { let a = 0; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) a += (ring[j][0] + ring[i][0]) * (ring[j][1] - ring[i][1]); return Math.abs(a) / 2; };
+/** The unnamed pontoons of the basin (not M1..M5, not the club / dock jetties): inside EXTRA_BOX, at least 60 m2 and one edge of 30 m, in id order. */
+export function extraPiers(G) {
+  const out = [];
+  for (const p of G.piers) {
+    if (/^M[1-5]$/.test(p.id) || EXTRA_SKIP.includes(p.id) || (G.jetties || []).some(j => j.id === p.id)) continue;
+    const b = bboxOf(p); if (b.x0 < EXTRA_BOX.x0 || b.x1 > EXTRA_BOX.x1 || b.y0 < EXTRA_BOX.y0 || b.y1 > EXTRA_BOX.y1) continue;
+    if (polyArea(p) < EXTRA_MIN_AREA) continue;
+    let longest = 0; for (let i = 0, j = p.length - 1; i < p.length; j = i++) longest = Math.max(longest, Math.hypot(p[i][0] - p[j][0], p[i][1] - p[j][1]));
+    if (longest < EXTRA_MIN_EDGE) continue;   // a pole berth row needs a long edge
+    out.push(p);
+  }
+  return out;
+}
+const evenPick = (list, cap) => { if (list.length <= cap) return list; const out = []; for (let i = 0; i < cap; i++) out.push(list[Math.floor((i + 0.5) * list.length / cap)]); return out; };
+
 /**
  * Derive every marina slot of the true world. Returns the baked rows ([row, hostId, ax, ay, [[s, x, y, gap, depth], ...]]), M1..M5 in id order,
  * box rows first per pier. Off (returns []) unless World.variant === 'true'. Deterministic: same world, same bytes.
@@ -263,6 +283,18 @@ export function deriveSlots(World) {
   let polePick = keptPoles;
   if (keptPoles.length > POLE_CAP) { polePick = []; for (let i = 0; i < POLE_CAP; i++) polePick.push(keptPoles[Math.floor((i + 0.5) * keptPoles.length / POLE_CAP)]); }
   for (const c of polePick) add(c, true);
+  // the unnamed piers of the basin: the same pole berth rules (no overlap with a kept rectangle, a fairway between facing rows of different piers), their own cap
+  const extra = extraPiers(G), xPoles = [];
+  for (const p of extra) {
+    for (const c of poleRows(World, venue, p.id, p, G, bbs)) {
+      const rc = slotRect(c);
+      if (keptRects.some(k => rectsIntersect(rc, k))) continue;
+      const mx = c.x + c.ax * c.depth, my = c.y + c.ay * c.depth;
+      if (keptPoles.some(k => k.host !== c.host && k.ax * c.ax + k.ay * c.ay < -0.7 && Math.hypot(k.x + k.ax * k.depth - mx, k.y + k.ay * k.depth - my) < POLE_FAIRWAY)) continue;
+      keptRects.push(rc); keptPoles.push(c); xPoles.push(c);
+    }
+  }
+  for (const c of evenPick(xPoles, EXTRA_POLE_CAP)) add(c, true);
   // alongside slots: the short knee / end edges of M1..M3, capped at 24 in total, thinned evenly
   const all = [];
   for (const id of ['M1', 'M2', 'M3']) { const p = byId(id); if (p) for (const c of alongsideRows(World, venue, id, p, G, bbs)) { c.host = id; all.push(c); } }
@@ -274,6 +306,12 @@ export function deriveSlots(World) {
   let pick = kept;
   if (kept.length > ALONG_CAP) { pick = []; for (let i = 0; i < ALONG_CAP; i++) pick.push(kept[Math.floor((i + 0.5) * kept.length / ALONG_CAP)]); }
   for (const c of pick) add(c, false);
+  const xAlong = [];
+  for (const p of extra) for (const c of alongsideRows(World, venue, p.id, p, G, bbs)) {
+    c.host = p.id; const slot = { x: r1(c.x), y: r1(c.y), ax: +c.ax.toFixed(4), ay: +c.ay.toFixed(4), gap: 0, depth: 0 }, rc = slotRect(slot);
+    if (keptRects.every(k => !rectsIntersect(rc, k)) && kept.every(k => !rectsIntersect(rc, k.rect)) && xAlong.every(k => !rectsIntersect(rc, k.rect))) { c.rect = rc; xAlong.push(c); }
+  }
+  for (const c of evenPick(xAlong, EXTRA_ALONG_CAP)) add(c, false);
   for (const g of groups.values()) {
     const base = g.host + '-' + g.comp, k = (used.get(base) || 0) + 1; used.set(base, k);
     rows.push([k === 1 ? base : base + k, g.host, +g.ax.toFixed(4), +g.ay.toFixed(4), g.list]);
@@ -313,8 +351,8 @@ export const slotSeed = slot => 'marina:' + slot.row + ':' + Math.round(slot.s *
 /** Place one slot's boat (or null for an empty slot). All random draws are taken up front in a fixed order, so no branch shifts a later draw. */
 function placeOne(slot) {
   const seed = slotSeed(slot), R = mulberry32(hashStr(seed));
-  const rOcc = R(), rKind = R(), rVar = R(), rL = R(), rB = R(), rLat = R(), rSide = R(), rOver = R(), rBow = R(), rSlack = R(), rHull = R(), rPhase = R(), rPeriod = R();
-  const rank = hash01('rank1:' + seed);   // salt picked so that the med / low fractions land within +-3 of frac * high on the committed map (an independent hash: binomial noise is ~4 boats)
+  const rOcc = R(), rKind = R(), rVar = R(), rL = R(), rB = R(), rLat = R(), rSide = R(), rOver = R(), rBow = R(), rSlack = R(), rHull = R(), rPhase = R(), rPeriod = R(), rCover = R();   // rCover last: it never moves an older draw
+  const rank = hash01('rank5:' + seed);   // salt picked (rank1 for the 199 slots of B1a, rank5 since the basin piers) so that the med / low fractions land within +-3 of frac * high on the committed map (an independent hash: binomial noise is ~4 boats)
   const box = slot.gap > 0;
   if (rOcc >= (box ? 0.82 : 0.7)) return null;
   let kind;
@@ -354,7 +392,8 @@ function placeOne(slot) {
     heading = Math.atan2(slot.ax * fw, -slot.ay * fw) + slack;
     bowIn = false;
   }
-  const boat = { kind, variant, L, B, hull, cover, bowIn, side };
+  let cov = -1; if (kind === 'sloop') { let x = rCover * 100; cov = COVER_WEIGHTS.length - 1; for (let i = 0; i < COVER_WEIGHTS.length; i++) { x -= COVER_WEIGHTS[i]; if (x < 0) { cov = i; break; } } }
+  const boat = { kind, variant, L, B, hull, cover, cov, bowIn, side };
   return { slot, boat, x, y, heading, rank, phase: rPhase * Math.PI * 2, period: 3 + 3 * rPeriod, hidden: false };
 }
 
