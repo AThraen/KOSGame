@@ -2475,6 +2475,250 @@ async function partA() {
     }
   }
 
+  // ---- R4 boat scenery A, B1c: the scenery sailors' pure agent model (boatlife.js) - spec 4 (Agent), 10.1-10.4, 14 tests 4 (agents), 5 (agents)
+  {
+    const BL = await loadEsm('view3d/boatlife.js'), BPo = await loadEsm('view3d/boatpolicy.js');
+    const KW = require('./harness').load(); KW.World.use('true');
+    const prevK = globalThis.KOS; globalThis.KOS = KW;
+    const W = KW.World, isWater = BL.makeIsWater(W), DT = 1 / 3;   // 3 Hz is enough for a 600 s soak; the 1800-step determinism run uses 1/30
+    const bay = BL.REGIONS.bay;
+    // a deterministic fake wind: from the south-south-west, 8 kn with a gentle spatial wave (the part passes feed.wind.at; never allocates here)
+    const wind = { at(x, y, out) { out.dir = 3.5 + 0.15 * Math.sin(x / 300) + 0.1 * Math.sin(y / 450); out.speed = 8 + 2 * Math.sin(y / 200 + x / 500); return out; } };
+    const mkc = (length, beam) => ({ length, beam });
+    const inDisc = (d, x, y) => { for (let i = 0; i < d.n; i++) if (Math.hypot(x - d[i].x, y - d[i].y) <= d[i].r) return true; return false; };
+
+    // ---- fixtures (the B1b feed shapes, put inside the bay): race (a course in the north-east corner), rib (people + pickups + zones), sail rings, nav (a chart window)
+    const fixtures = [];
+    {
+      const pin = { x: 230, y: -560 }, com = { x: 330, y: -560 }, m1 = { x: 290, y: -690 }, m2 = { x: 380, y: -620 }, gate = { x: 180, y: -640 };
+      const me = { x: 280, y: -520, heading: 0, cls: mkc(4.23, 1.39) };
+      fixtures.push({ name: 'race', player: { x: me.x, y: me.y, vx: 0, vy: 0 }, feed: { family: 'race', me, boats: [me], course: { marks: [m1, m2, gate], pin, com, collMarks: [m1, m2, gate, pin, com], fpin: null }, marks: [m1, m2, gate], layers: [] } });
+      const rme = { x: -100, y: -60, heading: 0, cls: mkc(4.8, 2.1) };
+      fixtures.push({ name: 'rib', player: { x: rme.x, y: rme.y, vx: 0, vy: 0 }, feed: { family: 'rib', me: rme, boats: [rme], layers: [
+        { key: 'p', type: 'people', list: [{ x: -150, y: -330, kind: 'swimmer' }, { x: -120, y: -350, kind: 'coach' }] },
+        { key: 'k', type: 'pickups', list: [{ x: 120, y: -200, kind: 'ring', taken: false, r: 3 }, { x: 0, y: -500, kind: 'bag', taken: true }] },
+        { key: 'm', type: 'marks', list: [{ x: 10, y: -420, kind: 'orange' }] },
+        { key: 'z', type: 'zones', list: [{ type: 'ring', x: 250, y: -400, r: 30 }] }] } });
+      const sme = { x: 0, y: -100, heading: 0, cls: mkc(2.31, 1.13) };
+      fixtures.push({ name: 'sail rings', player: { x: sme.x, y: sme.y, vx: 0, vy: 0 }, feed: { family: 'sail', me: sme, boats: [sme], layers: [{ key: 'rings', type: 'pickups', list: [{ x: 100, y: -300, kind: 'ring', taken: false, r: 4 }, { x: -120, y: -400, kind: 'ring', taken: false, r: 4 }, { x: 150, y: -600, kind: 'ring', taken: false, r: 4 }, { x: -200, y: -650, kind: 'ring', taken: false, r: 4 }] }] } });
+      const nme = { x: 100, y: -120, heading: 0, cls: mkc(4.23, 1.39) };
+      fixtures.push({ name: 'nav', player: { x: nme.x, y: nme.y, vx: 0, vy: 0 }, feed: { family: 'nav', me: nme, boats: [nme], mapWindow: { cx: 120, cy: -480, half: 180 }, layers: [] } });
+    }
+    const cam = { x: 0, y: -330 }, fwd = { x: 0, y: -1 };
+
+    // a fresh population for a fixture: classes by the bay table (opti group of 2, zest, hboat, feva), spawn points by spawnPoint, deterministic
+    const population = (fx, env, preset, firstN) => {
+      const rng = { s: 12345 }, out = { x: 0, y: 0, heading: 0 }, agents = [];
+      let n = firstN || 1;
+      for (const [classId, followers] of [['opti', 1], ['zest', 0], ['hboat', 0], ['feva', 0]]) {
+        if (!BL.classesFor('bay', preset).includes(classId)) continue;
+        if (!BL.spawnPoint({ region: 'bay', classId, preset, rng }, env, out)) continue;
+        const grp = BL.createGroup({ classId, region: 'bay', n, slot: agents.length, x: out.x, y: out.y, heading: out.heading }, followers);
+        for (const a of grp) { agents.push(a); n++; }
+      }
+      return agents;
+    };
+    const mkEnv = (fx, extra) => {
+      const kc = BPo.createKeepClear(); BPo.collectKeepClear(fx.feed, kc);
+      return Object.assign({ wind, isWater, keepClear: kc, nClear: kc.n, camera: cam, forward: fwd, player: fx.player, others: [], nOthers: 0, regionActive: true, now: 0 }, extra || {});
+    };
+
+    // ---- 4a. 600 s per fixture: never inside a disc (>= 0.9 r), never outside the region, never on land
+    let ghostsAll = 0, spawnedAll = 0;
+    for (const fx of fixtures) {
+      const env = mkEnv(fx), agents = population(fx, env, 'high', 1);
+      env.others = agents; env.nOthers = agents.length;
+      let minRatio = 1e9, outside = 0, onLand = 0, steps = 0, ghosts = 0, moved = 0, nextN = 100, maneuvers = 0, nearManeuvers = 0; const why = {};
+      const start = agents.map(a => ({ x: a.b.x, y: a.b.y }));
+      const rng = { s: 777 }, sp = { x: 0, y: 0, heading: 0 };
+      for (let t = 0; t < 600; t += DT) {
+        for (let i = 0; i < agents.length; i++) {
+          const a = agents[i];
+          const was = a.state;
+          BL.stepAgent(a, DT, env);
+          if ((a.state === 'tack' || a.state === 'gybe') && was !== 'tack' && was !== 'gybe') {   // 10.3: never begun within 1.5 x radius of a hazard
+            maneuvers++;
+            let near = Math.hypot(a.b.x - fx.player.x, a.b.y - fx.player.y) < 1.5 * 70;
+            for (let k = 0; k < env.nClear; k++) { const d = env.keepClear[k]; if (Math.abs(d.x - fx.player.x) < 0.5 && Math.abs(d.y - fx.player.y) < 0.5) continue; if (Math.hypot(a.b.x - d.x, a.b.y - d.y) < 1.5 * d.r) near = true; }
+            if (near) nearManeuvers++;
+          }
+          if (a.ghost) {   // an emergency: respawn elsewhere (10.3) as the part does, counted
+            ghosts++; why[a.ghostWhy + ' ' + a.cls] = (why[a.ghostWhy + ' ' + a.cls] || 0) + 1;
+            if (BL.spawnPoint({ region: 'bay', classId: a.cls, preset: 'high', rng }, env, sp)) { const na = BL.createAgent({ classId: a.cls, region: 'bay', n: nextN++, slot: i, x: sp.x, y: sp.y, heading: sp.heading }); agents[i] = na; }
+            continue;
+          }
+          steps++;
+          const x = a.b.x, y = a.b.y;
+          if (x < bay.x0 || x > bay.x1 || y < bay.y0 || y > bay.y1) outside++;
+          if (!isWater(x, y, 0)) onLand++;
+          for (let k = 0; k < env.nClear; k++) {
+            const d = env.keepClear[k];
+            if (Math.abs(d.x - fx.player.x) < 0.5 && Math.abs(d.y - fx.player.y) < 0.5) continue;   // the player's own disc: avoidance, tested in 4b
+            const r = Math.hypot(x - d.x, y - d.y) / d.r; if (r < minRatio) minRatio = r;
+          }
+        }
+      }
+      agents.forEach((a, i) => { if (!a.ghost) moved += Math.hypot(a.b.x - (start[i] ? start[i].x : a.b.x), a.b.y - (start[i] ? start[i].y : a.b.y)); });
+      ghostsAll += ghosts; spawnedAll += agents.length;
+      ok(minRatio >= 0.9 && outside === 0 && onLand === 0 && steps > 1000, 'R4 B1c ' + fx.name + ': 600 s x ' + agents.length + ' agents (' + steps + ' steps): never inside a disc (min ' + minRatio.toFixed(2) + ' r, >= 0.9), never outside the region (' + outside + '), never on land (' + onLand + '), ' + ghosts + ' emergency ghosts ' + JSON.stringify(why) + ', ' + env.nClear + ' discs');
+      ok(nearManeuvers === 0, 'R4 B1c ' + fx.name + ': no tack or gybe begun within 1.5 x radius of a hazard (' + maneuvers + ' manoeuvres)');
+      ok(agents.some(a => a.kind === 'sail' && a.b.distanceSailed > 600), 'R4 B1c ' + fx.name + ': the boats really sail (longest run ' + Math.round(Math.max(...agents.map(a => a.b.distanceSailed))) + ' m in 600 s)');
+    }
+    ok(ghostsAll <= 2, 'R4 B1c: emergency ghosts over the four 600 s fixtures: ' + ghostsAll + ' of ' + spawnedAll + ' agents (<= 2: a ghost is a rare emergency, not a mechanism)');
+
+    // ---- 4b. yields to a scripted player on a collision course at <= 6 m/s: min distance >= 0.6 x radius, never ghosted, passes astern when it can
+    {
+      const rad = 70, results = [];
+      for (const [pspd, brg] of [[5, 0], [6, 1.3], [4, 2.6], [6, 4.1], [3, 5.2]]) {
+        const mk = () => BL.createAgent({ classId: 'opti', region: 'bay', n: 900, x: -50, y: -450, heading: 0.6 });
+        const a0 = mk(), env0 = { wind, isWater, keepClear: [], nClear: 0, camera: cam, player: null, others: [], nOthers: 0, regionActive: true };
+        const T = 70, traj = [];
+        for (let t = 0; t < T; t += 0.1) { BL.stepAgent(a0, 0.1, env0); traj.push(a0.b.x, a0.b.y); }
+        const tx = a0.b.x, ty = a0.b.y, sx = tx + Math.sin(brg) * pspd * T, sy = ty - Math.cos(brg) * pspd * T;
+        const vx = (tx - sx) / T, vy = (ty - sy) / T, a = mk(), pl = { x: sx, y: sy, vx, vy, r: rad };
+        const env = Object.assign({}, env0, { player: pl });
+        let minD = 1e9, ghost = false, astern = null;
+        for (let t = 0; t < T + 25; t += 0.1) {
+          pl.x += vx * 0.1; pl.y += vy * 0.1;
+          BL.stepAgent(a, 0.1, env);
+          if (a.ghost) { ghost = true; break; }
+          const d = Math.hypot(a.b.x - pl.x, a.b.y - pl.y); if (d < minD) { minD = d; astern = ((a.b.x - pl.x) * vx + (a.b.y - pl.y) * vy) < 0; }
+        }
+        results.push({ pspd, brg, minD, ghost, astern });
+      }
+      const bad = results.filter(r => r.ghost || r.minD < 0.6 * rad);
+      console.log('R4 B1c yield: ' + results.map(r => r.pspd + ' m/s from ' + r.brg.toFixed(1) + ' rad: min ' + r.minD.toFixed(0) + ' m' + (r.astern ? ' astern' : ' ahead') + (r.ghost ? ' GHOST' : '')).join('; '));
+      ok(bad.length === 0, 'R4 B1c yield: five collision courses at 3-6 m/s (an Optimist, avoid radius ' + rad + ' m): min distance >= ' + (0.6 * rad) + ' m in all, no emergency ghost' + (bad.length ? ' (FAIL: ' + JSON.stringify(bad) + ')' : ''));
+      ok(results.filter(r => r.astern).length >= 3, 'R4 B1c yield: the agent passes astern of the player in most cases (' + results.filter(r => r.astern).length + ' of 5)');
+    }
+
+    // ---- 4c. hard clear: within 12 m of the player -> ghost; > 3 s in a mission disc -> ghost; a mission disc is steered round
+    {
+      const env = { wind, isWater, keepClear: [{ x: 0, y: -400, r: 60 }], nClear: 1, camera: cam, player: { x: -30, y: -300, vx: 0, vy: 0 }, others: [], nOthers: 0, regionActive: true };
+      const a = BL.createAgent({ classId: 'opti', region: 'bay', n: 901, x: -22, y: -300, heading: 0 }); BL.stepAgent(a, 0.1, env);
+      ok(a.ghost && a.ghostWhy === 'player', 'R4 B1c hard clear: an agent 8 m from the player becomes a ghost at once (' + a.ghostWhy + ')');
+      const b = BL.createAgent({ classId: 'opti', region: 'bay', n: 902, x: 0, y: -400, heading: 0 }); BL.stepAgent(b, 0.1, Object.assign({}, env, { player: null }));
+      ok(b.ghost && b.ghostWhy === 'disc', 'R4 B1c hard clear: an agent at the centre of a mission disc becomes a ghost (' + b.ghostWhy + ')');
+      const c = BL.createAgent({ classId: 'opti', region: 'bay', n: 903, x: 0, y: -400 + 57, heading: 0 }); c.wn = 0;
+      let ghostT = -1; for (let t = 0; t < 8; t += 0.1) { BL.stepAgent(c, 0.1, Object.assign({}, env, { player: null, keepClear: [{ x: 0, y: -400, r: 60 }] })); if (c.ghost && ghostT < 0) ghostT = t; }
+      ok(c.ghost, 'R4 B1c hard clear: an agent kept inside a mission disc is freed (ghost after ' + ghostT.toFixed(1) + ' s, at 0.95 r the 3 s timer or the 0.92 r edge)');
+    }
+
+    // ---- 5. determinism: the same fake env twice -> identical positions (1800 steps); the id counter of KOS.Physics is untouched; no forbidden calls
+    {
+      const run = () => {
+        const fx = fixtures[1], env = mkEnv(fx), ag = population(fx, env, 'high', 50);
+        env.others = ag; env.nOthers = ag.length;
+        const trace = [];
+        for (let i = 0; i < 1800; i++) { for (const a of ag) BL.stepAgent(a, 1 / 30, env); if (i % 50 === 0) trace.push(ag.map(a => a.b.x.toFixed(6) + ',' + a.b.y.toFixed(6) + ',' + a.b.heading.toFixed(6)).join('|')); }
+        return trace.join('\n') + '\n' + ag.map(a => a.b.x + ',' + a.b.y).join(';');
+      };
+      const r1 = run(), r2 = run();
+      ok(r1 === r2 && r1.length > 500, 'R4 B1c determinism: two runs of 1800 steps (4+ agents, rib fixture) give identical positions and headings');
+      const p1 = KW.Physics.createBoat('opti'), nAgents = 12;
+      for (let i = 0; i < nAgents; i++) BL.createGroup({ classId: ['opti', 'zest', 'hboat', 'j70', 'motor', 'fish'][i % 6], region: i % 2 ? 'sound' : 'bay', slot: i }, i % 3 === 0 ? 2 : 0);
+      const p2 = KW.Physics.createBoat('opti');
+      ok(+p2.id.slice(1) === +p1.id.slice(1) + 1 && /^b\d+$/.test(p1.id), 'R4 B1c determinism: creating ' + nAgents + '+ agents leaves the physics id counter unchanged (' + p1.id + ', then ' + p2.id + ')');
+      const a0 = BL.createAgent({ classId: 'hboat', region: 'sound', n: 7 });
+      ok(a0.id === 'scn7' && a0.b.id === 'scn7' && a0.b.cls === KW.Boats.get('hboat') && a0.b.classId === 'hboat' && a0.b.cls.noGo > 0 && a0.b.capsized === false && a0.b.isPlayer === false && a0.b.colors.hull && /^DEN \d{3}$/.test(a0.b.sailNo), 'R4 B1c agent: id scn7, a hand-built physics-like b with cls = KOS.Boats.get, noGo (radians), colours and a sail number');
+      const keys = Object.keys(KW.Physics.createBoat('opti', { id: 'tmpx' })), missing = keys.filter(k => !(k in a0.b));
+      ok(missing.length === 0, 'R4 B1c agent: b carries every field of physics createBoat (' + keys.length + ' fields' + (missing.length ? '; MISSING ' + missing.join() : '') + ')');
+      const src = read('view3d/boatlife.js').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+      ok(!/Math\.random|Date\.now|new Date|\bDate\b|performance|createBoat|\bTHREE\b|document|window|fetch\(/.test(src), 'R4 B1c source: boatlife.js has no Math.random, Date, performance, createBoat, three.js or DOM / network');
+      ok(!/KOS\.(Events|Rules|Track|Storage)\b/.test(src) && (src.match(/^import .*$/gm) || []).join('\n') === "import { hashStr } from './moorings.js';", 'R4 B1c source: no KOS.Events / Rules / Track / Storage access, the only import is hashStr from moorings.js');
+    }
+
+    // ---- 10.1 / 10.4: regions, populations, classes, spawn band, despawn, pool, group followers, motor and fish, wind sample
+    {
+      ok(BL.REGIONS.bay.x0 === -300 && BL.REGIONS.bay.x1 === 420 && BL.REGIONS.bay.y0 === -740 && BL.REGIONS.bay.y1 === 60 && BL.REGIONS.sound.x0 === 1100 && BL.REGIONS.sound.x1 === 2900 && BL.REGIONS.sound.y0 === -2250 && BL.REGIONS.sound.y1 === -650 && BL.REGIONS.bay.minDepth === 2.5 && BL.REGIONS.sound.minDepth === 3.5, 'R4 B1c regions: bay x -300..420 y -740..60 (depth >= 2.5), Sound x 1100..2900 y -2250..-650 (depth >= 3.5)');
+      ok(BL.regionActive('bay', 0, -300) && BL.regionActive('bay', 420 + 440, -300) && !BL.regionActive('bay', 420 + 460, -300) && !BL.regionActive('bay', 1500, -1000) && BL.regionActive('sound', 1500, -1000), 'R4 B1c regions: active when the camera is inside the region grown by 450 m');
+      ok(BL.classesFor('bay', 'high').join() === 'opti,zest,feva,ilca,hboat' && BL.classesFor('bay', 'med').join() === 'opti,zest,hboat' && BL.classesFor('bay', 'low').join() === 'opti,hboat' && BL.classesFor('sound', 'high').join() === 'hboat,j70,motor,fish', 'R4 B1c classes: bay opti/zest/feva/ilca/hboat, Sound hboat/j70/motor/fish; med drops feva + ilca, low keeps opti + hboat');
+      ok(BL.popFor('bay', 'high') + BL.popFor('sound', 'high') === 7 && BL.popFor('bay', 'low') === 2, 'R4 B1c population: bay 4 + Sound 3 at high, 2 at low');
+      // spawn: distance band, view cone, discs, water, region
+      const fx = fixtures[1], env = mkEnv(fx), rng = { s: 4242 }, o = { x: 0, y: 0, heading: 0 };
+      const camE = { x: 100, y: -330 };
+      let okAll = true, cnt = 0, dmin = 1e9, dmax = 0, cone = 0;
+      for (const pr of ['high', 'med', 'low']) {
+        const band = BL.SPAWN_BAND[pr];
+        for (let i = 0; i < 60; i++) {
+          const e2 = Object.assign({}, env, { camera: camE, forward: { x: 1, y: 0 } });
+          if (!BL.spawnPoint({ region: 'bay', classId: i % 2 ? 'hboat' : 'opti', preset: pr, rng }, e2, o)) continue;
+          cnt++; const d = Math.hypot(o.x - camE.x, o.y - camE.y); dmin = Math.min(dmin, d); dmax = Math.max(dmax, d);
+          const cosA = (o.x - camE.x) / d;
+          if (d < band[0] - 1e-6 || d > band[1] + 1e-6 || cosA > Math.cos(55 * Math.PI / 180) + 1e-9 || !isWater(o.x, o.y, i % 2 ? 3.5 : 2.5) || inDisc(Object.assign(env.keepClear.slice(), { n: env.nClear }), o.x, o.y) || o.x < bay.x0 || o.x > bay.x1) okAll = false;
+          if (cosA > 0.3) cone++;
+        }
+      }
+      ok(okAll && cnt > 60, 'R4 B1c spawn: ' + cnt + ' points over the three presets, each in its distance band (' + dmin.toFixed(0) + '..' + dmax.toFixed(0) + ' m), outside the view cone, outside every keep-clear disc, in water of the class depth, inside the region');
+      ok(BL.SPAWN_BAND.high.join() === '140,420' && BL.SPAWN_BAND.med.join() === '120,340' && BL.SPAWN_BAND.low.join() === '100,260' && BL.DESPAWN_R.high === 650 && BL.DESPAWN_R.med === 480 && BL.DESPAWN_R.low === 330, 'R4 B1c spawn: bands 140-420 / 120-340 / 100-260 m, despawn radii 650 / 480 / 330 m');
+      // despawn
+      const a = BL.createAgent({ classId: 'opti', region: 'bay', n: 910, x: 0, y: -300 }), de = { camera: { x: 0, y: -300 } };
+      const far = BL.shouldDespawn(Object.assign(a, { b: Object.assign(a.b, { x: 700, y: -300 }) }), de, 'high', 0, 4);
+      a.b.x = 0; const young = BL.shouldDespawn(a, de, 'high', 0, 4); a.age = 601; const old = BL.shouldDespawn(a, de, 'high', 0, 4); a.age = 0;
+      a.inactiveT = 11; const inact = BL.shouldDespawn(a, de, 'high', 0, 4); a.inactiveT = 0; const shrink = BL.shouldDespawn(a, de, 'high', 3, 3); a.ghost = true; a.ghostT = 2.5; const gh = BL.shouldDespawn(a, de, 'high', 0, 4); a.ghostT = 0.5; const gh2 = BL.shouldDespawn(a, de, 'high', 0, 4); a.ghostWhy = 'stuck'; const gh3 = BL.shouldDespawn(a, de, 'high', 0, 4); a.ghost = false; a.ghostWhy = ''; a.b.x = 500; const farMed = BL.shouldDespawn(a, de, 'med', 0, 4), farHigh = BL.shouldDespawn(a, de, 'high', 0, 4); a.b.x = 0;
+      ok(far === 'far' && young === null && old === 'age' && inact === 'inactive' && shrink === 'shrink' && gh === 'ghost' && gh2 === null && gh3 === 'ghost' && farMed === 'far' && farHigh === null, 'R4 B1c despawn: far (650 / 480 / 330 m), age > 600 s, inactive region > 10 s, population shrank, ghost > 2 s (' + [far, young, old, inact, shrink, gh].join(',') + ')');
+      // pool
+      const pool = BL.createModelPool(), m1 = {}, m2 = {}, m3 = {};
+      ok(BL.poolPut(pool, 'opti', m1) === null && BL.poolPut(pool, 'opti', m2) === null && BL.poolPut(pool, 'opti', m3) === m3 && BL.poolCount(pool, 'opti') === 2 && BL.poolTake(pool, 'opti') === m2 && BL.poolTake(pool, 'zest') === null && BL.poolTake(pool, 'opti') === m1 && BL.poolTake(pool, 'opti') === null, 'R4 B1c pool: two models per class, the third is handed back for disposal');
+      // group followers: 12-20 m behind and +-8 m aside, in pursuit
+      const grp = BL.createGroup({ classId: 'opti', region: 'bay', n: 30, slot: 0, x: 0, y: -300, heading: 0 }, 2);
+      ok(grp.length === 3 && grp[1].leader === grp[0] && grp[2].leader === grp[0] && grp.slice(1).every(f => f.fBack >= 12 && f.fBack <= 20 && Math.abs(f.fSide) <= 8) && grp.map(g => g.id).join() === 'scn30,scn31,scn32', 'R4 B1c group: an opti leader with 2 followers 12-20 m behind and within 8 m aside (ids ' + grp.map(g => g.id).join() + ')');
+      const genv = Object.assign(mkEnv(fixtures[3]), { player: null, nClear: 0 }); genv.others = grp; genv.nOthers = 3;
+      let maxGap = 0; const gaps = [];
+      for (let t = 0; t < 400; t += 1 / 3) { for (const g of grp) BL.stepAgent(g, 1 / 3, genv); if (t > 60 && !grp[0].ghost) for (const f of grp.slice(1)) if (!f.ghost) { const gp = Math.hypot(f.b.x - grp[0].b.x, f.b.y - grp[0].b.y); maxGap = Math.max(maxGap, gp); gaps.push(gp); } }
+      gaps.sort((p, q) => p - q); const med = gaps[gaps.length >> 1] || 0;
+      ok(!grp[0].ghost && maxGap < 130 && med < 40,  'R4 B1c group: followers stay with the leader over 400 s (median gap ' + med.toFixed(0) + ' m, max ' + maxGap.toFixed(0) + ' m; a loose pursuit)');
+      // motor and fish (Sound): cruise 4-6 m/s, wander, water, region
+      const sound = BL.REGIONS.sound, venv = { wind, isWater, keepClear: [], nClear: 0, camera: { x: 2000, y: -1450 }, player: null, others: [], nOthers: 0, regionActive: true };
+      const mo = BL.createAgent({ classId: 'motor', region: 'sound', n: 40, x: 2000, y: -1500, heading: 1 }), fi = BL.createAgent({ classId: 'fish', region: 'sound', n: 41, x: 2200, y: -1300, heading: 2 });
+      let vok = true, vmin = 1e9, vmax = 0;
+      for (let t = 0; t < 600; t += 0.5) for (const v of [mo, fi]) { BL.stepAgent(v, 0.5, venv); if (v.ghost) { vok = false; continue; } if (t > 30) { vmin = Math.min(vmin, v.b.speed); vmax = Math.max(vmax, v.b.speed); } if (v.b.x < sound.x0 || v.b.x > sound.x1 || v.b.y < sound.y0 || v.b.y > sound.y1 || !isWater(v.b.x, v.b.y, 3.5)) vok = false; }
+      ok(vok && mo.kind === 'vessel' && fi.kind === 'vessel' && vmin >= 2.8 && vmax <= 6.4, 'R4 B1c vessels: motor and fish cruise at ' + vmin.toFixed(1) + '..' + vmax.toFixed(1) + ' m/s (4-6) inside the Sound region in water for 600 s');
+      // pose fields and the sailing model
+      const sa = BL.createAgent({ classId: 'ilca', region: 'bay', n: 60, x: 0, y: -300, heading: 0.5 }), senv = Object.assign(mkEnv(fixtures[3]), { player: null, nClear: 0 });
+      let tackSeen = false, gybeSeen = false, beatSeen = false, runSeen = false, maxHeel = 0, ghost = false, maxSp = 0;
+      for (let t = 0; t < 1500; t += 1 / 5) { BL.stepAgent(sa, 1 / 5, senv); if (sa.ghost) { ghost = true; break; } if (sa.state === 'tack') tackSeen = true; if (sa.state === 'gybe') gybeSeen = true; if (sa.mode === 'beat') beatSeen = true; if (sa.mode === 'run') runSeen = true; maxHeel = Math.max(maxHeel, Math.abs(sa.b.heel)); maxSp = Math.max(maxSp, sa.b.speed); }
+      const cls = sa.b.cls, bb = sa.b;
+      ok(!ghost && tackSeen && beatSeen, 'R4 B1c sailing: an ILCA over 1500 s beats (' + beatSeen + ') and tacks (' + tackSeen + '), run seen ' + runSeen + ', gybe seen ' + gybeSeen + ' (a gybe needs a downwind leg: not required)');
+      ok(maxHeel <= cls.optHeel * 1.6 * Math.PI / 180 + 1e-9 && maxSp <= cls.maxKn * 0.5145 + 1e-9 && Number.isFinite(bb.boom) && Math.abs(bb.boom) <= (cls.boomMax || 85) * Math.PI / 180 + 1e-9 && bb.rudder >= -1 && bb.rudder <= 1 && bb.hike >= 0 && bb.hike <= 1 && bb.trim === 1 && bb.capsized === false && (bb.tack === 'port' || bb.tack === 'starboard'), 'R4 B1c pose: heel capped at optHeel x 1.6 (max ' + (maxHeel * 180 / Math.PI).toFixed(1) + ' deg), speed <= maxKn, boom within boomMax, rudder in -1..1, hike 0..1, trim 1, capsized false');
+      // speed = polar x 0.85 on a steady reach in steady wind
+      const steady = { at(x, y, out) { out.dir = 3.14159; out.speed = 10; return out; } };
+      const ra = BL.createAgent({ classId: 'zest', region: 'bay', n: 61, x: -150, y: -300, heading: 1.57 }); ra.wn = 3; for (const w of ra.wpt) { w.x = 400; w.y = -300; } ra.b._init = true;
+      const renv = { wind: steady, isWater, keepClear: [], nClear: 0, camera: cam, player: null, others: [], nOthers: 0, regionActive: true };
+      for (let t = 0; t < 60; t += 0.1) BL.stepAgent(ra, 0.1, renv);
+      const want = ra.c.polar(Math.abs(ra.b.twa), 10) * 0.514444 * 0.85;
+      ok(Math.abs(ra.b.speed - want) < 0.05 * want + 0.05 && ra.b.speed > 1, 'R4 B1c sailing: speed on a reach is cls.polar x 0.85 (' + ra.b.speed.toFixed(2) + ' m/s vs ' + want.toFixed(2) + ', twa ' + (ra.b.twa * 57.3).toFixed(0) + ' deg)');
+      // wind comes only from env.wind.at (a spy)
+      let calls = 0, bad = 0; const spyWind = { at(x, y, out) { calls++; if (out === undefined) bad++; out.dir = 3.5; out.speed = 8; return out; } };
+      const sp2 = BL.createAgent({ classId: 'opti', region: 'bay', n: 62, x: 0, y: -300, heading: 0 });
+      for (let i = 0; i < 100; i++) BL.stepAgent(sp2, 0.2, Object.assign({}, senv, { wind: spyWind }));
+      ok(calls >= 100 && bad === 0, 'R4 B1c wind: the wind is sampled only through env.wind.at(x, y, out) at the agent\'s own position (' + calls + ' calls, out buffer always passed)');
+    }
+
+    // ---- allocation-free stepping: a coarse heap probe in a fresh process with --expose-gc
+    {
+      const probeSrc = [
+        "import { createRequire } from 'module'; import { createAgent, createGroup, stepAgent } from './boatlife.js'; import { createKeepClear, collectKeepClear } from './boatpolicy.js';",
+        "const req = createRequire(process.argv[2]); const K = req('./harness').load(); K.World.use('true'); const isWater = (x, y, d) => x > -150 && y < -20;   /* a stub: World's own depth cache is not what is measured here */",
+        "const wind = { at(x, y, out) { out.dir = 3.5 + 0.15 * Math.sin(x / 300); out.speed = 8 + 2 * Math.sin(y / 200); return out; } };",
+        "const kc = createKeepClear(); collectKeepClear({ family: 'sail', me: { x: 0, y: -100, cls: { length: 2.3, beam: 1.1 } }, boats: [], layers: [] }, kc);",
+        "const ag = [...createGroup({ classId: 'opti', region: 'bay', n: 1, x: 0, y: -300 }, 1), createAgent({ classId: 'zest', region: 'bay', n: 5, x: 100, y: -400 }), createAgent({ classId: 'hboat', region: 'bay', n: 6, x: -100, y: -500 })];",
+        "const env = { wind, isWater, keepClear: kc, nClear: kc.n, camera: { x: 0, y: -300 }, player: { x: 0, y: -100, vx: 0, vy: 0 }, others: ag, nOthers: ag.length, regionActive: true };",
+        "const run = n => { for (let i = 0; i < n; i++) for (let k = 0; k < ag.length; k++) stepAgent(ag[k], 1 / 30, env); };",
+        "run(6000); global.gc(); global.gc(); const h0 = process.memoryUsage().heapUsed; run(30000); global.gc(); global.gc(); const h1 = process.memoryUsage().heapUsed;",
+        "console.log(JSON.stringify({ delta: h1 - h0, steps: 30000 * ag.length, ghosts: ag.filter(a => a.ghost).length }));",
+      ].join(String.fromCharCode(10));
+      const ps = path.join(esmDir, 'agent-heap-probe.mjs'); fs.writeFileSync(ps, probeSrc);
+      const hb = JSON.parse(require('child_process').execFileSync(process.execPath, ['--expose-gc', ps, path.join(ROOT, 'tools', 'x.js')], { encoding: 'utf8' }).trim().split(String.fromCharCode(10)).pop());
+      ok(hb.delta < 256 * 1024, 'R4 B1c heap: ' + hb.steps + ' agent steps keep the retained heap flat (delta ' + hb.delta + ' bytes, < 256 KB; ' + hb.ghosts + ' ghosts)');
+      const t0 = process.hrtime.bigint(); { const fx = fixtures[1], env = mkEnv(fx), ag = population(fx, env, 'high', 70); env.others = ag; env.nOthers = ag.length; for (let i = 0; i < 20000; i++) for (const a of ag) BL.stepAgent(a, 1 / 30, env); }
+      const us = Number(process.hrtime.bigint() - t0) / 1000 / (20000 * 4);
+      console.log('R4 B1c cost: stepAgent ' + us.toFixed(2) + ' us per agent step (soak included)');
+      ok(us < 60, 'R4 B1c cost: stepAgent costs ' + us.toFixed(1) + ' us per agent step (cap 60 us)');
+    }
+    if (prevK === undefined) delete globalThis.KOS; else globalThis.KOS = prevK;
+  }
+
   // ---- draw-cost budget skeleton (grows with every mode step): the base race scene sets the bar
   ok(C.IDS.join() === 'cockpit,chase,tv' && C.NEAR.chase === 0.35 && C.NEAR.cockpit === 0.08 && C.NEAR.tv === 1.2, 'NEAR planes unchanged (cockpit 0.08, chase 0.35, TV 1.2)');
 }

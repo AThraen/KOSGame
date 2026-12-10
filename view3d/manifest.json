@@ -1,7 +1,8 @@
 {
- "v3": "42e3d5591536",
+ "v3": "77e7f46182e8",
  "files": [
   "CREDITS.md",
+  "boatlife.js",
   "boatpolicy.js",
   "boats/classes.json",
   "boats/feva.js",
