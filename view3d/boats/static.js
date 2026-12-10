@@ -31,6 +31,7 @@ MOTOR_SIZES.forEach((d, i) => VARIANTS.push({ id: 'motor:' + i, kind: 'motor', v
 VARIANTS.push({ id: 'tender:0', kind: 'tender', variant: 0, L: 4.0, B: 1.6, cap: 140 });
 VARIANTS.push({ id: 'opti:0', kind: 'opti', variant: 0, L: 2.31, B: 1.13, cap: 240 });   // upright, on a trolley or afloat, sail furled on the boom
 VARIANTS.push({ id: 'opti:1', kind: 'opti', variant: 1, L: 2.31, B: 1.13, cap: 240 });   // keel up on a rack (gunwale at y 0.6 where the rack beams are)
+VARIANTS.push({ id: 'opti:2', kind: 'opti', variant: 2, L: 2.31, B: 1.13, cap: 240 });   // upright with a canvas cover over the cockpit and no mast (a boat on a trolley or a buoy, B3)
 VARIANTS.push({ id: 'zest:0', kind: 'zest', variant: 0, L: 3.5, B: 1.42, cap: 220 });
 VARIANTS.push({ id: 'rib:0', kind: 'rib', variant: 0, L: 4.8, B: 2.1, cap: 400 });
 VARIANTS.push({ id: 'rib:1', kind: 'rib', variant: 1, L: 6.0, B: 2.3, cap: 400 });
@@ -396,6 +397,7 @@ function optiBoat(o) {
   const A = new Acc(), L = 2.31, B = 1.13, st = dinghyStations(OPTI_ST, B);
   if (o.variant === 1) { optiKeelUp(A, L, B, st); return A; }
   openHull(A, { L, B, st, n: 6, bil: 0.75, t: 0.03, inside: rgb(0xd6d1c2) });
+  if (o.variant === 2) { frustum(A, 0, 0.08, 0.26, 0.46, 1.16, 2.1, 0.78, 1.7, rgb(0x3d5675), 0, true); return A; }   // the cover: a tapered canvas tent tied over the gunwales
   A.box(-0.5, 0.26, -0.8 - 0.07, 0.5, 0.3, -0.8 + 0.07, rgb(0xb18d5e), 0);   // the thwart at the mast
   if (o.variant === 0) {
     mast(A, 0, -0.8, 0.02, 2.36, 0.022, 6);
@@ -500,6 +502,7 @@ function buoyPiece() {
   for (let i = 0; i <= 6; i++) { const a = -Math.PI / 2 + i / 6 * Math.PI, r = Math.max(0.0, Math.cos(a)) * R, y = cy + Math.sin(a) * R, o = []; for (let j = 0; j < 8; j++) { const b = j / 8 * Math.PI * 2; o.push([Math.cos(b) * r, y, Math.sin(b) * r]); } rings.push(o); }
   for (let i = 0; i < 6; i++) A.skin(rings[i], rings[i + 1], true, rgb(0xe8602a), 1);
   A.tube([0, cy + R * 0.9, 0], [0, cy + R + 0.4, 0], 0.025, 0.02, 4, ALU, 0, true);   // a short pick-up stick (a plain mooring buoy: no flag)
+  A.tube([0, 0.08, 0.3], [0, 0.02, 1.2], 0.018, 0.018, 4, DARK, 0, true);   // the pennant, +Z: the buoy is placed with the boat's heading and the bow lies 1.2 m behind it
   return A;
 }
 
@@ -568,7 +571,7 @@ function farAcc(v) {
     case 'hboat': return farBoat({ L, B, fb: 0.62, cabin: [0.26, 0.42, 0.3], mast: [0.3, 9.4] });
     case 'motor': return farBoat({ L, B, fb: 0.1 * L + 0.1, cabin: v.variant === 0 ? null : [0.2, 0.55, 0.6], ovh: v.variant === 0 ? OUTBOARD_OVERHANG : 0, bimini: v.variant !== 1 });
     case 'tender': return farBoat({ L, B, fb: 0.5, bow: 0.55, top: rgb(0xc4bfb2), ovh: OUTBOARD_OVERHANG, anti: false });
-    case 'opti': { const A = farBoat({ L, B, fb: 0.3, bow: 0.6, top: rgb(0xd6d1c2), anti: false, mast: v.variant === 0 ? [0.2, 2.36] : null }); if (v.variant === 1) A.transform(p => { p[1] = 0.93 - p[1]; }, true); return A; }
+    case 'opti': { const A = farBoat({ L, B, fb: 0.3, bow: 0.6, top: v.variant === 2 ? rgb(0x3d5675) : rgb(0xd6d1c2), anti: false, mast: v.variant === 0 ? [0.2, 2.36] : null }); if (v.variant === 1) A.transform(p => { p[1] = 0.93 - p[1]; }, true); return A; }
     case 'zest': return farBoat({ L, B, fb: 0.35, bow: 0.4, top: rgb(0xd6d1c2), anti: false, mast: [0.2, 4.6] });
     case 'rib': return farBoat({ L, B, fb: 0.62, bow: 0.3, top: rgb(0x9a9d9f), band: 0.36, ovh: OUTBOARD_OVERHANG, console: [L * 0.2 - L / 2 + 0.0, L * 0.2 - L / 2 + 0.5] });
     default: { const A = new Acc(); const g = fullAcc(v); A.p = g.p.slice(0, 54 * 3); A.c = g.c.slice(0, 54 * 3); A.m = g.m.slice(0, 54 * 3); return A; }
