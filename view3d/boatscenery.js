@@ -164,6 +164,7 @@ function build(o, warn) {
 
   // ------------------------------------------------------------------ meshes: one InstancedMesh per (variant, LOD)
   // the planar reflection renders the scene a second time from a camera that is not the view's: that pass takes the far twins (see the header)
+  // update() must receive the live camera.position object (index.js does): the main camera is excluded by identity, anything else at the same x/z with another y is the mirror pass
   const isMirror = camera => !!camera && !!lastCamRef && camera.position !== lastCamRef && Math.abs(camera.position.x - lastCamRef.x) < 0.5 && Math.abs(camera.position.z - lastCamRef.z) < 0.5 && Math.abs(camera.position.y - lastCamRef.y) > 0.02;
   function makeEntry(v, lod) {
     const geo = lod === 'near' ? statics.full(v.kind, v.variant) : statics.far(v.kind, v.variant);   // far and mir: the far twin
@@ -228,8 +229,8 @@ function build(o, warn) {
       }
       e.mesh.count = e.n; e.mesh.visible = e.n > 0;
       e.mesh.instanceMatrix.needsUpdate = true; e.mesh.instanceColor.needsUpdate = true;
-      if (e.n > 0) { e.mesh.computeBoundingSphere(); if (e.mesh.boundingSphere) e.mesh.boundingSphere.radius += 2.5; }   // (counts the first mesh.count instances: set above)
-      if (lod === 'mir') e.mesh.count = 0;   // the mirror pass raises it (onBeforeRender)   // rocking and the hull itself move within 2.5 m
+      if (e.n > 0) { e.mesh.computeBoundingSphere(); if (e.mesh.boundingSphere) e.mesh.boundingSphere.radius += 2.5; }   // (counts the first mesh.count instances: set above); rocking and the hull itself move within 2.5 m
+      if (lod === 'mir') e.mesh.count = 0;   // the mirror pass raises it (onBeforeRender)
     }
   }
 

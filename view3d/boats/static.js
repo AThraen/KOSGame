@@ -58,7 +58,7 @@ function track(obj, key) {
 const _c = new THREE.Color(), COL = {};
 function rgb(hex) { return COL[hex] || (COL[hex] = (_c.setHex(hex), [_c.r, _c.g, _c.b])); }
 const WHITE = rgb(0xffffff), ANTIFOUL = rgb(0x7f7c78), DECK = rgb(0xcfc9bb), TEAK = rgb(0x8d7a5c), GLASS = rgb(0x5f7f98), DARK = rgb(0x24272b);
-const ALU = rgb(0xb4b9be), RUBBER = rgb(0x2b2b2d), FENDER = rgb(0xe9ecef), ENGINE = rgb(0x6a7077), SAILCLOTH = rgb(0xe8e4d8), CANVAS = rgb(0x1f2f55), SEAT = rgb(0xd7d2c4);
+const ALU = rgb(0xb4b9be), RUBBER = rgb(0x2b2b2d), FENDER = rgb(0xdfe6ee), ENGINE = rgb(0x6a7077), SAILCLOTH = rgb(0xe8e4d8), CANVAS = rgb(0x1f2f55), SEAT = rgb(0xd7d2c4);
 
 // ----------------------------------------------------------------------------- accumulator: flat-shaded triangles with colour and tint mask
 class Acc {
@@ -226,16 +226,21 @@ function openHull(A, o) {
 }
 
 // ----------------------------------------------------------------------------- the fittings shared by several kinds
-function fender(A, x, y, z, len, r) {   // a white cylinder (default 0.19 x 0.55 m) centred on y
+function fender(A, x, y, z, len, r) {   // a pale cylinder (default 0.19 x 0.55 m) centred on y
   const l = (len || 0.55) / 2, rr = r || 0.095;
   A.tube([x, y + l, z], [x, y - l, z], rr, rr, 6, FENDER, 0, true);
 }
-/** Two fenders per side (the keelboats and motor boats: either finger may be the berth, an instance cannot be mirrored); FENDER_SIDE (+x) is the side of a single berth-side set: the top 0.05 m under the sheer, just outside the beam at the sheer, the bottom at least 0.25 m above the water. */
+/** One fender per side (the keelboats and motor boats: either finger may be the berth, an instance cannot be mirrored); FENDER_SIDE (+x) is the side of a single berth-side set. A 0.5 m tube of 0.1 m radius on a dark lanyard from the sheer, leaning so its bottom lies against the topsides (which curve in below the sheer): the top 0.05 m under the sheer, the bottom at least 0.3 m above the water (the tilted end disc dips 0.04 m below its centre). */
 export const FENDER_SIDE = 1;
+const LANYARD = rgb(0x2b2b2d);
 function berthFenders(A, fs, half, deckY, hz, both) {   // both: a hull that lies against either finger of its box (the marina mirrors nothing: an instance cannot flip its winding)
-  for (const f of fs) {
-    const top = deckY(f) - 0.05, bot = Math.max(0.25, top - 0.4);
-    for (const sd of both ? [1, -1] : [FENDER_SIDE]) fender(A, sd * (half(f) + 0.05), (top + bot) / 2, hz(f), top - bot, 0.07);
+  const f = fs[0], r = 0.1;
+  const top = deckY(f) - 0.05, bot = Math.max(0.34, top - 0.5), hw = half(f), z = hz(f);
+  for (const sd of both ? [1, -1] : [FENDER_SIDE]) {
+    const xt = sd * (hw * 0.99 + r * 0.9), xb = sd * (hw * 0.9 + r * 0.9);   // leaning in at the bottom: it touches the hull at its own height
+    A.tube([xt, top, z], [xb, bot, z], r, r, 6, FENDER, 0, true);
+    const lx = sd * (hw * 0.99 + 0.02), ly = deckY(f);   // the lanyard up to the rail
+    A.tri([lx, ly, z - 0.012], [xt, top, z - 0.012], [xt, top, z + 0.012], LANYARD, 0); A.tri([lx, ly, z - 0.012], [xt, top, z + 0.012], [xt, top, z - 0.012], LANYARD, 0);
   }
 }
 /** A closed rail loop (bow pulpit / stern pushpit): a ribbon along the points at rail height with a stanchion tube down to the deck at every point. */
@@ -354,7 +359,7 @@ function motorboat(o) {
   }
   for (const f of [0.66, 0.84]) { const y = well ? fy(f) : deckY(f), w = well ? xf(f < 0.7 ? 4 : 5) * 0.85 : half(f) * 0.6; A.box(-w, y, hz(f), w, y + 0.3, hz(f) + 0.35, SEAT, 0); }   // seats (in the well when there is one)
   if (bim) {   // a canvas top on four thin legs over the cockpit
-    const z0 = hz(0.58), z1 = hz(0.88), y = deckY(0.7) + 1.55, bx = half(0.7) - 0.06;
+    const z0 = hz(0.58), z1 = hz(0.88), y = deckY(0.7) + 1.55, bx = Math.min(half(0.58), half(0.7), half(0.88)) * 0.9 - 0.04;   // never wider than 0.9 x the narrowest beam under it
     A.box(-bx - 0.04, y, z0, bx + 0.04, y + 0.04, z1, CANVAS, 0);
     for (const side of [-1, 1]) for (const [zz, ff] of [[z0, 0.58], [z1, 0.88]]) A.tube([side * bx, deckY(ff), zz], [side * bx, y, zz], 0.02, 0.02, 3, ALU, 0);
   }
@@ -521,7 +526,7 @@ function farBoat(o) {
   if (o.console) A.box(-B * 0.14, fb, o.console[0], B * 0.14, fb + 0.45, o.console[1], rgb(0x2b3138), 0);
   if (o.mast) A.tube([0, fb, -L / 2 + o.mast[0] * L], [0, o.mast[1], -L / 2 + o.mast[0] * L], 0.04, 0.025, 3, ALU, 0);
   if (o.bimini) {   // the canvas top, the largest silhouette feature of the open motor boats, on one leg
-    const y = fb + 1.55, z0 = -L / 2 + 0.58 * L, z1 = -L / 2 + 0.88 * L, bx = B * 0.4;
+    const y = fb + 1.55, z0 = -L / 2 + 0.58 * L, z1 = -L / 2 + 0.88 * L, bx = B * 0.34;
     A.quad([-bx, y, z0], [bx, y, z0], [bx, y, z1], [-bx, y, z1], CANVAS, 0, [0, y - 1, (z0 + z1) / 2]); A.quad([-bx, y, z0], [-bx, y, z1], [bx, y, z1], [bx, y, z0], CANVAS, 0, [0, y + 1, (z0 + z1) / 2]);
     A.tube([bx, fb, z1], [bx, y, z1], 0.03, 0.03, 3, ALU, 0);
   }
