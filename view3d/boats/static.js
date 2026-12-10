@@ -36,6 +36,9 @@ VARIANTS.push({ id: 'rack:0', kind: 'rack', variant: 0, L: 2.6, B: 1.3, cap: 120
 VARIANTS.push({ id: 'fender:0', kind: 'fender', variant: 0, L: 0.15, B: 0.15, cap: 24, free: true });
 VARIANTS.push({ id: 'buoy:0', kind: 'buoy', variant: 0, L: 0.8, B: 0.8, cap: 120, free: true });
 export const FAR_CAP = 60;
+/** The lowest point of the land pieces, i.e. the ground they stand on (the table position is the model origin): the trolley's wheels reach -0.43, so an Optimist on a trolley
+ *  is placed with its origin 0.43 m above the ground; the rack stands with its feet at 0 and the keel-up Optimist (opti:1) sits on its beams at y 0.6. */
+export const GROUND_Y = { trolley: -0.43, rack: 0 };
 
 // ----------------------------------------------------------------------------- tracking (geometry / material counts for the dispose tests)
 const live = { geometries: 0, materials: 0 };
@@ -54,7 +57,7 @@ const ALU = rgb(0xb4b9be), RUBBER = rgb(0x2b2b2d), FENDER = rgb(0xe9ecef), ENGIN
 
 // ----------------------------------------------------------------------------- accumulator: flat-shaded triangles with colour and tint mask
 class Acc {
-  constructor() { this.p = []; this.c = []; this.m = []; }
+  constructor() { this.p = []; this.c = []; this.m = []; this.cr = []; this.nor = null; this.crease = 35; }   // crease: smoothing angle (degrees) for tintMask-1 triangles; nor (optional): normals kept as they are (mergeFar)
   get tris() { return this.p.length / 9; }
   /** One triangle. `ref` (optional) is a point inside the solid: the winding is chosen so that the normal points away from it (toward it with `inward`). */
   tri(a, b, c, col, tm, ref, inward) {
@@ -66,6 +69,12 @@ class Acc {
     const k = typeof col === 'function' ? col(cx, cy, cz) : col;
     this.p.push(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]);
     for (let i = 0; i < 3; i++) { this.c.push(k[0], k[1], k[2]); this.m.push(tm); }
+    this.cr.push(tm === 1 ? Math.cos(this.crease * Math.PI / 180) : 2);   // 2: never smoothed (fittings stay crisp)
+  }
+  /** A thin strip a-b (+ dz in z) seen from both sides: shrouds. */
+  strip(a, b, dz, col, tm) {
+    const A = a, B = b, C = [b[0], b[1], b[2] + dz], D = [a[0], a[1], a[2] + dz];
+    this.tri(A, B, C, col, tm); this.tri(A, C, D, col, tm); this.tri(A, C, B, col, tm); this.tri(A, D, C, col, tm);
   }
   quad(a, b, c, d, col, tm, ref, inward) { this.tri(a, b, c, col, tm, ref, inward); this.tri(a, c, d, col, tm, ref, inward); }
   /** A thin strip seen from both sides (rails, stays, flags): no reference point, both windings. */
@@ -96,7 +105,7 @@ class Acc {
     const ring = (p, r) => { const o = []; for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, c = Math.cos(a) * r, s = Math.sin(a) * r; o.push([p[0] + ux * c + vx * s, p[1] + uy * c + vy * s, p[2] + uz * c + vz * s]); } return o; };
     const A = ring(p0, r0), B = ring(p1, r1);
     this.skin(A, B, true, col, tm);
-    if (caps) { this.cap(A, col, tm); this.cap(B, col, tm); }
+    if (caps) { this.cap(A, col, tm, false, p1); this.cap(B, col, tm, false, p0); }   // the end caps face away from the tube
   }
   /** Apply fn to every vertex; `flip` swaps the winding (a mirroring transform). */
   transform(fn, flip) {
@@ -106,10 +115,29 @@ class Acc {
   }
   geometry() {
     const g = new THREE.BufferGeometry(), n = this.p.length / 9, nor = new Float32Array(this.p.length), p = this.p;
-    for (let t = 0; t < n; t++) {
-      const o = t * 9, ux = p[o + 3] - p[o], uy = p[o + 4] - p[o + 1], uz = p[o + 5] - p[o + 2], vx = p[o + 6] - p[o], vy = p[o + 7] - p[o + 1], vz = p[o + 8] - p[o + 2];
-      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
-      for (let k = 0; k < 3; k++) { nor[o + k * 3] = nx; nor[o + k * 3 + 1] = ny; nor[o + k * 3 + 2] = nz; }
+    if (this.nor && this.nor.length === p.length) nor.set(this.nor);
+    else {
+      const fn = new Float32Array(n * 3);
+      for (let t = 0; t < n; t++) {
+        const o = t * 9, ux = p[o + 3] - p[o], uy = p[o + 4] - p[o + 1], uz = p[o + 5] - p[o + 2], vx = p[o + 6] - p[o], vy = p[o + 7] - p[o + 1], vz = p[o + 8] - p[o + 2];
+        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+        fn[t * 3] = nx; fn[t * 3 + 1] = ny; fn[t * 3 + 2] = nz;
+        for (let k = 0; k < 3; k++) { nor[o + k * 3] = nx; nor[o + k * 3 + 1] = ny; nor[o + k * 3 + 2] = nz; }
+      }
+      // creased normals: a tintMask-1 vertex averages the face normals of the tintMask-1 triangles at its position that lie within the crease angle
+      // (smooth hull curves; deck edge, chine and transom stay crisp). Same triangle count, still unit normals.
+      const at = new Map(), key = o => Math.round(p[o] * 1e4) + ',' + Math.round(p[o + 1] * 1e4) + ',' + Math.round(p[o + 2] * 1e4);
+      for (let t = 0; t < n; t++) if (this.cr[t] <= 1) for (let k = 0; k < 3; k++) { const kk = key(t * 9 + k * 3), l = at.get(kk); if (l) l.push(t); else at.set(kk, [t]); }
+      for (let t = 0; t < n; t++) {
+        if (!(this.cr[t] <= 1)) continue;
+        for (let k = 0; k < 3; k++) {
+          const l = at.get(key(t * 9 + k * 3)); if (l.length < 2) continue;
+          let sx = 0, sy = 0, sz = 0;
+          for (const u of l) { const d = fn[t * 3] * fn[u * 3] + fn[t * 3 + 1] * fn[u * 3 + 1] + fn[t * 3 + 2] * fn[u * 3 + 2]; if (d > this.cr[t]) { sx += fn[u * 3]; sy += fn[u * 3 + 1]; sz += fn[u * 3 + 2]; } }
+          const ll = Math.hypot(sx, sy, sz); if (ll < 1e-6) continue;
+          const o = t * 9 + k * 3; nor[o] = sx / ll; nor[o + 1] = sy / ll; nor[o + 2] = sz / ll;
+        }
+      }
     }
     g.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(p), 3));
     g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
@@ -205,7 +233,8 @@ function keelboat(o) {
   A.box(-0.03, deckY(0.6) + 0.62, mz + 0.1, 0.03, deckY(0.6) + 0.68, hz(0.97) - 0.05, ALU, 0);
   A.box(-0.08, deckY(0.6) + 0.52, mz + 0.15, 0.08, deckY(0.6) + 0.66, hz(0.97) - 0.1, o.cover, 0);
   // furled genoa on the forestay, the backstay
-  A.tube([0, deckY(0.04) + 0.3, hz(0.035)], [0, mTop * 0.93, mz - 0.1], 0.085, 0.05, 6, SAILCLOTH, 0);
+  A.tube([0, deckY(0.04) + 0.3, hz(0.035)], [0, mTop * 0.93, mz - 0.1], 0.06, 0.025, 6, o.cover, 0);   // tapered, with the cover colour as its UV strip
+  for (const side of [-1, 1]) A.strip([0, mTop * 0.86, mz], [side * half(0.4) * 0.92, deckY(0.4) + 0.02, mz], 0.025, ALU, 0);   // a shroud each side
   A.tri([0, mTop, mz], [0, deckY(0.99) + 0.3, hz(0.99)], [0, mTop - 0.04, mz], ALU, 0); A.tri([0, mTop, mz], [0, mTop - 0.04, mz], [0, deckY(0.99) + 0.3, hz(0.99)], ALU, 0);
   // fenders hang on both sides
   for (const f of [0.38, 0.62]) for (const side of [-1, 1]) {
@@ -289,25 +318,33 @@ function zestBoat(o) {
   mast(A, 0, -0.55, 0.02, 4.6, 0.03, 6);
   A.box(-0.03, 0.75, -0.55, 0.03, 0.8, 1.6, ALU, 0);   // the boom
   A.tube([0, 0.86, -0.5], [0, 0.86, 1.45], 0.09, 0.08, 6, SAILCLOTH, 0);   // the main furled on the boom
-  A.tube([0, 0.5, -1.62], [0, 2.7, -0.6], 0.045, 0.035, 5, rgb(0xd9a441), 0);   // the jib furled on the forestay
+  A.tube([0, 0.5, -1.62], [0, 3.6, -0.57], 0.05, 0.03, 5, SAILCLOTH, 0);   // the jib furled on the forestay
   return A;
 }
 
 function ribBoat(o) {
-  const A = new Acc(), L = o.L, B = o.B, sz = L / 4.8, sx = B / 2.1, S = 8;
+  const A = new Acc(), L = o.L, B = o.B, sz = L / 4.8, sx = B / 2.1;
+  A.crease = 65;   // 6-gon tubes: smooth round
   const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  const tubeAt = f => {   // rib.js tubeAt, scaled to L x B
+  const tubeAt = f => {   // rib.js tubeAt, scaled to L x B; near the bow the two tubes are one rounded nose (they touch, and never get thinner than 0.1)
     const cap = Math.min(1, Math.sqrt(Math.min(f, 1 - f) / 0.035));
-    return { x: (1.05 - 0.27) * Math.pow(sm(0, 0.55, f), 0.85) * sx, r: 0.27 * (0.5 + 0.5 * sm(0, 0.5, f)) * cap * sx, y: 0.36 + 0.12 * Math.pow(1 - f, 3), z: (-2.4 + f * 4.8) * sz };
+    let r = 0.27 * (0.5 + 0.5 * sm(0, 0.5, f)) * cap * sx, x = (1.05 - 0.27) * Math.pow(sm(0, 0.55, f), 0.85) * sx;
+    if (f < 0.3) { r = Math.max(r, 0.11 * sx * (1 - sm(0.12, 0.3, f) * 0.3)); if (f < 0.12) x = Math.max(x, r * 0.9); }
+    return { x, r, y: 0.36 + 0.12 * Math.pow(1 - f, 3), z: (-2.4 + f * 4.8) * sz };
   };
-  const fs = [0.02, 0.1, 0.25, 0.42, 0.6, 0.78, 0.92, 0.985];
+  const fs = [0.03, 0.1, 0.25, 0.42, 0.6, 0.78, 0.92, 0.985];
+  const nose = []; { const t = tubeAt(0.03), r = t.r * 0.8; for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; nose.push([Math.cos(a) * r, t.y + 0.05 + Math.sin(a) * r, -L / 2]); } }   // the shared nose ring both tubes skin into
   for (const side of [-1, 1]) {   // the two tubes, 6-gon rings
     const rings = fs.map(f => { const t = tubeAt(f), r = []; for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; r.push([side * t.x + Math.cos(a) * t.r, t.y + Math.sin(a) * t.r, t.z]); } return r; });
+    A.skin(nose, rings[0], true, WHITE, 1);
     for (let i = 0; i < rings.length - 1; i++) A.skin(rings[i], rings[i + 1], true, WHITE, 1);
-    A.cap(rings[0], WHITE, 1); A.cap(rings[rings.length - 1], WHITE, 1);
+    A.cap(rings[rings.length - 1], WHITE, 1, false, centroid(rings[rings.length - 2]));
   }
-  const hull = fs.map(f => { const t = tubeAt(f), x = Math.max(0.05, t.x + t.r * 0.2); return [[-x, 0.12, t.z], [0, -0.1, t.z], [x, 0.12, t.z]]; });   // the V bottom, skirt at y -0.1
+  A.cap(nose, WHITE, 1, false, [0, nose[0][1], nose[0][2] + 0.3]);
+  const hf = [0.06, 0.1, 0.25, 0.42, 0.6, 0.78, 0.92, 0.985];   // the V bottom starts behind the tube nose (no keel needle ahead of it)
+  const hull = hf.map(f => { const t = tubeAt(f), x = Math.max(0.25 * sx, t.x + t.r * 0.2); return [[-x, 0.12, t.z], [0, -0.1, t.z], [x, 0.12, t.z]]; });   // skirt at y -0.1
   for (let i = 0; i < hull.length - 1; i++) A.skin(hull[i], hull[i + 1], false, ANTIFOUL, 1);
+  A.cap(hull[0], ANTIFOUL, 1, false, centroid(hull[1]));
   for (let i = 0; i < hull.length - 1; i++) { const a = hull[i], b = hull[i + 1]; A.quad([a[0][0], 0.24, a[0][2]], [a[2][0], 0.24, a[0][2]], [b[2][0], 0.24, b[0][2]], [b[0][0], 0.24, b[0][2]], rgb(0x9a9d9f), 0, [0, 0, a[0][2]]); }   // the floor
   const cz = 0.2 * sz;
   A.box(-0.3 * sx, 0.24, cz, 0.3 * sx, 0.78, cz + 0.5, rgb(0x2b3138), 0);   // console
@@ -342,7 +379,7 @@ function rack() {
 function fenderOnly() { const A = new Acc(); fender(A, 0, 0, 0, 1); return A; }
 
 function buoyPiece() {
-  const A = new Acc(), R = 0.4, cy = 0.05, rings = [];
+  const A = new Acc(), R = 0.4, cy = 0.05, rings = []; A.crease = 55;
   for (let i = 0; i <= 6; i++) { const a = -Math.PI / 2 + i / 6 * Math.PI, r = Math.max(0.0, Math.cos(a)) * R, y = cy + Math.sin(a) * R, o = []; for (let j = 0; j < 8; j++) { const b = j / 8 * Math.PI * 2; o.push([Math.cos(b) * r, y, Math.sin(b) * r]); } rings.push(o); }
   for (let i = 0; i < 6; i++) A.skin(rings[i], rings[i + 1], true, rgb(0xe8602a), 1);
   A.tube([0, cy + R * 0.9, 0], [0, 1.6, 0], 0.02, 0.015, 4, ALU, 0);
@@ -353,16 +390,17 @@ function buoyPiece() {
 
 // ----------------------------------------------------------------------------- far twins: hull prism + mast stick + cabin box, <= 60 triangles
 function farBoat(o) {
-  const A = new Acc(), L = o.L, B = o.B, fb = o.fb, k = -0.1;
-  const st = [[0, 0, 1.2], [0.4, 1, 1], [0.8, 0.92, 0.98], [1, 0.8, 0.98]].map(r => ({ f: r[0], w: r[1], sh: fb * r[2], k }));
+  const A = new Acc(), L = o.L, B = o.B, fb = o.fb, k = -0.1, top = o.top || DECK, topTm = o.top ? 1 : 0;   // top: the colour of the lid (open boats: their inside colour, tinted like the hull)
+  const st = [[0, o.bow || 0, 1.2], [0.4, 1, 1], [0.8, 0.92, 0.98], [1, 0.8, 0.98]].map(r => ({ f: r[0], w: r[1], sh: fb * r[2], k }));
   const hull = st.map(s => { const z = -L / 2 + s.f * L, h = s.w * B / 2; return [[-h, s.sh, z], [-h * 0.55, k, z], [h * 0.55, k, z], [h, s.sh, z]]; });
-  for (let i = 0; i < hull.length - 1; i++) { A.skin(hull[i], hull[i + 1], false, hullCol, 1); const a = hull[i], b = hull[i + 1]; A.quad(a[0], a[3], b[3], b[0], DECK, 0, centroid(a)); }
+  for (let i = 0; i < hull.length - 1; i++) { A.skin(hull[i], hull[i + 1], false, hullCol, 1); const a = hull[i], b = hull[i + 1]; A.quad(a[0], a[3], b[3], b[0], top, topTm, centroid(a)); }
   A.cap(hull[3], hullCol, 1);
   if (o.cabin) {
     const z0 = -L / 2 + o.cabin[0] * L, z1 = -L / 2 + o.cabin[1] * L, h = o.cabin[2], y = fb, w0 = B * 0.3, w1 = B * 0.34;
     const r0 = [[-w0, y, z0], [-w0 * 0.8, y + h, z0], [w0 * 0.8, y + h, z0], [w0, y, z0]], r1 = [[-w1, y, z1], [-w1 * 0.8, y + h, z1], [w1 * 0.8, y + h, z1], [w1, y, z1]];
     A.skin(r0, r1, false, WHITE, 1); A.cap(r0, WHITE, 1); A.cap(r1, WHITE, 1);
   }
+  if (o.console) A.box(-B * 0.14, fb, o.console[0], B * 0.14, fb + 0.45, o.console[1], rgb(0x2b3138), 0);
   if (o.mast) A.tube([0, fb, -L / 2 + o.mast[0] * L], [0, o.mast[1], -L / 2 + o.mast[0] * L], 0.04, 0.025, 3, ALU, 0);
   return A;
 }
@@ -394,18 +432,30 @@ function farAcc(v) {
     case 'sloop': return farBoat({ L, B, fb: 0.09 * L + 0.06, cabin: [0.25, 0.55, 0.42], mast: [0.38, 1.2 * L + 1] });
     case 'hboat': return farBoat({ L, B, fb: 0.62, cabin: [0.26, 0.42, 0.3], mast: [0.3, 9.4] });
     case 'motor': return farBoat({ L, B, fb: 0.1 * L + 0.1, cabin: v.variant === 0 ? null : [0.2, 0.55, 0.6] });
-    case 'tender': return farBoat({ L, B, fb: 0.5 });
-    case 'opti': { const A = farBoat({ L, B, fb: 0.3, mast: v.variant === 0 ? [0.2, 2.36] : null }); if (v.variant === 1) A.transform(p => { p[1] = 0.93 - p[1]; }, true); return A; }
-    case 'zest': return farBoat({ L, B, fb: 0.35, mast: [0.2, 4.6] });
-    case 'rib': return farBoat({ L, B, fb: 0.5 });
+    case 'tender': return farBoat({ L, B, fb: 0.5, bow: 0.55, top: rgb(0xc4bfb2) });
+    case 'opti': { const A = farBoat({ L, B, fb: 0.3, bow: 0.6, top: rgb(0xd6d1c2), mast: v.variant === 0 ? [0.2, 2.36] : null }); if (v.variant === 1) A.transform(p => { p[1] = 0.93 - p[1]; }, true); return A; }
+    case 'zest': return farBoat({ L, B, fb: 0.35, bow: 0.4, top: rgb(0xd6d1c2), mast: [0.2, 4.6] });
+    case 'rib': return farBoat({ L, B, fb: 0.62, bow: 0.3, top: WHITE, console: [L * 0.2 - L / 2 + 0.0, L * 0.2 - L / 2 + 0.5] });
     default: { const A = new Acc(); const g = fullAcc(v); A.p = g.p.slice(0, 54 * 3); A.c = g.c.slice(0, 54 * 3); A.m = g.m.slice(0, 54 * 3); return A; }
   }
 }
-/** The far twin of a free piece is its first triangles' bounding box: a single box keeps it under the cap whatever the piece. */
+/** The far twin of a free piece: the buoy a 6-sided dome, the rack its two cross beams and two long bars, the trolley its two rails, the fender its bounding box. */
 function farFree(v) {
-  const g = fullAcc(v), A = new Acc(); let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9;
+  const A = new Acc();
+  if (v.kind === 'buoy') {
+    const R = [[0.4, 0], [0.33, 0.22], [0.17, 0.38]].map(r => { const o = []; for (let j = 0; j < 6; j++) { const b = j / 6 * Math.PI * 2; o.push([Math.cos(b) * r[0], r[1], Math.sin(b) * r[0]]); } return o; }), col = rgb(0xe8602a);
+    A.crease = 55; A.skin(R[0], R[1], true, col, 1); A.skin(R[1], R[2], true, col, 1); A.cap(R[2], col, 1, false, [0, 0, 0]);
+    return A;
+  }
+  if (v.kind === 'rack') {
+    for (const z of [-0.65, 0.65]) A.box(-0.66, 0.52, z - 0.05, 0.66, 0.6, z + 0.05, ALU, 0);
+    for (const s of [-1, 1]) A.box(s * 0.62 - 0.03, 0.12, -0.65, s * 0.62 + 0.03, 0.18, 0.65, ALU, 0);
+    return A;
+  }
+  if (v.kind === 'trolley') { for (const s of [-1, 1]) A.box(s * 0.36 - 0.03, -0.43, -0.95, s * 0.36 + 0.03, -0.12, 0.8, ALU, 0); return A; }
+  const g = fullAcc(v); let x0 = 1e9, y0 = 1e9, z0 = 1e9, x1 = -1e9, y1 = -1e9, z1 = -1e9;
   for (let i = 0; i < g.p.length; i += 3) { x0 = Math.min(x0, g.p[i]); x1 = Math.max(x1, g.p[i]); y0 = Math.min(y0, g.p[i + 1]); y1 = Math.max(y1, g.p[i + 1]); z0 = Math.min(z0, g.p[i + 2]); z1 = Math.max(z1, g.p[i + 2]); }
-  A.box(x0, y0, z0, x1, Math.min(y1, y0 + 1.0), z1, v.kind === 'buoy' ? rgb(0xe8602a) : ALU, v.kind === 'buoy' ? 1 : 0);
+  A.box(x0, y0, z0, x1, y1, z1, ALU, 0);
   return A;
 }
 
@@ -418,11 +468,11 @@ export function buildVariant(kind, variant) {
 
 /** Merge geometries (same attributes) into one with a draw range per entry: the far twins of a cluster share one mesh. The sources are left alone. */
 export function mergeFar(list, kit) {
-  const A = new Acc(), ranges = [];
+  const A = new Acc(), ranges = []; A.nor = [];
   for (const e of list) {
     const g = kit ? kit.get(e.kind, e.variant).far : buildFar(e.kind, e.variant), start = A.p.length / 3;
-    const p = g.getAttribute('position').array, c = g.getAttribute('color').array, m = g.getAttribute('tintMask').array;
-    for (let i = 0; i < p.length; i++) A.p.push(p[i]);
+    const p = g.getAttribute('position').array, c = g.getAttribute('color').array, m = g.getAttribute('tintMask').array, nr = g.getAttribute('normal').array;
+    for (let i = 0; i < p.length; i++) { A.p.push(p[i]); A.nor.push(nr[i]); }
     for (let i = 0; i < c.length; i++) A.c.push(c[i]);
     for (let i = 0; i < m.length; i++) A.m.push(m[i]);
     ranges.push({ kind: e.kind, variant: e.variant, start, count: p.length / 3 });
