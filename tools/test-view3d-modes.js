@@ -2530,8 +2530,12 @@ async function partA() {
       env.others = agents; env.nOthers = agents.length;
       let minRatio = 1e9, outside = 0, onLand = 0, steps = 0, ghosts = 0, moved = 0, nextN = 100, maneuvers = 0, nearManeuvers = 0; const why = {};
       const start = agents.map(a => ({ x: a.b.x, y: a.b.y }));
+      const wag = new Map();   // per agent id: { h, d, quiet, rev, keel, fol } sampled every 0.5 s
+      let wagT = 0;
       const rng = { s: 777 }, sp = { x: 0, y: 0, heading: 0 };
       for (let t = 0; t < 600; t += DT) {
+        wagT += DT;
+        if (wagT >= 0.5 - 1e-9) { wagT = 0; for (const a of agents) { const w = wag.get(a.id); if (!w || a.ghost) continue; const d = ((a.b.heading - w.h + 3 * Math.PI) % (2 * Math.PI) - Math.PI) * 180 / Math.PI; w.t += 0.5; if (w.calm && Math.abs(d) > 1.5 && Math.abs(w.d) > 1.5 && d * w.d < 0) w.rev++; w.d = w.calm ? d : 0; w.h = a.b.heading; w.calm = true; } }
         for (let i = 0; i < agents.length; i++) {
           const a = agents[i];
           const was = a.state;
@@ -2548,6 +2552,7 @@ async function partA() {
             continue;
           }
           steps++;
+          if (a.kind === 'sail') { let w = wag.get(a.id); if (!w) wag.set(a.id, w = { h: a.b.heading, d: 0, calm: true, rev: 0, keel: !!a.c.keel, fol: !!a.leader, t: 0 }); if (a.state === 'tack' || a.state === 'gybe' || a.state === 'avoid') w.calm = false; }
           const x = a.b.x, y = a.b.y;
           if (x < bay.x0 || x > bay.x1 || y < bay.y0 || y > bay.y1) outside++;
           if (!isWater(x, y, 0)) onLand++;
@@ -2558,6 +2563,9 @@ async function partA() {
           }
         }
       }
+      { let revK = 0, revD = 0, revF = 0, tK = 0, tD = 0, tF = 0; for (const w of wag.values()) { const mn = w.t / 60; if (w.fol) { revF += w.rev; tF += mn; } else if (w.keel) { revK += w.rev; tK += mn; } else { revD += w.rev; tD += mn; } }
+        const rK = tK ? revK / tK : 0, rD = tD ? revD / tD : 0, rF = tF ? revF / tF : 0;
+        ok(rK <= 0.5 && rD <= 1 && rF <= 1, 'R4 B1c ' + fx.name + ': no bow wagging outside tack / gybe / avoid: heading reversals > 1.5 deg per 0.5 s per minute: keelboats ' + rK.toFixed(2) + ' (<= 0.5), dinghies ' + rD.toFixed(2) + ' (<= 1), Optimist followers ' + rF.toFixed(2) + ' (<= 1)'); }
       agents.forEach((a, i) => { if (!a.ghost) moved += Math.hypot(a.b.x - (start[i] ? start[i].x : a.b.x), a.b.y - (start[i] ? start[i].y : a.b.y)); });
       ghostsAll += ghosts; spawnedAll += agents.length;
       ok(minRatio >= 0.9 && outside === 0 && onLand === 0 && steps > 1000, 'R4 B1c ' + fx.name + ': 600 s x ' + agents.length + ' agents (' + steps + ' steps): never inside a disc (min ' + minRatio.toFixed(2) + ' r, >= 0.9), never outside the region (' + outside + '), never on land (' + onLand + '), ' + ghosts + ' emergency ghosts ' + JSON.stringify(why) + ', ' + env.nClear + ' discs');
@@ -2696,13 +2704,13 @@ async function partA() {
       // review fixes: no swinging through the wind outside a tack / gybe, no stalling head to wind, no ghosts; run headings within 165 deg; gybes seen
       {
         const D2 = Math.PI / 180, wrap = a => { a %= 2 * Math.PI; return a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a; };
-        const rows = []; let badCross = 0, ghostN = 0, gybesTot = 0, worstNoGo = 0, worstLee = 0, lee = 0, nT = 0;
+        const rows = []; let wagWorstK = 0, wagWorstD = 0, wagWhere = '', badCross = 0, ghostN = 0, gybesTot = 0, worstNoGo = 0, worstLee = 0, lee = 0, nT = 0;
         for (const cid of ['opti', 'zest', 'feva', 'ilca', 'hboat', 'j70']) for (const wd of [225, 270]) {
           const keel = cid === 'hboat' || cid === 'j70', reg = keel ? 'sound' : 'bay', start = keel ? { x: 2000, y: -1450 } : { x: 0, y: -300 };
           const wnd = { at(x, y, out) { out.dir = wd * D2 + 0.08 * Math.sin(x / 300) + 0.05 * Math.sin(y / 450); out.speed = 9 + 1.5 * Math.sin(y / 200 + x / 500); return out; } };
           const ag = BL.createAgent({ classId: cid, region: reg, n: 200 + rows.length, x: start.x, y: start.y, heading: 0.5 });
           const ev = { wind: wnd, isWater, keepClear: [], nClear: 0, camera: start, player: null, others: [], nOthers: 0, regionActive: true };
-          const ng = ag.c.noGo; let steps = 0, inNg = 0, lg = 0, prevS = ag.state, prevT = 0, cross = 0, gy = 0;
+          const ng = ag.c.noGo; let wagH = ag.b.heading, wagD = 0, wagCalm = true, wagN = 0, steps = 0, inNg = 0, lg = 0, prevS = ag.state, prevT = 0, cross = 0, gy = 0;
           for (let t = 0; t < 1200; t += 0.2) {
             BL.stepAgent(ag, 0.2, ev); if (ag.ghost) { ghostN++; break; }
             const tw = ag.b.twa, man = ag.state === 'tack' || ag.state === 'gybe' || prevS === 'tack' || prevS === 'gybe';
@@ -2712,13 +2720,17 @@ async function partA() {
             if (prevT * tw < 0 && Math.abs(tw) > 1.75 && Math.abs(prevT) > 1.75 && !man) cross++;
             if (ag.state === 'gybe' && prevS !== 'gybe') gy++;
             prevS = ag.state; prevT = tw;
+            if (man || ag.state === 'avoid') wagCalm = false;
+            if (steps % 3 === 0) { const dh = wrap(ag.b.heading - wagH) / D2; if (wagCalm && Math.abs(dh) > 1.5 && Math.abs(wagD) > 1.5 && dh * wagD < 0) wagN++; wagD = wagCalm ? dh : 0; wagH = ag.b.heading; wagCalm = true; }   // 0.6 s samples
           }
+          { const perMin = wagN / (steps * 0.2 / 60 || 1); if (keel) wagWorstK = Math.max(wagWorstK, perMin); else wagWorstD = Math.max(wagWorstD, perMin); if (perMin > (keel ? 0.5 : 1)) wagWhere += ' ' + cid + '@' + wd + ' ' + perMin.toFixed(1); }
           badCross += cross; gybesTot += gy; worstNoGo = Math.max(worstNoGo, inNg / Math.max(1, steps)); worstLee = Math.max(worstLee, lg / Math.max(1, steps)); nT += ag.b.tacks;
           rows.push(cid + '@' + wd + ' ' + cross + 'x/' + (100 * inNg / Math.max(1, steps)).toFixed(1) + '%/' + gy + 'g');
         }
         console.log('R4 B1c wind-crossing matrix (crossings/no-go time/gybes): ' + rows.join(', '));
         ok(badCross === 0, 'R4 B1c crossing: over 1200 s x 6 classes x winds 225 / 270 the twa changes sign outside the tack / gybe state ' + badCross + ' times');
         ok(worstNoGo < 0.02 && worstLee < 0.02, 'R4 B1c irons: time inside the no-go zone outside a tack is at most ' + (worstNoGo * 100).toFixed(2) + ' % (< 2 %), time past 170 deg off the wind ' + (worstLee * 100).toFixed(2) + ' %');
+        ok(wagWorstK <= 0.5 && wagWorstD <= 1, 'R4 B1c wag: over the twelve 1200 s runs (spatially varying wind) heading reversals > 1.5 deg per 0.6 s outside tack / gybe / avoid per minute: worst keelboat ' + wagWorstK.toFixed(2) + ' (<= 0.5), worst dinghy ' + wagWorstD.toFixed(2) + ' (<= 1)' + wagWhere);
         ok(ghostN === 0, 'R4 B1c sailing matrix: no stuck / emergency ghosts in the twelve 1200 s runs (' + ghostN + ')');
         ok(gybesTot > 0 && nT > 0, 'R4 B1c gybe: the gybe path is exercised in the matrix (' + gybesTot + ' gybes, ' + nT + ' tacks)');
         // heel: a run is much flatter than a close reach, a keelboat running in 14 kn stays under 6 deg

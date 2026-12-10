@@ -120,7 +120,7 @@ export function createAgent(o) {
     wpt, wn: 0, wi: 0, tackSide: 1, mode: 'cruise', state: 'cruise',
     stateT: 0, tackT: 0, avoidT: 0, stuckT: 0, age: 0, seed, spawnN: n, view: null, ghost: false,
     // private (plain numbers; the record never grows after creation)
-    rs, minDepth: MIN_DEPTH[cls.id] || 2.5, ghostT: 0, inactiveT: 0, discT: 0, manT: 99, avoidSide: 0, avoidH: 0, avoidDec: 0, landSide: 1, hD: 0,
+    rs, minDepth: MIN_DEPTH[cls.id] || 2.5, ghostT: 0, inactiveT: 0, discT: 0, manT: 99, avoidSide: 0, avoidH: 0, avoidDec: 0, landSide: 1, hD: 0, holdH: 0, holdT: 0,
     legX: 0, legY: 0, stuckX: 0, stuckY: 0, vcruise: 0, wander: 0, group: o.group || 0, leader: null, fBack: 0, fSide: 0, ghostWhy: '',
   };
   if (vessel) a.vcruise = cls.kn[0] + (cls.kn[1] - cls.kn[0]) * rnd(a);
@@ -408,18 +408,21 @@ function stepSailCore(a, dt, env) {
   const dir = wf.dir, tws = wf.speed > 0 ? wf.speed : 0;
   const twa = wrapPi(dir - b.heading), ang = Math.abs(twa);
   // target: the next waypoint, or the leader's slot for a follower
-  let tx, ty;
+  let tx, ty, slotD = 0;
   const ld = a.leader && !a.leader.ghost ? a.leader : null;
   if (ld) {
     const lh = ld.b.heading, fx = Math.sin(lh), fy = -Math.cos(lh);
     tx = ld.b.x - fx * a.fBack + Math.cos(lh) * a.fSide; ty = ld.b.y - fy * a.fBack + Math.sin(lh) * a.fSide;
+    slotD = Math.hypot(tx - b.x, ty - b.y);
+    if (okPoint(a, env, tx + ld.b.vx * 3.5, ty + ld.b.vy * 3.5)) { tx += ld.b.vx * 3.5; ty += ld.b.vy * 3.5; }   // steer to where the slot will be, not to where it is (no slalom behind the leader)
   } else { tx = a.wpt[a.wi].x; ty = a.wpt[a.wi].y; }
   let dx = tx - b.x, dy = ty - b.y;
   if (!ld && dx * dx + dy * dy < WPT_REACH * WPT_REACH) {
     pickWaypoint(a, env, a.wi); a.wi = (a.wi + 1) % a.wn; a.legX = b.x; a.legY = b.y;
     tx = a.wpt[a.wi].x; ty = a.wpt[a.wi].y; dx = tx - b.x; dy = ty - b.y;
   }
-  const bearing = Math.atan2(dx, -dy), dist = Math.sqrt(dx * dx + dy * dy);
+  const dist = ld ? slotD : Math.sqrt(dx * dx + dy * dy);
+  const bearing = ld && slotD < 6 ? ld.b.heading : Math.atan2(dx, -dy);   // a follower inside its slot deadband holds the leader's heading; speed closes the gap
   const tb = Math.abs(wrapPi(dir - bearing));
   // mode with hysteresis
   const ng = cls.noGo;
@@ -458,17 +461,20 @@ function stepSailCore(a, dt, env) {
     else if (a.state === 'avoid') a.state = a.mode;
     // land and shallows: turn away from the blocked side
     if (a.state !== 'tack' && a.state !== 'gybe') {
-      if (ng > 0) hD = clampNoGo(a, hD, dir);
       _urgent = _hazAct && _hazScore < 0.8;
-      hD = freeHeading(a, env, hD, dir, ng); if (_fhOff !== 0) speedK = Math.min(speedK, 0.75);
+      // sticky detour: a heading that had to be bent round land / shallows is kept for 4 s, so the bow does not flip between the wanted bearing and the detour every few seconds
+      if (a.holdT > 0) { a.holdT -= dt; if (!_hazAct && a.avoidT <= 0) hD = a.holdH; }
+      if (ng > 0) hD = clampNoGo(a, hD, dir);
+      hD = freeHeading(a, env, hD, dir, ng); if (_fhOff !== 0) { speedK = Math.min(speedK, 0.75); if (a.holdT <= 0) { a.holdH = hD; a.holdT = 4; } else a.holdH = hD; }
       // nothing free on this tack: commit to the other one (a proper tack / gybe, land comes first)
       if (_fhFail && ng > 0 && canLand && a.state !== 'tack' && a.state !== 'gybe') beginManeuver(a, Math.abs(twa) < PI / 2 ? 'tack' : 'gybe', dir);
       // never swing through the wind outside a tack / gybe: a turn that would cross the no-go cone or dead downwind stops at its edge on the current side; runs stay within 165 degrees
       if (ng > 0 && a.state !== 'tack' && a.state !== 'gybe' && !_urgent) {
         const sc = twa !== 0 ? (twa > 0 ? 1 : -1) : a.tackSide, twaD = wrapPi(dir - hD), u = twa + wrapPi(twaD - twa);
-        const hD0 = hD; 
+        const hD0 = hD;
         if (twa * u < 0) { if (Math.abs(twaD) < PI / 2 || Math.abs(twa) < PI / 2) hD = dir - sc * (ng + 3 * D2R); else hD = dir - sc * 165 * D2R; }
         else if (Math.abs(u) > PI || Math.abs(twaD) > 165 * D2R) hD = dir - sc * 165 * D2R;
+        if (hD !== hD0 && a.holdT <= 0 && cls.keel) { a.holdH = hD; a.holdT = 3; }   // the clamped heading is kept for 3 s too, keelboats only (no sawing along the edge of the no-go zone)
         // the clamped heading runs into land / the region edge while the wanted one was free: the only way out is a proper tack or gybe
         if (hD !== hD0 && canLand && !clearAhead(a, env, hD)) beginManeuver(a, Math.abs(twa) < PI / 2 ? 'tack' : 'gybe', dir);
       }
@@ -479,7 +485,8 @@ function stepSailCore(a, dt, env) {
   if (irons) { const sd = twa !== 0 ? (twa > 0 ? 1 : -1) : a.tackSide; hD = dir - sd * (ng + 8 * D2R); a.tackSide = sd; }
   // steering
   const err = wrapPi(hD - b.heading);
-  const turn = cls.turnRate * 0.7 * dt * (irons ? 1 : 0.4 + 0.6 * Math.min(1, b.speed / cls.uRef));
+  let turn = cls.turnRate * 0.7 * dt * (irons ? 1 : 0.4 + 0.6 * Math.min(1, b.speed / cls.uRef));
+  if (ld && turn > 0.26 * dt) turn = 0.26 * dt;   // a follower turns at most 15 deg/s
   b.heading = wrapPi(b.heading + clamp(err, -turn, turn));
   b.rudder += (clamp(err / 0.5, -1, 1) - b.rudder) * approach(dt, 0.35);
   // speed: polar x 0.85 eased; a follower keeps its slot
