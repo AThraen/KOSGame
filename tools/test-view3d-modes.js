@@ -5603,7 +5603,7 @@ async function partR4(browser, srv, BASE) {
     await ctx.close();
   }
   ok(errs.length === 0, 'R4 B2b: no page errors or boatscenery warnings' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
-  ok(reqs.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')) && !reqs.some(u => u.includes('/view3d/') && /\.(png|jpe?g|webp|gif|glb|gltf|obj|fbx|ktx2?|hdr|exr)(\?|$)/i.test(u)), 'R4 B2b: no cross-origin request and no model or texture file under view3d/ was fetched (' + reqs.length + ' requests)');
+  ok(reqs.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')) && !reqs.some(u => u.includes('/view3d/') && !u.includes('/view3d/vendor/') && /\.(png|jpe?g|webp|gif|glb|gltf|obj|fbx|ktx2?|hdr|exr)(\?|$)/i.test(u)), 'R4 B2b: no cross-origin request and no model or texture file under view3d/ outside vendor/ (the existing water normals) was fetched (' + reqs.length + ' requests)');
 }
 const PRESETS_CAPS = { high: { drawCalls: 60, triangles: 130000 }, med: { drawCalls: 34, triangles: 55000 }, low: { drawCalls: 14, triangles: 11000 } };
 
