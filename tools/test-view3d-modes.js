@@ -2475,6 +2475,73 @@ async function partA() {
     }
   }
 
+  // ---- R4 boat scenery A, B2a: the static models (boats/static.js) - spec 7, 14 tests 9 (models) and 10 (geometry disposal)
+  {
+    const ST = await loadEsm('view3d/boats/static.js'), T = await loadEsm('view3d/vendor/three.module.min.js');
+    const base = ST.liveCounts();
+    const built = ST.VARIANTS.map(v => ({ v, b: ST.buildVariant(v.kind, v.variant) }));
+    const kinds = new Set(ST.VARIANTS.map(v => v.kind));
+    ok(['sloop', 'motor', 'tender', 'opti', 'zest', 'rib', 'hboat', 'trolley', 'rack', 'fender', 'buoy'].every(k => kinds.has(k)) && ST.VARIANTS.filter(v => v.kind === 'sloop').length === 8 && ST.VARIANTS.filter(v => v.kind === 'motor').length === 3 && ST.VARIANTS.filter(v => v.kind === 'rib').length === 2, 'R4 B2a models 9: the table has sloop x8 (4 sizes x 2 covers), motor x3, tender, opti, zest, rib x2, hboat, trolley, rack, fender, buoy (' + ST.VARIANTS.length + ' variants)');
+    let msg = '', rows = [];
+    for (const { v, b } of built) {
+      for (const [lod, g] of [['full', b.full], ['far', b.far]]) {
+        const pos = g.getAttribute('position').array, nor = g.getAttribute('normal').array, col = g.getAttribute('color'), tm = g.getAttribute('tintMask');
+        const n = pos.length / 9;
+        let nan = false, nonUnit = 0; for (let i = 0; i < pos.length; i++) if (!Number.isFinite(pos[i]) || !Number.isFinite(nor[i])) nan = true;
+        for (let i = 0; i < nor.length; i += 3) if (Math.abs(Math.hypot(nor[i], nor[i + 1], nor[i + 2]) - 1) > 1e-3) nonUnit++;
+        if (nan) msg += ' ' + v.id + '/' + lod + ':NaN';
+        if (nonUnit) msg += ' ' + v.id + '/' + lod + ':' + nonUnit + ' non-unit normals';
+        if (!col || col.itemSize !== 3 || !tm || tm.itemSize !== 1 || tm.count !== pos.length / 3 || col.count !== tm.count) msg += ' ' + v.id + '/' + lod + ':attributes';
+        let t1 = 0, t0 = 0; for (let i = 0; i < tm.array.length; i++) { if (tm.array[i] === 1) t1++; else if (tm.array[i] === 0) t0++; }
+        if (t1 + t0 !== tm.array.length) msg += ' ' + v.id + '/' + lod + ':tintMask not 0/1';
+        if (!v.free && lod === 'full' && (t1 === 0 || t0 === 0)) msg += ' ' + v.id + ':tint split ' + t1 + '/' + t0;
+        if (g.getAttribute('uv')) msg += ' ' + v.id + '/' + lod + ':has uv (no textures)';
+        if (lod === 'far' ? n > ST.FAR_CAP : n > v.cap) msg += ' ' + v.id + '/' + lod + ':' + n + ' tris over ' + (lod === 'far' ? ST.FAR_CAP : v.cap);
+        if (n < 8) msg += ' ' + v.id + '/' + lod + ':only ' + n + ' tris';
+        g.computeBoundingBox(); const bb = g.boundingBox;
+        if (bb.min.y < -0.45 || bb.max.y >= 16) msg += ' ' + v.id + '/' + lod + ':y ' + bb.min.y.toFixed(2) + '..' + bb.max.y.toFixed(2);
+        if (!v.free) {
+          const lx = bb.max.z - bb.min.z, wx = bb.max.x - bb.min.x;
+          if (Math.abs(lx / v.L - 1) > 0.06 || Math.abs(wx / v.B - 1) > 0.06) msg += ' ' + v.id + '/' + lod + ':bbox ' + lx.toFixed(2) + ' x ' + wx.toFixed(2) + ' vs ' + v.L + ' x ' + v.B;
+          if (Math.abs(bb.min.z + bb.max.z) > 0.12 * v.L) msg += ' ' + v.id + '/' + lod + ':off centre';
+          if (lod === 'full' && v.kind !== 'opti' && bb.min.y > -0.05 || (lod === 'full' && v.kind === 'opti' && v.variant === 0 && bb.min.y > -0.05)) msg += ' ' + v.id + ':no hull skirt below y 0 (' + bb.min.y.toFixed(2) + ')';
+        }
+      }
+      rows.push(v.id + ' ' + b.tris + '/' + v.cap + ' far ' + b.farTris);
+    }
+    console.log('R4 B2a: triangles (full/cap, far) ' + rows.join(', '));
+    ok(!msg, 'R4 B2a models 9: every variant builds (full and far twin): triangles within the caps, bounding box within L x B +-6 %, lowest vertex >= -0.45 m, highest < 16 m, unit normals, no NaN, colour + tintMask (0/1) attributes, no uv' + msg);
+    ok(built.every(({ v, b }) => b.farTris <= 60 && b.far.getAttribute('position').count / 3 === b.farTris), 'R4 B2a models 9: every far twin has at most 60 triangles (largest ' + Math.max(...built.map(x => x.b.farTris)) + ')');
+    ok(built.filter(({ v }) => v.kind === 'sloop').every(({ b }) => b.tris >= 280 && b.tris <= 520) && built.every(({ v, b }) => b.tris > b.farTris * 2 || v.kind === 'fender'), 'R4 B2a models 9: the sloops use 280..520 triangles and every full twin is much richer than its far twin');
+    // sloop sizes differ, the two covers differ only in colour (same triangle count, different colour attribute on the cover boxes)
+    { const s0 = built.find(x => x.v.id === 'sloop:0').b, s1 = built.find(x => x.v.id === 'sloop:1').b, s6 = built.find(x => x.v.id === 'sloop:6').b;
+      let diff = 0; const a = s0.full.getAttribute('color').array, c = s1.full.getAttribute('color').array; for (let i = 0; i < a.length; i++) if (a[i] !== c[i]) diff++;
+      ok(s0.tris === s1.tris && diff > 0 && diff < a.length * 0.25 && s6.L === 9.4, 'R4 B2a models 9: the two cover colours of a sloop differ in the cover boxes only (' + diff + ' of ' + a.length + ' colour values)'); }
+    // winding: the flat normals point away from the hull centre for the hull triangles of a sloop (a mirrored winding would light the boat from inside)
+    { const g = built.find(x => x.v.id === 'sloop:2').b.full, p = g.getAttribute('position').array, nr = g.getAttribute('normal').array, tm = g.getAttribute('tintMask').array; let bad = 0, tot = 0;
+      for (let t = 0; t < p.length / 9; t++) { if (tm[t * 3] !== 1) continue; const cx = (p[t * 9] + p[t * 9 + 3] + p[t * 9 + 6]) / 3, cy = (p[t * 9 + 1] + p[t * 9 + 4] + p[t * 9 + 7]) / 3; tot++; if (nr[t * 9] * cx + nr[t * 9 + 1] * (cy - 0.3) < -1e-6) bad++; }
+      ok(tot > 100 && bad <= tot * 0.02, 'R4 B2a models 9: hull triangles face outward (' + bad + ' of ' + tot + ' tinted triangles face inward)'); }
+    // the tint patch: instanceColor is mixed by tintMask, the roughness follows it; a patch is a pure string edit (no GL needed)
+    { const m = ST.makeMaterial(), sh = { vertexShader: '#include <common>\nvoid main(){\n#include <color_vertex>\n}', fragmentShader: '#include <common>\nvoid main(){\n#include <roughnessmap_fragment>\n}' };
+      m.onBeforeCompile(sh, null);
+      ok(m.vertexColors === true && !m.map && /attribute float tintMask/.test(sh.vertexShader) && /mix\( vec3\( 1\.0 \), instanceColor\.rgb, tintMask \)/.test(sh.vertexShader) && /roughnessFactor = mix/.test(sh.fragmentShader) && !/include <roughnessmap_fragment>/.test(sh.fragmentShader), 'R4 B2a models: the shared material is a vertex-colour material whose onBeforeCompile patch mixes instanceColor by tintMask (hull and cabin top) and picks the roughness by it');
+      m.dispose(); }
+    // mergeFar: one geometry for a list of far twins, ranges tile it
+    { const list = [{ kind: 'sloop', variant: 0 }, { kind: 'motor', variant: 1 }, { kind: 'tender', variant: 0 }], mg = ST.mergeFar(list);
+      ok(mg.ranges.length === 3 && mg.ranges[0].start === 0 && mg.ranges.every((r, i) => i === 0 || r.start === mg.ranges[i - 1].start + mg.ranges[i - 1].count) && mg.geometry.getAttribute('position').count === mg.ranges.reduce((a, r) => a + r.count, 0), 'R4 B2a models: mergeFar puts the far twins of a cluster into one geometry (' + mg.tris + ' triangles, draw ranges tile it)'); mg.geometry.dispose(); }
+    built.forEach(({ b }) => { b.full.dispose(); b.far.dispose(); });
+    const after = ST.liveCounts();
+    ok(after.geometries === base.geometries && after.materials === base.materials, 'R4 B2a models 10: all variants disposed leaves the geometry / material counts at baseline (' + JSON.stringify(after) + ')');
+    // build / dispose x5 through the lazy cache
+    { const res = []; for (let r = 0; r < 5; r++) { const kit = ST.createStatics(); for (const v of ST.VARIANTS) kit.get(v.kind, v.variant); const m = kit.material; const during = ST.liveCounts(); const st = kit.stats(); kit.dispose(); kit.dispose(); res.push([during.geometries - base.geometries, during.materials - base.materials, st.variants, ST.liveCounts()]); }
+      const fin = ST.liveCounts();
+      ok(res.every(x => x[0] === 2 * ST.VARIANTS.length && x[1] === 1 && x[2] === ST.VARIANTS.length && x[3].geometries === base.geometries && x[3].materials === base.materials) && fin.geometries === base.geometries && fin.materials === base.materials, 'R4 B2a models 10: build and dispose x5 (full + far of ' + ST.VARIANTS.length + ' variants and the material) returns to the baseline every time; a second dispose is a no-op');
+      let threw = false; const k2 = ST.createStatics(); k2.dispose(); try { k2.get('sloop', 0); } catch (e) { threw = true; }
+      ok(threw, 'R4 B2a models 10: a disposed cache refuses to build again'); }
+    { const src = read('view3d/boats/static.js').replace(/\/\/.*$/gm, '');
+      ok(!/Math\.random|Date\.now|new Date|performance\.now|TextureLoader|CanvasTexture|new Image|fetch\(|XMLHttpRequest|\.map\s*=\s*[^=]/.test(src) && !/from\s+'\.\/(opti|rib|zest|hboat|kit)\.js'/.test(src) && fs.statSync(path.join(ROOT, 'view3d/boats/static.js')).size < 40 * 1024, 'R4 B2a models: static.js is deterministic, loads no texture or network resource, builds from numbers only (' + (fs.statSync(path.join(ROOT, 'view3d/boats/static.js')).size / 1024).toFixed(1) + ' KB)'); }
+  }
+
   // ---- R4 boat scenery A, B1c: the scenery sailors' pure agent model (boatlife.js) - spec 4 (Agent), 10.1-10.4, 14 tests 4 (agents), 5 (agents)
   {
     const BL = await loadEsm('view3d/boatlife.js'), BPo = await loadEsm('view3d/boatpolicy.js');

@@ -1,5 +1,5 @@
 {
- "v3": "00731e13766a",
+ "v3": "901d196b8828",
  "files": [
   "CREDITS.md",
   "boatlife.js",
@@ -16,6 +16,7 @@
   "boats/registry.js",
   "boats/rib.js",
   "boats/skiff29.js",
+  "boats/static.js",
   "boats/tera.js",
   "boats/vessels.js",
   "boats/zest.js",
