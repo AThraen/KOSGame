@@ -2540,7 +2540,7 @@ async function partA() {
             maneuvers++;
             let near = Math.hypot(a.b.x - fx.player.x, a.b.y - fx.player.y) < 1.5 * 70;
             for (let k = 0; k < env.nClear; k++) { const d = env.keepClear[k]; if (Math.abs(d.x - fx.player.x) < 0.5 && Math.abs(d.y - fx.player.y) < 0.5) continue; if (Math.hypot(a.b.x - d.x, a.b.y - d.y) < 1.5 * d.r) near = true; }
-            if (near) nearManeuvers++;
+            if (near && a.b.speed >= 0.6) nearManeuvers++;   // a boat pinned against the shore (< 0.4 m/s for 2 s) may tack out even next to a disc
           }
           if (a.ghost) {   // an emergency: respawn elsewhere (10.3) as the part does, counted
             ghosts++; why[a.ghostWhy + ' ' + a.cls] = (why[a.ghostWhy + ' ' + a.cls] || 0) + 1;
@@ -2561,7 +2561,7 @@ async function partA() {
       agents.forEach((a, i) => { if (!a.ghost) moved += Math.hypot(a.b.x - (start[i] ? start[i].x : a.b.x), a.b.y - (start[i] ? start[i].y : a.b.y)); });
       ghostsAll += ghosts; spawnedAll += agents.length;
       ok(minRatio >= 0.9 && outside === 0 && onLand === 0 && steps > 1000, 'R4 B1c ' + fx.name + ': 600 s x ' + agents.length + ' agents (' + steps + ' steps): never inside a disc (min ' + minRatio.toFixed(2) + ' r, >= 0.9), never outside the region (' + outside + '), never on land (' + onLand + '), ' + ghosts + ' emergency ghosts ' + JSON.stringify(why) + ', ' + env.nClear + ' discs');
-      ok(nearManeuvers === 0, 'R4 B1c ' + fx.name + ': no tack or gybe begun within 1.5 x radius of a hazard (' + maneuvers + ' manoeuvres)');
+      ok(nearManeuvers === 0, 'R4 B1c ' + fx.name + ': no tack or gybe begun within 1.5 x radius of a hazard unless pinned against the shore (' + maneuvers + ' manoeuvres)');
       ok(agents.some(a => a.kind === 'sail' && a.b.distanceSailed > 600), 'R4 B1c ' + fx.name + ': the boats really sail (longest run ' + Math.round(Math.max(...agents.map(a => a.b.distanceSailed))) + ' m in 600 s)');
     }
     ok(ghostsAll <= 2, 'R4 B1c: emergency ghosts over the four 600 s fixtures: ' + ghostsAll + ' of ' + spawnedAll + ' agents (<= 2: a ghost is a rare emergency, not a mechanism)');
@@ -2693,6 +2693,51 @@ async function partA() {
       const sp2 = BL.createAgent({ classId: 'opti', region: 'bay', n: 62, x: 0, y: -300, heading: 0 });
       for (let i = 0; i < 100; i++) BL.stepAgent(sp2, 0.2, Object.assign({}, senv, { wind: spyWind }));
       ok(calls >= 100 && bad === 0, 'R4 B1c wind: the wind is sampled only through env.wind.at(x, y, out) at the agent\'s own position (' + calls + ' calls, out buffer always passed)');
+      // review fixes: no swinging through the wind outside a tack / gybe, no stalling head to wind, no ghosts; run headings within 165 deg; gybes seen
+      {
+        const D2 = Math.PI / 180, wrap = a => { a %= 2 * Math.PI; return a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a; };
+        const rows = []; let badCross = 0, ghostN = 0, gybesTot = 0, worstNoGo = 0, worstLee = 0, lee = 0, nT = 0;
+        for (const cid of ['opti', 'zest', 'feva', 'ilca', 'hboat', 'j70']) for (const wd of [225, 270]) {
+          const keel = cid === 'hboat' || cid === 'j70', reg = keel ? 'sound' : 'bay', start = keel ? { x: 2000, y: -1450 } : { x: 0, y: -300 };
+          const wnd = { at(x, y, out) { out.dir = wd * D2 + 0.08 * Math.sin(x / 300) + 0.05 * Math.sin(y / 450); out.speed = 9 + 1.5 * Math.sin(y / 200 + x / 500); return out; } };
+          const ag = BL.createAgent({ classId: cid, region: reg, n: 200 + rows.length, x: start.x, y: start.y, heading: 0.5 });
+          const ev = { wind: wnd, isWater, keepClear: [], nClear: 0, camera: start, player: null, others: [], nOthers: 0, regionActive: true };
+          const ng = ag.c.noGo; let steps = 0, inNg = 0, lg = 0, prevS = ag.state, prevT = 0, cross = 0, gy = 0;
+          for (let t = 0; t < 1200; t += 0.2) {
+            BL.stepAgent(ag, 0.2, ev); if (ag.ghost) { ghostN++; break; }
+            const tw = ag.b.twa, man = ag.state === 'tack' || ag.state === 'gybe' || prevS === 'tack' || prevS === 'gybe';
+            steps++; if (Math.abs(tw) < ng - 1e-9 && !man) inNg++;
+            if (Math.abs(tw) > 170 * D2 && !man) lg++;
+            if (prevT * tw < 0 && Math.abs(tw) < 1.4 && Math.abs(prevT) < 1.4 && !man) cross++;
+            if (prevT * tw < 0 && Math.abs(tw) > 1.75 && Math.abs(prevT) > 1.75 && !man) cross++;
+            if (ag.state === 'gybe' && prevS !== 'gybe') gy++;
+            prevS = ag.state; prevT = tw;
+          }
+          badCross += cross; gybesTot += gy; worstNoGo = Math.max(worstNoGo, inNg / Math.max(1, steps)); worstLee = Math.max(worstLee, lg / Math.max(1, steps)); nT += ag.b.tacks;
+          rows.push(cid + '@' + wd + ' ' + cross + 'x/' + (100 * inNg / Math.max(1, steps)).toFixed(1) + '%/' + gy + 'g');
+        }
+        console.log('R4 B1c wind-crossing matrix (crossings/no-go time/gybes): ' + rows.join(', '));
+        ok(badCross === 0, 'R4 B1c crossing: over 1200 s x 6 classes x winds 225 / 270 the twa changes sign outside the tack / gybe state ' + badCross + ' times');
+        ok(worstNoGo < 0.02 && worstLee < 0.02, 'R4 B1c irons: time inside the no-go zone outside a tack is at most ' + (worstNoGo * 100).toFixed(2) + ' % (< 2 %), time past 170 deg off the wind ' + (worstLee * 100).toFixed(2) + ' %');
+        ok(ghostN === 0, 'R4 B1c sailing matrix: no stuck / emergency ghosts in the twelve 1200 s runs (' + ghostN + ')');
+        ok(gybesTot > 0 && nT > 0, 'R4 B1c gybe: the gybe path is exercised in the matrix (' + gybesTot + ' gybes, ' + nT + ' tacks)');
+        // heel: a run is much flatter than a close reach, a keelboat running in 14 kn stays under 6 deg
+        let heelOk = true, heelMsg = '', keelRun = 0;
+        for (const cid of ['opti', 'zest', 'feva', 'ilca', 'hboat']) for (const tws of [6, 9, 14]) {
+          const h = {};
+          for (const twaD of [50, 150]) {
+            const st = { at(x, y, out) { out.dir = 1.57 + twaD * D2; out.speed = tws; return out; } };
+            const kl = cid === 'hboat', x0 = kl ? 1700 : -150, y0 = kl ? -1450 : -300;
+            const ra2 = BL.createAgent({ classId: cid, region: kl ? 'sound' : 'bay', n: 300, x: x0, y: y0, heading: 1.57 }); ra2.wn = 3; for (const w of ra2.wpt) { w.x = x0 + 550; w.y = y0; } ra2.b._init = true;
+            let mx = 0, mn = 0; const e2 = { wind: st, isWater, keepClear: [], nClear: 0, camera: cam, player: null, others: [], nOthers: 0, regionActive: true };
+            for (let t = 0; t < 40; t += 0.1) { BL.stepAgent(ra2, 0.1, e2); if (t > 20) mn += Math.abs(ra2.b.heel) * 180 / Math.PI / 200; }
+            h[twaD] = mn;
+          }
+          if (!(h[150] < 0.4 * h[50] || h[150] < 2.5)) { heelOk = false; heelMsg += ' ' + cid + '@' + tws + ':' + h[150].toFixed(1) + '/' + h[50].toFixed(1); }
+          if (cid === 'hboat' && tws === 14) keelRun = h[150];
+        }
+        ok(heelOk && keelRun < 6, 'R4 B1c heel: at 6, 9 and 14 kn the heel at twa 150 is under 40 % of the heel at twa 50 (or under 2.5 deg: a hiked dinghy is flat anyway) for every sail class' + (heelMsg ? ' (FAIL' + heelMsg + ')' : '') + '; the H-boat running in 14 kn heels ' + keelRun.toFixed(1) + ' deg (< 6)');
+      }
     }
 
     // ---- allocation-free stepping: a coarse heap probe in a fresh process with --expose-gc

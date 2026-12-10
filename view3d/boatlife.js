@@ -234,9 +234,13 @@ function poseSail(a, dt, tws, dir) {
   b.sheet = clamp((ib - 0.087) / ((cls.boomMax || 85) * D2R - 0.087), 0, 1);
   const hike = cls.hikeRight > 0 ? clamp((b.aws - 7) / 9, 0, 1) : 0;
   b.hike += (hike - b.hike) * approach(dt, 0.3);
-  const p = Math.min(1.5, (b.aws / 10) * (b.aws / 10)) * (0.35 + 0.65 * Math.sin(Math.min(aAwa, PI / 2)));
+  // the physics.js shape: dynamic pressure x lift ramp x cos(boom angle), so a run (boom out at 80+ degrees) sails nearly upright and a close-hauled boat heels most
+  const lt = clamp((aAwa - 0.14) / (0.49 - 0.14), 0, 1), lift = lt * lt * (3 - 2 * lt);
+  const p = Math.min(1.5, (b.aws / 10) * (b.aws / 10)) * lift * Math.cos(Math.min(ib, 1.553));
   const maxH = Math.max(cls.optHeel, 4) * 1.6;
-  const heelDeg = clamp(cls.heelAt10 * p - cls.hikeRight * b.hike * 0.9, 0, maxH);
+  const raw = Math.max(0, cls.heelAt10 * p - cls.hikeRight * b.hike * 0.9);
+  // a boat that is hiked / reefed holds about optHeel (tanh), plus a small gust wobble that fades with the power; maxH is only a safety clamp
+  const heelDeg = clamp(cls.optHeel * Math.tanh(raw / cls.optHeel) + 1.5 * Math.min(1, p) * Math.sin(a.age * 0.7 + a.wander), 0, maxH);
   const heelT = -s * heelDeg * D2R * (cls.keel ? 1 : 0.8);
   b.heel += (heelT - b.heel) * approach(dt, cls.keel ? 0.6 : 0.3);
   b.jibAng += ((cls.hasJib ? -s * Math.min(ib, aAwa) * 0.72 : 0) - b.jibAng) * approach(dt, 0.12);
@@ -265,7 +269,7 @@ function considerHazard(a, hx, hy, hvx, hvy, R, thr, isPlayer, pdx, pdy) {
   for (let k = 0; k < 1 + 2 * CAND.length; k++) {
     const ang = k === 0 ? 0 : (k & 1 ? 1 : -1) * CAND[(k - 1) >> 1] * D2R;   // 0 (hold the course), then +-25 / 50 / 80 / 110 / 150 / 180 degrees
     let h = b.heading + ang;
-    if (_hzNg > 0) { const tw = wrapPi(_hzDir - h); if (Math.abs(tw) < _hzNg) h = _hzDir - (tw !== 0 ? Math.sign(tw) : 1) * _hzNg; }   // a heading inside the no-go zone cannot be sailed
+    if (_hzNg > 0) { const tw = wrapPi(_hzDir - h); if (Math.abs(tw) < _hzNg) h = _hzDir - a.tackSide * _hzNg; }   // a heading inside the no-go zone cannot be sailed (the boat's own side: it never crosses the wind outside a tack)
     const cs = _hzNg > 0 ? Math.max(0.3, Math.min(a.c.polar(Math.abs(wrapPi(_hzDir - h)), _hzTws), a.c.maxKn) * KT * SPEED_K * 0.8) : Math.max(sp, 1);   // the speed that heading would really give
     const cvx = Math.sin(h) * cs, cvy = -Math.cos(h) * cs;
     const c = cpa(rx, ry, hvx - cvx, hvy - cvy, RANK_H);
@@ -323,18 +327,25 @@ function lookAhead(a, env, extra) {
   return m;
 }
 
-let _fhOff = 0;
+let _fhOff = 0, _fhFail = false, _urgent = false;   // _urgent: a collision is imminent, the one case where a boat may swing across the wind without a tack (emergency)
 const FH_OFFS = [0.52, 1.05, 1.57, 2.27];   // 30 / 60 / 90 / 130 degrees
 /** Land and shallows: the wanted heading hD if three probes (hD, +-20 degrees; max(25, 3 s of travel)) are water, else the nearest heading to it that is (searched on both sides, the side taken is remembered).
  *  Decided on the WANTED heading, not the current one, so a boat between a shore and a disc does not flap. _fhOff = how far it moved (0 = not at all). */
 function freeHeading(a, env, hD, dir, ng) {
   const b = a.b, L = Math.max(25, 3 * b.speed) + 10;
   let bestH = hD, bestN = -1;
-  _fhOff = 0;
+  const twaCur = ng > 0 ? wrapPi(dir - b.heading) : 0;
+  _fhOff = 0; _fhFail = false;
   for (let k = 0; k < 9; k++) {
     const off = k === 0 ? 0 : ((k & 1) === 1 ? a.landSide : -a.landSide) * FH_OFFS[(k - 1) >> 1];
     let h = hD + off;
-    if (ng > 0) { const tw = wrapPi(dir - h); if (Math.abs(tw) < ng + 3 * D2R) h = dir - (tw !== 0 ? Math.sign(tw) : 1) * (ng + 3 * D2R); }
+    if (ng > 0) {
+      let tw = wrapPi(dir - h);
+      if (Math.abs(tw) < ng + 3 * D2R) h = dir - a.tackSide * (ng + 3 * D2R);   // the boat's own side
+      else if (Math.abs(tw) > 165 * D2R) h = dir - (tw > 0 ? 1 : -1) * 165 * D2R;   // not dead downwind
+      tw = wrapPi(dir - h);
+      if (tw * twaCur < 0 && !_urgent) continue;   // a heading on the other side of the wind is not on offer outside a tack / gybe
+    }
     let n = 0;
     if (okPoint(a, env, b.x + Math.sin(h) * L, b.y - Math.cos(h) * L)) n++;
     if (okPoint(a, env, b.x + Math.sin(h - 0.35) * L, b.y - Math.cos(h - 0.35) * L)) n++;
@@ -342,7 +353,14 @@ function freeHeading(a, env, hD, dir, ng) {
     if (k === 0 && n === 3) return hD;
     if (n === 3 || n * 4 - k > bestN) { if (n === 3) { if (off !== 0) a.landSide = off > 0 ? 1 : -1; _fhOff = off < 0 ? -off : off; return h; } bestN = n * 4 - k; bestH = h; _fhOff = off < 0 ? -off : off; }
   }
+  _fhFail = true;   // no heading with three free probes on this tack
   return bestH;
+}
+
+/** Three probes at max(25, 3 s) + 10 m (heading, +-20 degrees) plus one just ahead: true when all are water inside the region. */
+function clearAhead(a, env, h) {
+  const b = a.b, L = Math.max(25, 3 * b.speed) + 10;
+  return okPoint(a, env, b.x + Math.sin(h) * 5, b.y - Math.cos(h) * 5) && okPoint(a, env, b.x + Math.sin(h) * L, b.y - Math.cos(h) * L) && okPoint(a, env, b.x + Math.sin(h - 0.35) * L, b.y - Math.cos(h - 0.35) * L) && okPoint(a, env, b.x + Math.sin(h + 0.35) * L, b.y - Math.cos(h + 0.35) * L);
 }
 
 function beginManeuver(a, kind, dir) {
@@ -357,7 +375,7 @@ function beginManeuver(a, kind, dir) {
 function clampNoGo(a, hD, dir) {
   const ng = a.c.noGo + 3 * D2R;
   let tw = wrapPi(dir - hD);
-  if (Math.abs(tw) < ng) { tw = (tw !== 0 ? Math.sign(tw) : a.tackSide) * ng; return dir - tw; }
+  if (Math.abs(tw) < ng) return dir - a.tackSide * ng;   // the side the boat is on, never the other one
   return hD;
 }
 
@@ -385,6 +403,7 @@ function stepVesselCore(a, dt, env) {
 }
 
 function stepSailCore(a, dt, env) {
+  _urgent = false;
   const b = a.b, cls = a.c, wf = env.wind.at(b.x, b.y, _w) || _w;
   const dir = wf.dir, tws = wf.speed > 0 ? wf.speed : 0;
   const twa = wrapPi(dir - b.heading), ang = Math.abs(twa);
@@ -412,7 +431,9 @@ function stepSailCore(a, dt, env) {
   a.stateT += dt; a.manT += dt; if (a.avoidDec > 0) a.avoidDec -= dt;
   hazardScan(a, env, dir, ng, tws);
   const la = lookAhead(a, env, 15);
-  const canMan = !_hazNear && a.manT > 8 && tws > 0.5;
+  const canMan = !_hazNear && a.manT > 15 && tws > 0.5;      // 15 s between tacks / gybes, except to get off a lee shore (canLand)
+  const pinned = a.stuckT > 2 && b.speed < 0.4;      // pinned against a shore / the region edge: the only way out is a tack, even next to a hazard
+  const canLand = (!_hazNear || pinned) && a.manT > 6 && tws > 0.5;
   // lateral offset from the rhumb line (leg start -> target)
   let lat = 0;
   { const lx = tx - a.legX, ly = ty - a.legY, ll = Math.sqrt(lx * lx + ly * ly) || 1; lat = (lx * (b.y - a.legY) - ly * (b.x - a.legX)) / ll; }
@@ -426,10 +447,10 @@ function stepSailCore(a, dt, env) {
   } else {
     if (a.mode === 'beat') {
       hD = dir - a.tackSide * (ng + 6 * D2R);
-      if (canMan && ((Math.abs(lat) > CORRIDOR && lat * vlat > 0) || (la & 1))) beginManeuver(a, 'tack', dir);
+      if ((canMan && Math.abs(lat) > CORRIDOR && lat * vlat > 0) || (canLand && (la & 1))) beginManeuver(a, 'tack', dir);
     } else if (a.mode === 'run') {
       hD = dir - a.tackSide * 150 * D2R;
-      if (canMan && ((Math.abs(lat) > CORRIDOR && lat * vlat > 0) || (la & 1))) beginManeuver(a, 'gybe', dir);
+      if ((canMan && Math.abs(lat) > CORRIDOR && lat * vlat > 0) || (canLand && (la & 1))) beginManeuver(a, 'gybe', dir);
     } else { hD = bearing; a.tackSide = twa >= 0 ? 1 : -1; }
     // hazards (10.3): turn to the side that opens the CPA, slow down; hold the new course a moment after
     if (_hazAct) { hD = decide(a, dt); a.state = 'avoid'; speedK = _hazScore < 0.7 ? 0.55 : 0.8; }
@@ -438,7 +459,19 @@ function stepSailCore(a, dt, env) {
     // land and shallows: turn away from the blocked side
     if (a.state !== 'tack' && a.state !== 'gybe') {
       if (ng > 0) hD = clampNoGo(a, hD, dir);
+      _urgent = _hazAct && _hazScore < 0.8;
       hD = freeHeading(a, env, hD, dir, ng); if (_fhOff !== 0) speedK = Math.min(speedK, 0.75);
+      // nothing free on this tack: commit to the other one (a proper tack / gybe, land comes first)
+      if (_fhFail && ng > 0 && canLand && a.state !== 'tack' && a.state !== 'gybe') beginManeuver(a, Math.abs(twa) < PI / 2 ? 'tack' : 'gybe', dir);
+      // never swing through the wind outside a tack / gybe: a turn that would cross the no-go cone or dead downwind stops at its edge on the current side; runs stay within 165 degrees
+      if (ng > 0 && a.state !== 'tack' && a.state !== 'gybe' && !_urgent) {
+        const sc = twa !== 0 ? (twa > 0 ? 1 : -1) : a.tackSide, twaD = wrapPi(dir - hD), u = twa + wrapPi(twaD - twa);
+        const hD0 = hD; 
+        if (twa * u < 0) { if (Math.abs(twaD) < PI / 2 || Math.abs(twa) < PI / 2) hD = dir - sc * (ng + 3 * D2R); else hD = dir - sc * 165 * D2R; }
+        else if (Math.abs(u) > PI || Math.abs(twaD) > 165 * D2R) hD = dir - sc * 165 * D2R;
+        // the clamped heading runs into land / the region edge while the wanted one was free: the only way out is a proper tack or gybe
+        if (hD !== hD0 && canLand && !clearAhead(a, env, hD)) beginManeuver(a, Math.abs(twa) < PI / 2 ? 'tack' : 'gybe', dir);
+      }
     }
   }
   // in irons (head to wind and nearly stopped): fall off to the closer side before anything else, the bow is blown off (physics.js does the same)
@@ -452,6 +485,7 @@ function stepSailCore(a, dt, env) {
   // speed: polar x 0.85 eased; a follower keeps its slot
   let tgtMs = cls.polar(Math.abs(wrapPi(dir - b.heading)), tws) * KT * SPEED_K;
   const cap = cls.maxKn * KT; if (tgtMs > cap) tgtMs = cap;
+  if (ng > 0 && ang < ng - 2 * D2R && a.state !== 'tack' && a.state !== 'gybe' && !_urgent) tgtMs = 0;   // head to wind outside a tack: no way on
   if (ld) tgtMs *= clamp(0.82 + (dist - 14) / 60, 0.7, 1.18);
   tgtMs *= speedK;
   b.speed += (tgtMs - b.speed) * approach(dt, tgtMs > b.speed ? cls.accelT : cls.decelT);
@@ -489,7 +523,7 @@ export function stepAgent(a, dt, env) {
   // stuck: progress < 1 m in 5 s -> ghost
   a.stuckT += dt;
   if (a.stuckT >= STUCK_T) {
-    if (Math.hypot(b.x - a.stuckX, b.y - a.stuckY) < STUCK_D) { ghostify(a, 'stuck'); return a; }
+    if (Math.hypot(b.x - a.stuckX, b.y - a.stuckY) < STUCK_D && a.state !== 'tack' && a.state !== 'gybe') { ghostify(a, 'stuck'); return a; }   // a tack in progress is bounded (tackT x 3 + 6 s)
     a.stuckT = 0; a.stuckX = b.x; a.stuckY = b.y;
   }
   return a;
