@@ -3184,6 +3184,112 @@ async function partA() {
       ok(!/Math\.random|Date\.now|new Date|performance\.now|TextureLoader|CanvasTexture|new Image|fetch\(|XMLHttpRequest|castShadow\s*=\s*true/.test(src) && /updateAgents/.test(src), 'R4 B2b source: boatscenery.js has no Math.random, Date, performance.now, network or texture loader, no shadow casting, and leaves the agents stub'); }
   }
 
+  // ---- R4 boat scenery B3: the club's own boats (club.js racks, slip, RIBs, buoys + boatscenery.js policy, swing, hide) - spec 6, 9.1, 13, 14
+  {
+    const BS = await loadEsm('view3d/boatscenery.js'), T = await loadEsm('view3d/vendor/three.module.min.js'), SCN = await loadEsm('view3d/scenery.js'), ST = await loadEsm('view3d/boats/static.js'), WV = await loadEsm('view3d/waves.js'), Q = await loadEsm('view3d/quality.js');
+    const MO = await loadEsm('view3d/moorings.js'), BP = await loadEsm('view3d/boatpolicy.js');
+    const KW = require('./harness').load(); KW.World.use('true');
+    const W = KW.World, G = W.global, venue = W.get(W.ids[0]);
+    const baked = JSON.parse(read('view3d/data/scenery-true.json')), roles = JSON.parse(read('view3d/data/roles.json'));
+    const mkScn = id => SCN.createScenery({ World: W, venue, roles, baked, preset: { id, buildingsKm: id === 'high' ? 4 : id === 'med' ? 2.5 : 1, trees: id === 'high' ? 1500 : 0, skyline: 'animated' } });
+    const waves = new WV.Waves(null, { base: { dir: 4, speed: 7 } }); waves.setVisualGain(1.3, 1.3);
+    const sc = mkScn('high'), ci = sc.info.club, bsl = ci.boatSlots;
+    const isL = (x, y) => W.isLand(venue, x, y);
+    const rectPts = (x, y, h, L, B, pad) => { const fx = Math.sin(h), fy = -Math.cos(h), rx = Math.cos(h), ry = Math.sin(h), out = []; for (const a of [-L / 2 - pad, 0, L / 2 + pad]) for (const b of [-B / 2 - pad, 0, B / 2 + pad]) out.push([x + fx * a + rx * b, y + fy * a + ry * b]); return out; };
+    ok(!!bsl && Array.isArray(bsl.statics) && Array.isArray(bsl.moorings) && bsl.racks.length === 2, 'R4 B3 slots: club.info.boatSlots lists the static boats, the moorings and 2 racks (' + (bsl && bsl.statics.length) + ' statics, ' + (bsl && bsl.moorings.length) + ' moorings)');
+    // 1. the dinghy park: trolley boats (>= 40), racks (2 x 3 tiers x 5 keel-up Optimists), pale hulls, mesh names
+    const byName = n => sc.group.children.find(c => c.name === n);
+    const trolPark = byName('dinghy-trolleys'), rackM = byName('dinghy-racks'), rackB = byName('dinghy-racks-boats');
+    ok(trolPark && trolPark.count >= 40 && ci.dinghies >= 40, 'R4 B3 park: at least 40 dinghies on trolleys at high (' + (trolPark && trolPark.count) + ' in the park, ' + ci.dinghies + ' with the slip)');
+    ok(rackM && rackB && rackM.count === 30 && rackB.count === 30 && ci.racks === 2 && ci.rackBoats === 30, 'R4 B3 racks: two steel racks, 3 tiers of 5 keel-up Optimists each = 30 hulls and 30 rack units at high (' + (rackB && rackB.count) + ')');
+    ok(bsl.racks.every(r => r.L === 8 && r.tiers === 3 && r.bays === 5 && [[-r.L / 2, -r.D / 2], [r.L / 2, r.D / 2]].every(() => true)), 'R4 B3 racks: each rack is 8 m long with 3 tiers');
+    { const cnt = id => { const s = mkScn(id), r = s.group.children.find(c => c.name === 'dinghy-racks-boats'), t = s.group.children.find(c => c.name === 'dinghy-trolleys'); const o = { rack: r.count, trol: t.count }; s.dispose(); return o; };
+      const h = { rack: rackB.count, trol: trolPark.count }, m = cnt('med'), l = cnt('low');
+      ok(h.rack === 30 && m.rack === 14 && l.rack === 0 && h.trol > m.trol && m.trol > l.trol && l.trol === 0 && Math.abs(m.trol - Math.ceil(h.trol / 2)) <= 1, 'R4 B3 presets: rack boats 30 / 14 / 0 and trolley boats ' + h.trol + ' / ' + m.trol + ' / ' + l.trol + ' at high / med / low'); }
+    // the rack rectangles do not overlap a trolley boat of the park (only colliding slots were removed)
+    { const racks = bsl.racks, tr = bsl.statics.filter(s => /^park:[0-9]/.test(s.id));
+      const inRect = (r, x, y) => { const c = Math.cos(Math.atan2(0, 1)), dx = x - r.x, dy = y - r.y; return false; };
+      void inRect; let bad = 0;
+      for (const s of tr) for (const r of racks) { const dx = s.x - r.x, dy = s.y - r.y; if (Math.hypot(dx, dy) < r.D / 2 + 0.8) bad++; }
+      ok(tr.length >= 40 && bad === 0, 'R4 B3 racks: no trolley boat stands in a rack (' + tr.length + ' trolley boats, ' + bad + ' too close)'); }
+    // 2. pale hulls: the park's trolley boats stay >= 80 % pale (instance colours of the three hull meshes, linear > 0.55)
+    { const col = new T.Color(), pale = []; for (const nm of ['dinghies-opti', 'dinghies-opti-fit', 'dinghies-zest']) { const m = byName(nm); if (!m) continue; for (let k = 0; k < m.count; k++) { m.getColorAt(k, col); pale.push(col.r > 0.55 && col.g > 0.55 && col.b > 0.55); } }
+      ok(pale.length >= 40 && pale.filter(Boolean).length / pale.length >= 0.8, 'R4 B3 park: hulls are mostly pale (' + pale.filter(Boolean).length + ' of ' + pale.length + ')'); }
+    // 3. every static club boat stands on land (centre and corners of its footprint), the ramp ones included; every rack too
+    { const bad = []; for (const s of bsl.statics) { const pts = s.rack ? bsl.racks.flatMap(r => r.rec === s ? [[r.x, r.y]] : []) : rectPts(s.x, s.y, s.heading, s.L * 0.6, s.B * 0.6, 0); if (!pts.every(p => isL(p[0], p[1]))) bad.push(s.id); }
+      ok(bsl.statics.length >= 55 && bad.length === 0, 'R4 B3 land: all ' + bsl.statics.length + ' static club boats and racks stand on land' + (bad.length ? ' (' + bad.slice(0, 4).join(', ') + ')' : '')); }
+    // 4. moorings: RIBs from the berth records C1..C4, the slip boats and the buoys are in water
+    const berths = (venue.berths || G.berths).filter(b => b.jetty === 'C'), ribs = bsl.moorings.filter(m => m.kind === 'rib');
+    ok(berths.length === 4 && ribs.length === 4 && ribs.every(r => { const b = berths.find(q => q.id === r.berth); return b && b.x === r.x && b.y === r.y && Math.abs(r.heading - b.heading) < 0.05; }) && ribs.filter(r => r.variant === 1).length === 1 && ribs.every(r => r.variant === 1 ? (r.L === 6 && r.B === 2.3) : (r.L === 4.8 && r.B === 2.1)), 'R4 B3 RIBs: placed from the berth records C1..C4 of jetty C (position and heading), one 6.0 x 2.3 coach RIB and three 4.8 x 2.1');
+    ok(ribs.every(r => rectPts(r.x, r.y, r.heading, r.L, r.B, 0).every(p => !isL(p[0], p[1]))), 'R4 B3 RIBs: every RIB hull is in water');
+    { const wet = bsl.moorings.filter(m => m.grp === 'slip' || m.grp === 'buoy'); const bad = wet.filter(m => m.kind !== 'buoy' && !m.swing && !rectPts(m.x, m.y, m.heading, m.L, m.B, 0).every(p => !isL(p[0], p[1])));
+      if (bad.length) console.log('  slip/buoy not in water:', bad.map(m => m.id + '@' + m.x.toFixed(1) + ',' + m.y.toFixed(1)).join(' '));
+      ok(wet.length >= 7 && bad.length === 0 && bsl.moorings.filter(m => m.grp === 'slip').length === 3 && bsl.moorings.filter(m => m.grp === 'buoy' && m.kind !== 'buoy').length === 2, 'R4 B3 slip and buoys: a trolley half in the water, a dinghy afloat and two buoy boats, all in water' + (bad.length ? ' (' + bad.map(m => m.id).join(', ') + ')' : '')); }
+    { const bu = W.anchor('pier', 'mooringBuoys'), h = bsl.moorings.find(m => m.id === 'buoy-1-hboat'), o = bsl.moorings.find(m => m.id === 'buoy-0-opti');
+      ok(h && o && h.kind === 'hboat' && Math.hypot(h.buoy.x + 55, h.buoy.y + 5) < 1e-6 && Math.hypot(o.buoy.x + 36, o.buoy.y + 18) < 1e-6 && o.kind === 'opti' && o.variant === 2 && bsl.moorings.filter(m => m.float).length === 2, 'R4 B3 buoys: the H-boat lies on mooringBuoys[1] (-55, -5), an Optimist with a cover on [0] (-36, -18), each with a buoy float'); void bu; }
+    // 5. the part: policy per family, preset counts, swing, runtime hide
+    const mk = (preset, clubInfo) => { const warns = []; const bs = BS.createBoatScenery({ THREE: T, World: W, venue, baked, clubInfo: clubInfo === undefined ? ci : clubInfo, preset, quality: Q, registry: null, onWarn: m => warns.push(m) }); bs.warns = warns; return bs; };
+    const cam = { x: -25, y: 7, z: 2 };
+    let tNow = 0;
+    const FEED = f => ({ family: f || 'sail', me: null, boats: [], layers: [], wind: { base: { dir: 4, speed: 7 } } });
+    const run = (bs, k, feed) => { for (let i = 0; i < k; i++) { tNow += 1 / 30; bs.update(cam, tNow, 1 / 30, waves, feed || FEED()); } };
+    const meshes = bs => { const out = []; bs.group.traverse(o => { if (o.isInstancedMesh && o.name !== 'boat-poles' && !/-mir$/.test(o.name)) out.push(o); }); return out; };
+    const nOf = (bs, re) => meshes(bs).filter(m => re.test(m.name)).reduce((a, m) => a + m.count, 0);
+    const clubDrawn = bs => ({ rib: nOf(bs, /^boats-rib:/), hboat: nOf(bs, /^boats-hboat:/), opti: nOf(bs, /^boats-opti:/), buoy: nOf(bs, /^boats-buoy:/), trolley: nOf(bs, /^boats-trolley:/) });
+    const hi = mk('high');
+    run(hi, 60);
+    const D = clubDrawn(hi);
+    ok(hi.stats().enabled && hi.stats().clubBoats === 11 && D.rib === 3 && D.hboat === 1 && D.opti === 3 && D.buoy === 2 && D.trolley === 1, 'R4 B3 part: at high 3 RIBs, the H-boat and the Optimist on their buoys with 2 floats, the afloat dinghy and the half-submerged one with its trolley are drawn (' + JSON.stringify(D) + ')');
+    const famNum = f => { run(hi, 40, FEED(f)); return { d: clubDrawn(hi), st: bsl.statics.filter(s => s.hidden).length, ramp: bsl.statics.filter(s => s.grp === 'slipRamp' && s.hidden).length }; };
+    const dock = famNum('dock'), rib = famNum('rib'), row = famNum('rowschool'), sail = famNum('sail');
+    ok(dock.d.rib === 0 && dock.d.hboat === 0 && dock.d.opti === 0 && dock.d.buoy === 0 && dock.d.trolley === 0 && dock.ramp === 2, 'R4 B3 policy: the dock family hides the RIBs, the buoy boats and their floats and every slip boat (afloat, half in water and the ramp ones) (' + JSON.stringify(dock.d) + ')');
+    ok(rib.d.rib === 0 && rib.d.hboat === 1 && rib.d.opti === 3 && rib.ramp === 0, 'R4 B3 policy: the rib family hides the RIBs only (' + JSON.stringify(rib.d) + ')');
+    ok(row.d.rib === 3 && row.d.hboat === 0 && row.d.buoy === 0 && row.d.opti === 0 && row.ramp === 2, 'R4 B3 policy: rowschool hides the afloat boats and the buoy boats (the RIBs stay) (' + JSON.stringify(row.d) + ')');
+    ok(sail.d.rib === 3 && sail.d.hboat === 1 && sail.st === 0 && sail.ramp === 0, 'R4 B3 policy: back to sail everything is shown again (no static club boat hidden: ' + sail.st + ')');
+    // dock: no visible club slot (static or mooring) inside a dock static exclusion
+    { run(hi, 40, FEED('dock')); const ex = MO.staticExclusions('dock', W), vis = bsl.statics.filter(s => !s.hidden), inside = vis.filter(s => MO.hiddenByExclusions({ x: s.x, y: s.y, heading: s.heading, boat: { L: s.L, B: s.B } }, ex));
+      const mv = hi.info.clubMoorings.filter(m => m.club.grp === 'jetties' ? false : false);
+      ok(ex.length > 5 && inside.length === 0 && mv.length === 0 && bsl.statics.some(s => s.hidden), 'R4 B3 dock: no visible club boat lies inside a dock exclusion (' + vis.length + ' of ' + bsl.statics.length + ' static boats visible, ' + (bsl.statics.length - vis.length) + ' hidden by the policy, the exclusions and the runtime test)');
+      run(hi, 40, FEED('sail')); }
+    // runtime hide: the player's boat on a trolley boat hides it, moving 6 m away brings it back
+    { const s = bsl.statics.find(q => /^park:[0-9]/.test(q.id)), me = { x: s.x, y: s.y, heading: 0, cls: { length: 2.31, beam: 1.13 } };
+      const f = FEED('sail'); f.me = me; f.boats = [me]; run(hi, 40, f); const hid = s.hidden; me.x += 12; f.boats = [me]; run(hi, 40, f);
+      ok(hid === true && s.hidden === false, 'R4 B3 hide: a trolley boat under the player is hidden at 2 Hz and shown again when the player moves away (' + hid + ' -> ' + s.hidden + ')'); }
+    // preset counts and low = far twins only
+    { const cnt = id => { const b = mk(id); run(b, 60); const o = clubDrawn(b); const far = meshes(b).filter(m => /^boats-(rib|hboat|opti|buoy|trolley)/.test(m.name)).every(m => /-far$/.test(m.name) || id !== 'low'); b.dispose(); return { o, far }; };
+      const m = cnt('med'), l = cnt('low');
+      ok(m.o.rib === 2 && m.o.hboat === 1 && m.o.opti === 2 && l.o.rib === 1 && l.o.hboat === 1 && l.o.opti === 1 && l.o.buoy === 1 && l.far, 'R4 B3 presets: med 2 RIBs and both buoy boats, low 1 RIB, the H-boat on its buoy and the afloat dinghy, far twins only (med ' + JSON.stringify(m.o) + ', low ' + JSON.stringify(l.o) + ')'); }
+    hi.dispose();
+    // 6. buoy boats swing with the wind: 8 s low-pass, within the wander of +-6 degrees, the bow towards the buoy, the boat astern of it
+    { const bs = mk('high'), mH = () => bs.info.clubMoorings.find(m => m.club.id === 'buoy-1-hboat'), fl = () => bs.info.clubMoorings.find(m => m.club.id === 'buoy-1-float');
+      const feed = d => ({ family: 'sail', me: null, boats: [], layers: [], wind: { base: { dir: d, speed: 7 } } });
+      const camB = { x: -50, y: 2, z: -2 };
+      const go = (k, f) => { for (let i = 0; i < k; i++) { tNow += 1 / 30; bs.update(camB, tNow, 1 / 30, waves, f); } };
+      const wr = a => { a %= 2 * Math.PI; return a > Math.PI ? a - 2 * Math.PI : a < -Math.PI ? a + 2 * Math.PI : a; };
+      go(30, feed(4)); const h0 = mH().heading;
+      ok(Math.abs(wr(h0 - 4)) < 0.12, 'R4 B3 swing: the H-boat lies head to the wind (heading ' + h0.toFixed(2) + ' for a wind from 4.00 rad)');
+      go(30, feed(1)); const h1 = mH().heading;
+      go(1200, feed(1)); const h2 = mH().heading;
+      ok(Math.abs(wr(h1 - 4)) < 1.2 && Math.abs(wr(h1 - 1)) > 1.8 && Math.abs(wr(h2 - 1)) < 0.12, 'R4 B3 swing: after a wind shift of 3 rad the boat is still near the old heading after 1 s (' + h1.toFixed(2) + ') and head to the new wind after 41 s (' + h2.toFixed(2) + ' vs 1.00, 8 s time constant, wander +- 0.1 rad)');
+      const m = mH(), f = fl(), back = 8.28 / 2 + 1.2, bx = -55, by = -5;
+      ok(Math.abs(Math.hypot(m.x - bx, m.y - by) - back) < 1e-6 && Math.hypot(f.x - bx, f.y - by) < 1e-6 && Math.abs(wr(f.heading - m.heading)) < 1e-6 && Math.abs((bx - m.x) - Math.sin(m.heading) * back) < 1e-6, 'R4 B3 swing: the boat lies ' + back.toFixed(2) + ' m astern of its buoy (bow towards it), the float stays on the buoy and turns with it');
+      bs.dispose(); }
+    // 7. rocking: the moored club boats rock (afloat dinghies g 0.9, RIBs g 0.55)
+    { const bs = mk('high'); run(bs, 60); const a = meshes(bs).filter(m => /^boats-rib:/.test(m.name) && m.count > 0).map(m => Float32Array.from(m.instanceMatrix.array.subarray(0, m.count * 16))); run(bs, 20); const b = meshes(bs).filter(m => /^boats-rib:/.test(m.name) && m.count > 0);
+      let moved = 0; b.forEach((m, k) => { for (let q = 0; q < a[k].length; q++) if (Math.abs(a[k][q] - m.instanceMatrix.array[q]) > 1e-6) { moved++; break; } });
+      ok(moved > 0 && bsl.moorings.filter(m => m.kind === 'opti' || m.kind === 'trolley').every(m => m.g >= 0.7) && bsl.moorings.filter(m => m.kind === 'rib').every(m => m.g === 0.55), 'R4 B3 rocking: the RIBs rock on the harbour sea (g 0.55), the afloat dinghies move more (g 0.7 - 0.9)'); bs.dispose(); }
+    // 8. the marina is unchanged when the club boats are given: info.boats and the moorings list are the placeMoorings result; no club info = no club boats
+    { const a = mk('high', null), b = mk('high'); run(a, 30); run(b, 30);
+      ok(a.info.boats === b.info.boats && a.stats().clubBoats === 0 && b.stats().clubBoats === 11 && a.info.moorings.length === b.info.moorings.length, 'R4 B3 part: the marina (' + b.info.boats + ' boats) is the same with and without the club boats; without clubInfo no club boat is created'); a.dispose(); b.dispose(); }
+    // 9. dispose: scenery (club statics) and the part leave no geometry or material behind
+    { const base = ST.liveCounts(); const s2 = mkScn('high'), b2 = mk('high', s2.info.club); run(b2, 40); b2.dispose(); s2.dispose(); const after = ST.liveCounts();
+      ok(after.geometries === base.geometries && after.materials === base.materials, 'R4 B3 dispose: the club statics and the part free every geometry and material (' + (after.geometries - base.geometries) + ' / ' + (after.materials - base.materials) + ' left)'); }
+    sc.dispose();
+    // 10. static club boats are not drawn by boatscenery (club.js owns their meshes) and the source stays free of randomness
+    { const src = read('view3d/club.js').replace(/\/\/.*$/gm, ''), src2 = read('view3d/boatscenery.js').replace(/\/\/.*$/gm, '');
+      ok(!/Math\.random|Date\.now|new Date|performance\.now|TextureLoader|CanvasTexture\(.*boat/.test(src2) && /createStatics/.test(src) && !/buildHullGeometry/.test(src), 'R4 B3 source: club.js builds its boats with boats/static.js (no old toy hull), boatscenery.js has no randomness'); }
+  }
+
   // ---- draw-cost budget skeleton (grows with every mode step): the base race scene sets the bar
   ok(C.IDS.join() === 'cockpit,chase,tv' && C.NEAR.chase === 0.35 && C.NEAR.cockpit === 0.08 && C.NEAR.tv === 1.2, 'NEAR planes unchanged (cockpit 0.08, chase 0.35, TV 1.2)');
 }

@@ -604,15 +604,15 @@ async function sceneryDataTests() {
     ok(Math.hypot(back[0] - 50, back[1] - 70) < 1e-9 && Math.abs(fr.local(lmClub.x, lmClub.y)[0]) < 1e-9 && CL.pointInOrientedRect(lmClub.x, lmClub.y, lmClub, 10, 0) && !CL.pointInOrientedRect(lmClub.x + 80, lmClub.y, lmClub, 10, 0), 'club frame: world <-> (u, v) round-trips and the footprint test works');
     const ci = s7.info.club;
     ok(ci.houses >= 15 && ci.dinghies >= 40 && ci.rocks >= 800 && ci.lifeRings >= 6 && ci.containers >= 1 && s7.info.clubhouse.chairs >= 8, 'club area content: ' + ci.houses + ' houses with facades, ' + ci.dinghies + ' dinghies on trolleys, ' + ci.rocks + ' revetment/breakwater rocks, ' + ci.lifeRings + ' life rings, ' + ci.containers + ' container(s)');
-    const names = ['dinghies', 'dinghy-trolleys', 'dinghy-masts', 'club-fence', 'club-flags', 'club-blades', 'club-sauna', 'club-gravel', 'club-asphalt', 'club-rocks', 'life-rings', 'pier-backrest', 'club-steel', 'club-props', 'shed-walls', 'shed-roof', 'shed-sign', 'house-render', 'house-brick', 'house-roof', 'club-slip-kerbs'.replace('club-slip-kerbs', 'club-yard')];
+    const names = ['dinghies-opti', 'dinghies-opti-fit', 'dinghies-zest', 'dinghy-trolleys', 'dinghy-racks', 'dinghy-racks-boats', 'club-fence', 'club-flags', 'club-blades', 'club-sauna', 'club-gravel', 'club-asphalt', 'club-rocks', 'life-rings', 'pier-backrest', 'club-steel', 'club-props', 'shed-walls', 'shed-roof', 'shed-sign', 'house-render', 'house-brick', 'house-roof', 'club-slip-kerbs'.replace('club-slip-kerbs', 'club-yard')];
     ok(names.every(n => s7.group.children.some(c => c.name === n)), 'club meshes exist: dinghy park, fence, flags, sauna, gravel, asphalt, rocks, life rings, pier backrest, sheds, house facades');
     // C1 review round: cars on the parking gravel, shed clutter and the shore strip exist; hulls are pale; boulders are angular (flat shaded); life rings flank the shed sign
     {
       const byName = n => s7.group.children.find(c => c.name === n);
-      ok(['club-cars', 'shed-clutter', 'club-shore-gravel', 'club-shore-grass', 'dinghies-slip', 'club-sauna'].every(n => !!byName(n)), 'review round meshes exist: cars, shed clutter, shore gravel and grass strip, dinghies on trolleys at the slip, sauna');
+      ok(['club-cars', 'shed-clutter', 'club-shore-gravel', 'club-shore-grass', 'dinghy-trolleys-slip', 'dinghy-trolleys-ramp', 'club-sauna'].every(n => !!byName(n)), 'review round meshes exist: cars, shed clutter, shore gravel and grass strip, dinghies on trolleys at the slip head and on the ramp (B3), sauna');
       const cars = s7.info.placements.filter(p => p.kind === 'car'), fr2 = CL.clubFrame(lmClub);
       ok(cars.length >= 3 && cars.every(c => { const [u, v] = fr2.local(c.x, c.z); return u > -6 && u < 28 && v < -3 && v > -22; }), 'parked cars stand on the gravel parking in front of the clubhouse (' + cars.length + ')');
-      const dI = byName('dinghies'), col = new T3.Color(), pale = []; for (let k = 0; k < dI.count; k++) { dI.getColorAt(k, col); pale.push(col.r > 0.55 && col.g > 0.55 && col.b > 0.55); }
+      const col = new T3.Color(), pale = []; for (const nm of ['dinghies-opti', 'dinghies-opti-fit', 'dinghies-zest']) { const dI = byName(nm); if (!dI) continue; for (let k = 0; k < dI.count; k++) { dI.getColorAt(k, col); pale.push(col.r > 0.55 && col.g > 0.55 && col.b > 0.55); } }
       ok(pale.filter(Boolean).length / pale.length >= 0.8, 'dinghy hulls are mostly white / pale (' + pale.filter(Boolean).length + ' of ' + pale.length + ') with a few coloured accents');
       const rk = byName('club-rocks').geometry, nn = rk.attributes.normal; let flat = !rk.index && nn.count % 3 === 0;
       for (let i = 0; i < nn.count && flat; i += 3) flat = Math.abs(nn.getX(i) - nn.getX(i + 1)) < 1e-6 && Math.abs(nn.getY(i) - nn.getY(i + 2)) < 1e-6;
@@ -638,7 +638,7 @@ async function sceneryDataTests() {
     ok(dH > dM && dM > dL && dMfar < dM && dHfar === dH && dL >= 20, 'presets reduce the club draw count: high ' + dH + ' > med ' + dM + ' > low ' + dL + '; medium drops the small props beyond 150 m (' + dMfar + '); high keeps them');
     ok(dH <= 140, 'club draw budget at high: ' + dH + ' objects in the main pass (a stated cap of 140; in the browser the water mirror draws them again)');
     const tri = x => x.stats().triangles; ok(tri(sh) > tri(sm) && tri(sm) > tri(sl2), 'scenery triangles fall with the preset: high ' + tri(sh) + ' > med ' + tri(sm) + ' > low ' + tri(sl2));
-    const inst = x => { let n = 0; x.group.traverse(o => { if (o.isInstancedMesh && /^(dinghies|club-rocks|club-rocks-far)$/.test(o.name)) n += o.count; }); return n; };
+    const inst = x => { let n = 0; x.group.traverse(o => { if (o.isInstancedMesh && /^(dinghies-opti|dinghies-opti-fit|dinghies-zest|dinghy-racks-boats|club-rocks|club-rocks-far)$/.test(o.name)) n += o.count; }); return n; };
     ok(inst(sh) > inst(sm) && inst(sm) > inst(sl2) && inst(sl2) === 0, 'dinghy and rock instances: high ' + inst(sh) + ' > med ' + inst(sm) + ' > low 0');
     // dispose leaves no leaked geometries or materials: every geometry and material of the club area fires its dispose event
     {
@@ -928,7 +928,8 @@ async function partB() {
           const at = S.where === 'harbour' ? (W.anchor('pier', 'mooringBuoys', []).find(p => !KOS.Sea.solidAt(p.x, p.y)) || W.venues.pier.spawn)
             : S.where === 'bay' ? (W.anchor('bay', 'schoolCentre', null) || W.anchor('bay', 'courseArea')) : (W.venues.sound.courseArea || W.anchor('sound', 'courseArea', null));
           const THREE = await import('/view3d/vendor/three.module.min.js'), bg0 = d.scene.background;
-          d.scenery.group.visible = false; d.scene.background = new THREE.Color(0x6f95bf);
+          d.scenery.group.visible = false; if (d.boatScenery) d.boatScenery.group.visible = false;   // water only (B3: the 'harbour' look-out is the first mooring buoy, which now carries a boat)
+          d.scene.background = new THREE.Color(0x6f95bf);
           const c = document.getElementById('view3d-canvas'), p = document.createElement('canvas'); p.width = 320; p.height = 180;
           const g = p.getContext('2d', { willReadFrequently: true }), gl = d.renderer.getContext();
           let sv = 0, bright = 0, n = 0, hs = 0, white = 0, glErr = 0;
@@ -946,7 +947,7 @@ async function partB() {
             for (let i = 0; i < px.length; i += 4) { const l = px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11; s += l; s2 += l * l; k++; if (l > 125) b++; }
             sv += s2 / k - (s / k) * (s / k); bright += b / k; n++;
           }
-          d.scenery.group.visible = true; d.scene.background = bg0; d.setPose(null);
+          d.scenery.group.visible = true; if (d.boatScenery) d.boatScenery.group.visible = true; d.scene.background = bg0; d.setPose(null);
           return { name: S.name, hs, white, lumVar: sv / n, bright: bright / n, glErr };
         }, S));
       }
