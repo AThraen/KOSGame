@@ -826,8 +826,9 @@ export function createClub(ctx) {
       let half = null, afloat = null;
       for (let s = Lr + 0.4; s < Lr + 5 && !half; s += 0.25) { const p = pt(0, s); if (rect(p[0], p[1], hd, 2.6, 1.3)) half = { x: p[0], y: p[1], s }; }
       for (let s = Lr - 0.5; s < Lr + 6 && !afloat; s += 0.5) for (const lat of [3.4, -3.4, 4.2, -4.2, 5, -5]) { const p = pt(lat, s); if (!afloat && rect(p[0], p[1], hd + 0.12, 2.6, 1.3)) afloat = { x: p[0], y: p[1] }; }
-      if (half) for (const [kind, L, B, id] of [['opti', 2.31, 1.13, 'slip-half-boat'], ['trolley', 2.0, 1.0, 'slip-half-trolley']]) bsl.moorings.push({ id, grp: 'slip', idx: 1, kind, variant: 0, L, B, x: half.x, y: half.y, heading: hd, hull: 0xf2f4f6, g: 0.7 });
-      if (afloat) bsl.moorings.push({ id: 'slip-afloat', grp: 'slip', idx: 0, kind: 'opti', variant: 0, L: 2.31, B: 1.13, x: afloat.x, y: afloat.y, heading: hd + 0.12, hull: 0xdfe8f0, g: 0.9 });
+      // the dinghy that sits on its trolley half in the water: the hull is drawn, the trolley (wheels and rails) is under the water line and not modelled (one draw call less)
+      if (half) bsl.moorings.push({ id: 'slip-half-boat', grp: 'slip', idx: 1, kind: 'opti', variant: 2, L: 2.31, B: 1.13, x: half.x, y: half.y, heading: hd, hull: 0xf2f4f6, g: 0.7 });
+      if (afloat) bsl.moorings.push({ id: 'slip-afloat', grp: 'slip', idx: 0, kind: 'opti', variant: 2, L: 2.31, B: 1.13, x: afloat.x, y: afloat.y, heading: hd + 0.12, hull: 0xdfe8f0, g: 0.9 });
       info.slipBoats = ramp.length + (half ? 1 : 0) + (afloat ? 1 : 0);
     }
     // two blade flags and a trolley rack at the ramp

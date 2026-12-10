@@ -3224,7 +3224,7 @@ async function partA() {
     ok(ribs.every(r => rectPts(r.x, r.y, r.heading, r.L, r.B, 0).every(p => !isL(p[0], p[1]))), 'R4 B3 RIBs: every RIB hull is in water');
     { const wet = bsl.moorings.filter(m => m.grp === 'slip' || m.grp === 'buoy'); const bad = wet.filter(m => m.kind !== 'buoy' && !m.swing && !rectPts(m.x, m.y, m.heading, m.L, m.B, 0).every(p => !isL(p[0], p[1])));
       if (bad.length) console.log('  slip/buoy not in water:', bad.map(m => m.id + '@' + m.x.toFixed(1) + ',' + m.y.toFixed(1)).join(' '));
-      ok(wet.length >= 7 && bad.length === 0 && bsl.moorings.filter(m => m.grp === 'slip').length === 3 && bsl.moorings.filter(m => m.grp === 'buoy' && m.kind !== 'buoy').length === 2, 'R4 B3 slip and buoys: a trolley half in the water, a dinghy afloat and two buoy boats, all in water' + (bad.length ? ' (' + bad.map(m => m.id).join(', ') + ')' : '')); }
+      ok(wet.length >= 6 && bad.length === 0 && bsl.moorings.filter(m => m.grp === 'slip').length === 2 && bsl.moorings.filter(m => m.grp === 'buoy' && m.kind !== 'buoy').length === 2, 'R4 B3 slip and buoys: a dinghy half in the water on its trolley, a dinghy afloat and two buoy boats, all in water' + (bad.length ? ' (' + bad.map(m => m.id).join(', ') + ')' : '')); }
     { const bu = W.anchor('pier', 'mooringBuoys'), h = bsl.moorings.find(m => m.id === 'buoy-1-hboat'), o = bsl.moorings.find(m => m.id === 'buoy-0-opti');
       ok(h && o && h.kind === 'hboat' && Math.hypot(h.buoy.x + 55, h.buoy.y + 5) < 1e-6 && Math.hypot(o.buoy.x + 36, o.buoy.y + 18) < 1e-6 && o.kind === 'opti' && o.variant === 2 && bsl.moorings.filter(m => m.float).length === 2, 'R4 B3 buoys: the H-boat lies on mooringBuoys[1] (-55, -5), an Optimist with a cover on [0] (-36, -18), each with a buoy float'); void bu; }
     // 5. the part: policy per family, preset counts, swing, runtime hide
@@ -3239,7 +3239,7 @@ async function partA() {
     const hi = mk('high');
     run(hi, 60);
     const D = clubDrawn(hi);
-    ok(hi.stats().enabled && hi.stats().clubBoats === 11 && D.rib === 3 && D.hboat === 1 && D.opti === 3 && D.buoy === 2 && D.trolley === 1, 'R4 B3 part: at high 3 RIBs, the H-boat and the Optimist on their buoys with 2 floats, the afloat dinghy and the half-submerged one with its trolley are drawn (' + JSON.stringify(D) + ')');
+    ok(hi.stats().enabled && hi.stats().clubBoats === 10 && D.rib === 3 && D.hboat === 1 && D.opti === 3 && D.buoy === 2, 'R4 B3 part: at high 3 RIBs, the H-boat and the Optimist on their buoys with 2 floats, the afloat dinghy and the one half in the water are drawn (' + JSON.stringify(D) + ')');
     const famNum = f => { run(hi, 40, FEED(f)); return { d: clubDrawn(hi), st: bsl.statics.filter(s => s.hidden).length, ramp: bsl.statics.filter(s => s.grp === 'slipRamp' && s.hidden).length }; };
     const dock = famNum('dock'), rib = famNum('rib'), row = famNum('rowschool'), sail = famNum('sail');
     ok(dock.d.rib === 0 && dock.d.hboat === 0 && dock.d.opti === 0 && dock.d.buoy === 0 && dock.d.trolley === 0 && dock.ramp === 2, 'R4 B3 policy: the dock family hides the RIBs, the buoy boats and their floats and every slip boat (afloat, half in water and the ramp ones) (' + JSON.stringify(dock.d) + ')');
@@ -3277,10 +3277,10 @@ async function partA() {
     // 7. rocking: the moored club boats rock (afloat dinghies g 0.9, RIBs g 0.55)
     { const bs = mk('high'); run(bs, 60); const a = meshes(bs).filter(m => /^boats-rib:/.test(m.name) && m.count > 0).map(m => Float32Array.from(m.instanceMatrix.array.subarray(0, m.count * 16))); run(bs, 20); const b = meshes(bs).filter(m => /^boats-rib:/.test(m.name) && m.count > 0);
       let moved = 0; b.forEach((m, k) => { for (let q = 0; q < a[k].length; q++) if (Math.abs(a[k][q] - m.instanceMatrix.array[q]) > 1e-6) { moved++; break; } });
-      ok(moved > 0 && bsl.moorings.filter(m => m.kind === 'opti' || m.kind === 'trolley').every(m => m.g >= 0.7) && bsl.moorings.filter(m => m.kind === 'rib').every(m => m.g === 0.55), 'R4 B3 rocking: the RIBs rock on the harbour sea (g 0.55), the afloat dinghies move more (g 0.7 - 0.9)'); bs.dispose(); }
+      ok(moved > 0 && bsl.moorings.filter(m => m.kind === 'opti').every(m => m.g >= 0.7) && bsl.moorings.filter(m => m.kind === 'rib').every(m => m.g === 0.55), 'R4 B3 rocking: the RIBs rock on the harbour sea (g 0.55), the afloat dinghies move more (g 0.7 - 0.9)'); bs.dispose(); }
     // 8. the marina is unchanged when the club boats are given: info.boats and the moorings list are the placeMoorings result; no club info = no club boats
     { const a = mk('high', null), b = mk('high'); run(a, 30); run(b, 30);
-      ok(a.info.boats === b.info.boats && a.stats().clubBoats === 0 && b.stats().clubBoats === 11 && a.info.moorings.length === b.info.moorings.length, 'R4 B3 part: the marina (' + b.info.boats + ' boats) is the same with and without the club boats; without clubInfo no club boat is created'); a.dispose(); b.dispose(); }
+      ok(a.info.boats === b.info.boats && a.stats().clubBoats === 0 && b.stats().clubBoats === 10 && a.info.moorings.length === b.info.moorings.length, 'R4 B3 part: the marina (' + b.info.boats + ' boats) is the same with and without the club boats; without clubInfo no club boat is created'); a.dispose(); b.dispose(); }
     // 9. dispose: scenery (club statics) and the part leave no geometry or material behind
     { const base = ST.liveCounts(); const s2 = mkScn('high'), b2 = mk('high', s2.info.club); run(b2, 40); b2.dispose(); s2.dispose(); const after = ST.liveCounts();
       ok(after.geometries === base.geometries && after.materials === base.materials, 'R4 B3 dispose: the club statics and the part free every geometry and material (' + (after.geometries - base.geometries) + ' / ' + (after.materials - base.materials) + ' left)'); }
@@ -5675,7 +5675,8 @@ async function onlyM12() {
 //   Measured in B2b over the poses of tools/view3d-r4-shots.js (renderer.info of the whole scene with the boat group visible minus hidden; the water's reflection pass draws the boats a second time,
 //   so these are the real numbers). B2b review: 215 boats (the basin piers added 60 slots), 294 mooring poles, and the mirror pass draws the far twins only (the first measurement, 160 boats with the full boats mirrored, was high 28 / 108 924).
 //   Now: high worst 29 calls / 86 104 triangles (marina-over; one pass of the part is 76 064, the mirror adds ~10 000), med 29 / 38 684 (marina-over), low 7 / 2 848 (marina-over). The test caps are the lower of the spec 11 cap and measured + 15 %.
-const R4_MEASURED = { high: { calls: 29, tris: 86104 }, med: { calls: 29, tris: 38684 }, low: { calls: 7, tris: 2848 } };
+//   B3 (the club's 10 moored boats, 5 more variants = 5 more draw calls; their far twins are not mirrored): high worst 34 calls (marina-wide) / 80 164 triangles (marina-over), med 32 (marina-water) / 36 704 (marina-over), low 7 / 2 848.
+const R4_MEASURED = { high: { calls: 34, tris: 86104 }, med: { calls: 32, tris: 38684 }, low: { calls: 7, tris: 2848 } };
 const R4_POSES = {
   'marina-water': { x: 62, y: 352, eye: 2.4, tx: 80, ty: 320, th: 1.2, fov: 62 },
   'marina-aerial': { x: 95, y: 345, eye: 120, tx: 100, ty: 290, th: 0, fov: 55 },

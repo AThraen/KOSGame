@@ -125,6 +125,7 @@ function build(o, warn) {
     SCL[i * 3] = m.boat.B / v.B; SCL[i * 3 + 2] = m.boat.L / v.L; SCL[i * 3 + 1] = (SCL[i * 3] + SCL[i * 3 + 2]) / 2;
     _c.setHex(m.boat.hull); COL[i * 3] = m.boat.cov >= 0 ? encodeCover(_c.r, m.boat.cov) : _c.r; COL[i * 3 + 1] = _c.g; COL[i * 3 + 2] = _c.b;   // sloops: the cover colour index rides in the fraction bits of r
   });
+  for (const v of variants) v.clubOnly = v.boats.every(i => i >= nM);   // the club's own variants (RIBs, H-boat, covered Optimist, buoy float): no far twin in the mirror pass
   for (const c of clusters) {   // bounding circle of the boats of a cluster (nearest point = centre distance - r)
     let sx = 0, sy = 0; for (const i of c.boats) { sx += all[i].x; sy += all[i].y; }
     c.cx = sx / c.boats.length; c.cy = sy / c.boats.length;
@@ -199,6 +200,9 @@ function build(o, warn) {
     group.add(mesh);
     const e = { mesh, lod, ids: new Int32Array(cap), n: 0, touched: false, saved: -1, tris: (geo.index ? geo.index.count : geo.getAttribute('position').count) / 3 };
     if (lod === 'near') {
+      mesh.onBeforeRender = (r, sc, camera) => { if (isMirror(camera)) { e.saved = mesh.count; mesh.count = 0; } };
+      mesh.onAfterRender = () => { if (e.saved >= 0) { mesh.count = e.saved; e.saved = -1; } };
+    } else if (lod === 'far' && v.clubOnly) {   // the club's far boats (300 m away and more) are not mirrored: their reflection is a few pixels and every variant is a draw call
       mesh.onBeforeRender = (r, sc, camera) => { if (isMirror(camera)) { e.saved = mesh.count; mesh.count = 0; } };
       mesh.onAfterRender = () => { if (e.saved >= 0) { mesh.count = e.saved; e.saved = -1; } };
     } else if (lod === 'mir') {   // drawn in the mirror pass only
