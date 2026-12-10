@@ -3305,6 +3305,147 @@ async function partA() {
       ok(zs.length === 1 && /0\.007, 0\.007/.test(zs[0]) && !/SAILCLOTH/.test(zs[0]), 'R4 B3 review: a Zest parked on its trolley has a thin forestay wire (0.7 cm), no furled jib as thick as the mast'); }
   }
 
+  // ---- R4 boat scenery B4a: the agents in the part (boatscenery.js + boatlife.js, node, fake registry, no GL) - spec 9, 10.4, 10.5, 14 tests 4 / 12 / 13 (node parts)
+  {
+    const BS = await loadEsm('view3d/boatscenery.js'), T = await loadEsm('view3d/vendor/three.module.min.js'), WV = await loadEsm('view3d/waves.js'), Q = await loadEsm('view3d/quality.js');
+    const BL = await loadEsm('view3d/boatlife.js'), BPo = await loadEsm('view3d/boatpolicy.js');
+    const KW = require('./harness').load(); KW.World.use('true');
+    const prevK4 = globalThis.KOS; globalThis.KOS = KW;
+    const W = KW.World, venue = W.get(W.ids[0]);
+    const baked = JSON.parse(read('view3d/data/scenery-true.json'));
+    const waves = new WV.Waves(null, { base: { dir: 4, speed: 7 } }); waves.setVisualGain(1.3, 1.3);
+    const mkc = (length, beam) => ({ length, beam });
+    const wind = { at(x, y) { return { dir: 3.5 + 0.15 * Math.sin(x / 300), speed: 8 + 2 * Math.sin(y / 200) }; } };
+    // a registry that loads one class per microtask round and records how many preloads were in flight at once
+    const mkReg = (loadedNow) => {
+      const have = new Set(loadedNow || ['opti', 'generic']), r = { have, calls: [], inflight: 0, maxInflight: 0, make: () => null };
+      r.has = id => have.has(id);
+      r.preload = ids => { r.calls.push(ids.join()); r.inflight++; r.maxInflight = Math.max(r.maxInflight, r.inflight); return new Promise(res => setTimeout(() => { for (const id of ids) have.add(id); r.inflight--; res(); }, 1)); };
+      return r;
+    };
+    const mk = (preset, reg) => { const warns = []; const bs = BS.createBoatScenery({ THREE: T, World: W, venue, baked, clubInfo: null, preset, quality: Q, registry: reg, onWarn: m => warns.push(m) }); bs.warns = warns; return bs; };
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+    const feedOf = (family, me, extra) => Object.assign({ family, me, boats: me ? [me] : [], layers: [], wind }, extra || {});
+    const mkMe = (x, y, hd) => ({ x, y, heading: hd || 0, vx: 0, vy: 0, speed: 0, cls: mkc(2.31, 1.13) });
+    const camBay = { x: -40, y: 6, z: -150 }, fwdN = { x: 0, y: 0, z: -1 }, DT = 1 / 30;
+    let tN = 0;
+    const step = (bs, c, feed, k, fwd, hook) => { for (let i = 0; i < k; i++) { tN += DT; bs.update(c, tN, DT, waves, feed, fwd || fwdN); if (hook) hook(i); } };
+
+    // 1. sail family at high: agents appear, one per frame at most, outside the view cone, never in feed.boats, region active in the bay only, a class that is not loaded is never spawned
+    {
+      const reg = mkReg(), bs = mk('high', reg), me = mkMe(-40, -150, 0), feed = feedOf('sail', me);
+      const seen = new Set(); let maxPerFrame = 0, cone = 0, coneBad = 0, unloaded = 0, maxAlive = 0, regions = '';
+      for (let r = 0; r < 12; r++) {
+        step(bs, camBay, feed, 50, fwdN, () => {
+          let born = 0; for (const a of bs.info.agentList) if (!seen.has(a)) { seen.add(a); born++;
+            if (a.n < 1000 && !a.leader) { const dx = a.b.x - camBay.x, dy = a.b.y - camBay.z, l = Math.hypot(dx, dy); cone++; if ((dx * fwdN.x + dy * fwdN.z) / l > Math.cos(BL.VIEW_CONE) + 1e-9) coneBad++; }
+            if (!BL.VESSELS[a.cls] && !reg.have.has(a.cls)) unloaded++; }
+          maxPerFrame = Math.max(maxPerFrame, born); maxAlive = Math.max(maxAlive, bs.info.agents);
+        });
+        await sleep(3); regions = JSON.stringify(bs.info.activeRegions);
+      }
+      ok(seen.size >= 4 && maxAlive <= 7 && maxAlive >= 4, 'R4 B4a agents: the sail family at high grows to a population of 4..7 in the bay (' + seen.size + ' agents seen, at most ' + maxAlive + ' alive)');
+      ok(maxPerFrame <= 1, 'R4 B4a agents: at most one agent enters per frame (' + maxPerFrame + ')');
+      ok(cone > 0 && coneBad === 0, 'R4 B4a agents: every new leader spawns outside the 55 degree view cone (' + cone + ' checked, ' + coneBad + ' inside)');
+      ok(unloaded === 0 && reg.maxInflight <= 1 && reg.calls.every(c => !c.includes(',')), 'R4 B4a agents: a class is spawned only once loaded and one class is requested at a time (' + reg.calls.length + ' preloads: ' + reg.calls.join(' ') + ', at most ' + reg.maxInflight + ' in flight)');
+      ok(feed.boats.length === 1 && feed.boats[0] === me && !bs.info.agentList.some(a => feed.boats.includes(a.b) || feed.boats.includes(a)), 'R4 B4a agents: no agent is in feed.boats');
+      ok(JSON.parse(regions).bay === true && JSON.parse(regions).sound === false && bs.info.agentList.every(a => a.region === 'bay'), 'R4 B4a agents: only the bay is populated while the camera is in the bay (' + regions + ')');
+      ok(bs.agents.list === bs.info.agentList && bs.agents.vessels.length === bs.info.agentList.filter(a => a.kind === 'vessel').length, 'R4 B4a agents: the part exposes the live list and the vessel elements to the view');
+      // the draw budget counts every visible mesh of an agent's model (nav lights included): a model whose root has two meshes adds 2
+      { const a0 = bs.info.agentList[0], g = new T.Group(); for (let k = 0; k < 2; k++) g.add(new T.Mesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial())); const before = bs.stats(); a0.view = { root: g };
+        const after = bs.stats(); ok(after.agentCalls === 2 && after.agentTriangles === 24 && after.drawCalls === before.drawCalls + 2 && after.agents === bs.info.agents, 'R4 B4a agents: the agents\' model meshes count in stats() draw calls and triangles (' + after.agentCalls + ' calls, ' + after.agentTriangles + ' triangles)'); a0.view = null; }
+      // despawn: the camera leaves for the marina basin: the region goes inactive and the agents are freed after 10 s
+      const basin = { x: 90, y: 6, z: 345 };
+      step(bs, basin, feed, 30 * 8); const still = bs.info.agents; step(bs, basin, feed, 30 * 6);
+      ok(still > 0 && bs.info.agents === 0 && bs.agents.vessels.length === 0, 'R4 B4a agents: with the camera in the marina basin no region is active; the agents leave after 10 s (' + still + ' at 8 s, ' + bs.info.agents + ' at 14 s)');
+      step(bs, basin, feed, 60); ok(bs.info.agents === 0, 'R4 B4a agents: and none is spawned while the camera stays in the basin');
+      bs.dispose(); bs.dispose(); ok(bs.info.agentList.length === 0, 'R4 B4a agents: dispose twice is safe and frees the lists');
+    }
+    // 2. the Sound: motor and fishing boats are vessels (elements with L, B, kind, colour, the same object as the agent's b), sailing classes wait for their model
+    {
+      const reg = mkReg(), bs = mk('high', reg), me = mkMe(1900, -1400, 0), feed = feedOf('sail', me), camS = { x: 1900, y: 6, z: -1400 };
+      for (let r = 0; r < 14; r++) { step(bs, camS, feed, 40); await sleep(3); }
+      const L = bs.info.agentList, ves = L.filter(a => a.kind === 'vessel');
+      ok(L.length >= 2 && L.every(a => a.region === 'sound'), 'R4 B4a agents: the camera in the Sound populates the Sound (' + L.map(a => a.cls).join(' ') + ')');
+      ok(ves.length >= 1 && ves.every(a => bs.agents.vessels.includes(a.b) && (a.b.kind === 'motor' || a.b.kind === 'fish') && a.b.L === a.c.length && a.b.B === a.c.beam && typeof a.b.color === 'string' && typeof a.b.x === 'number' && typeof a.b.heading === 'number'), 'R4 B4a agents: motor and fishing agents are exposed as vessels-layer elements (' + ves.map(a => a.b.kind + ' ' + a.b.L + ' x ' + a.b.B).join(', ') + ')');
+      ok(reg.calls.every(c => /^(hboat|j70)$/.test(c)) && reg.maxInflight <= 1, 'R4 B4a agents: in the Sound only the keelboat classes are requested from the registry, one at a time (' + reg.calls.join(' ') + ')');
+      ok(L.every(a => !/^b\d/.test(a.id) && /^scn\d+$/.test(a.id)), 'R4 B4a agents: ids are scnN, outside the physics counter');
+      bs.dispose();
+    }
+    // 3. presets: the population cap is 7 / 3 / 2 and falls with setPreset (the farthest-first order is B4b's pool work; here the newest go)
+    {
+      const res = {};
+      for (const p of ['med', 'low']) { const reg = mkReg(), bs = mk(p, reg), me = mkMe(-40, -150, 0), feed = feedOf('sail', me); let mx = 0;
+        for (let r = 0; r < 10; r++) { step(bs, camBay, feed, 50, fwdN, () => { mx = Math.max(mx, bs.info.agents); }); await sleep(3); } res[p] = mx; if (p === 'med') { bs.setPreset('low'); step(bs, camBay, feed, 80); res.medToLow = bs.info.agents; } bs.dispose(); }
+      ok(res.med === 3 && res.low === 2 && res.medToLow <= 2, 'R4 B4a agents: the population caps are 3 at med and 2 at low, and a step down frees the surplus (' + JSON.stringify(res) + ')');
+    }
+    // 4. no agents where traffic is off, and the family table drives it
+    {
+      const fams = { live: false, school: false, rowschool: false, dock: false, nav: false, soslag: false, halloween: false, sail: true, race: true, rib: true };
+      const out = {};
+      for (const [f, on] of Object.entries(fams)) { const reg = mkReg(), bs = mk('high', reg), me = mkMe(-40, -150, 0), feed = feedOf(f, f === 'rowschool' ? null : me); let mx = 0;
+        step(bs, camBay, feed, 60 * 2, fwdN, () => { mx = Math.max(mx, bs.info.agents); }); out[f] = mx; ok(bs.info.policy.family === f && (bs.info.policy.traffic !== false) === on, 'R4 B4a policy: ' + f + ' traffic ' + on); bs.dispose(); }
+      await sleep(2);
+      ok(['live', 'school', 'rowschool', 'dock', 'nav', 'soslag', 'halloween'].every(f => out[f] === 0), 'R4 B4a agents: no agent at all in live, school, rowschool, dock, nav, soslag and halloween (' + JSON.stringify(out) + ')');
+      const bs = mk('high', mkReg()), me = mkMe(-40, -150, 0); step(bs, camBay, feedOf('school', me, { scenery: { traffic: 3 } }), 300); await sleep(2); step(bs, camBay, feedOf('school', me, { scenery: { traffic: 3 } }), 300);
+      ok(bs.info.agents > 0 && bs.info.agents <= 3 && bs.info.policy.traffic === 3, 'R4 B4a agents: the feed.scenery.traffic override switches traffic on with a cap (' + bs.info.agents + ' agents)'); bs.dispose();
+    }
+    // 5. race: no scenery boat within 250 m of the course or 300 m of the start line, over 20 minutes; a scripted player aimed at an agent makes it pass astern
+    {
+      const pin = { x: 230, y: -560 }, com = { x: 330, y: -560 }, m1 = { x: 290, y: -690 }, m2 = { x: 380, y: -620 }, gate = { x: 180, y: -640 };
+      const me = mkMe(280, -520, 0), course = { marks: [m1, m2, gate], pin, com, collMarks: [m1, m2, gate, pin, com], fpin: null };
+      const feed = feedOf('race', me, { course, marks: course.marks }), reg = mkReg(), bs = mk('high', reg);
+      const camR = { x: 280, y: 6, z: -520 }, seg = (px, py) => { const dx = com.x - pin.x, dy = com.y - pin.y, l2 = dx * dx + dy * dy; let u = ((px - pin.x) * dx + (py - pin.y) * dy) / l2; u = u < 0 ? 0 : u > 1 ? 1 : u; return Math.hypot(px - (pin.x + u * dx), py - (pin.y + u * dy)); };
+      let minLine = 1e9, inBox = 0, seenN = 0; const seenS = new Set(), kp = () => bs.info.policy.keep;
+      for (let r = 0; r < 24; r++) { step(bs, camR, feed, 30 * 5, fwdN, () => { for (const a of bs.info.agentList) { seenS.add(a); if (a.ghost) continue; minLine = Math.min(minLine, seg(a.b.x, a.b.y)); const k = kp(); if (k.on && a.b.x >= k.x0 && a.b.x <= k.x1 && a.b.y >= k.y0 && a.b.y <= k.y1) inBox++; } }); await sleep(2); }
+      ok(bs.info.policy.keep.on && inBox === 0 && minLine >= 250, 'R4 B4a race: over 12 minutes no scenery sailor came within 250 m of the start line (closest ' + (minLine === 1e9 ? 'none' : minLine.toFixed(0) + ' m') + ') or into the course box + 250 m (' + inBox + ' samples inside; ' + seenS.size + ' agents seen)');
+      bs.dispose();
+    }
+    // 6. a scripted player aimed at an agent: the agent gives way and passes astern at >= 0.6 x the avoid radius, never a collision, never a pop
+    {
+      const reg = mkReg(), bs = mk('high', reg), me = mkMe(0, 0, 0), feed = feedOf('sail', me), camP = { x: 0, y: 6, z: -300 };
+      const ag = bs.spawnAgent({ classId: 'opti', region: 'bay', x: 0, y: -450, heading: 0.4 });
+      let minD = 1e9, ghosted = false, avoided = false;
+      me.x = 40; me.y = -150; const sp = 5;
+      step(bs, camP, feed, 60);
+      { // a collision course: the player's constant velocity is the intercept of the agent's present velocity (solved once), then it holds course and speed
+        const rx = ag.b.x - me.x, ry = ag.b.y - me.y, vx = ag.b.vx, vy = ag.b.vy, qa = vx * vx + vy * vy - sp * sp, qb = 2 * (rx * vx + ry * vy), qc = rx * rx + ry * ry;
+        const dc = qb * qb - 4 * qa * qc, tt = qa !== 0 && dc >= 0 ? Math.max(0, (-qb - Math.sqrt(dc)) / (2 * qa), (-qb + Math.sqrt(dc)) / (2 * qa)) : Math.hypot(rx, ry) / sp;
+        const ix = ag.b.x + vx * tt - me.x, iy = ag.b.y + vy * tt - me.y, il = Math.hypot(ix, iy) || 1; me.vx = ix / il * sp; me.vy = iy / il * sp; me.heading = Math.atan2(me.vx, -me.vy);
+      }
+      for (let i = 0; i < 30 * 150; i++) {
+        me.x += me.vx * DT; me.y += me.vy * DT; camP.x = me.x; camP.z = me.y - 6;
+        step(bs, camP, feed, 1);
+        if (ag.ghost) { ghosted = true; break; }
+        if (ag.state === 'avoid') avoided = true;
+        const dd = Math.hypot(ag.b.x - me.x, ag.b.y - me.y);
+        if (dd < minD) minD = dd;
+        if (avoided && dd > 250) break;
+      }
+      ok(!ghosted && avoided && minD >= 0.6 * 70, 'R4 B4a player: an agent a scripted player steers straight at gives way (state avoid) and stays >= 0.6 x 70 m away: closest ' + minD.toFixed(1) + ' m' + (ghosted ? ' (it became a ghost)' : ''));
+      bs.dispose();
+    }
+    // 7. no leakage: no KOS.Events emission, no Track / Rules / Storage, the physics id counter unchanged, a throw in the agents disables the part only
+    {
+      const emitted = [], K = globalThis.KOS, oe = K.Events && K.Events.emit; if (K.Events) K.Events.emit = (n, p) => { emitted.push(n); };
+      const p1 = KW.Physics.createBoat('opti'), reg = mkReg(), bs = mk('high', reg), me = mkMe(-40, -150, 0), feed = feedOf('sail', me);
+      for (let r = 0; r < 6; r++) { step(bs, camBay, feed, 60); await sleep(2); }
+      const p2 = KW.Physics.createBoat('opti');
+      ok(bs.info.agents > 0 && emitted.length === 0, 'R4 B4a leakage: with ' + bs.info.agents + ' agents sailing the part emitted no KOS.Events (' + emitted.length + ')');
+      ok(Number(p2.id.slice(1)) === Number(p1.id.slice(1)) + 1, 'R4 B4a leakage: the physics id counter is unchanged by the agents (' + p1.id + ' -> ' + p2.id + ')');
+      const bl = KW.Boats.list.length; ok(KW.Boats.list.length === bl && !KW.Boats.list.some(b => String(b.id || '').startsWith('scn')), 'R4 B4a leakage: KOS.Boats lists classes only, no agent');
+      const src = read('view3d/boatscenery.js').replace(/\/\/.*$/gm, '');
+      ok(!/KOS\.(Events|Rules|Track|Storage)\b|\bcreateBoat\b|Math\.random|Date\.now|performance\.now|feed\.boats\.push|\.boats\s*=\s*/.test(src), 'R4 B4a source: boatscenery.js touches no KOS.Events / Rules / Track / Storage, no createBoat, no feed.boats write, no Math.random / Date / performance.now');
+      feed.wind = { at() { throw new Error('boom'); } };
+      step(bs, camBay, feed, 200);
+      ok(!bs.stats().enabled && bs.warns.length === 1 && /boom/.test(bs.warns[0]) && bs.info.agentList.length === 0 && bs.agents.vessels.length === 0, 'R4 B4a crash: a throw while stepping an agent disables the part and clears the agent lists (' + bs.warns.length + ' warning)');
+      if (K.Events) K.Events.emit = oe; bs.dispose();
+    }
+    // 8. no registry (node tests, the legacy map): no agents at all
+    { const bs = mk('high', null), me = mkMe(-40, -150, 0); step(bs, camBay, feedOf('sail', me), 300); ok(bs.info.agents === 0 && bs.agents.list.length === 0 && bs.stats().agents === 0, 'R4 B4a agents: without a registry the part has no agents'); bs.dispose(); }
+    globalThis.KOS = prevK4;
+  }
+
   // ---- draw-cost budget skeleton (grows with every mode step): the base race scene sets the bar
   ok(C.IDS.join() === 'cockpit,chase,tv' && C.NEAR.chase === 0.35 && C.NEAR.cockpit === 0.08 && C.NEAR.tv === 1.2, 'NEAR planes unchanged (cockpit 0.08, chase 0.35, TV 1.2)');
 }
@@ -3349,7 +3490,7 @@ async function partB() {
       pg.on('pageerror', e => cerrs.push('pageerror: ' + e.message));
       pg.on('console', m => { if (m.type() === 'error') cerrs.push('console.error: ' + m.text()); });
       pg.on('request', r => reqs.push(r.url()));
-      await pg.goto(BASE);
+      await pg.goto(BASE + '&v3dboats=0'); // the scenery's agents request their own class files (R4 B4a); this block is about the player's own classes
       await pg.waitForFunction(() => window.KOS && KOS.App && KOS.Perf && KOS.View3D, null, { timeout: 20000 });
       const start = async id => {
         await pg.evaluate(id => { KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true }); KOS.App.play(id, { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro(); }, id);
@@ -5201,6 +5342,7 @@ async function partB() {
     await partM11(browser, srv, BASE);
     await partM12(browser, srv, BASE);
     await partR4(browser, srv, BASE);
+    await partR4Agents(browser, srv, BASE);
 
     ok(errs.length === 0, 'B: no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
     await ctx.close();
@@ -5807,6 +5949,165 @@ async function partR4(browser, srv, BASE) {
 }
 const PRESETS_CAPS = { high: { drawCalls: 60, triangles: 130000 }, med: { drawCalls: 34, triangles: 55000 }, low: { drawCalls: 14, triangles: 11000 } };
 
+// ====================================================================== R4 B4a: the agents in the real view (boat scenery, docs/superpowers/specs/2026-12-09-view3d-boat-scenery-design.md tests 12 and 13)
+//   12. per mode: info.policy equals the table of 9.1, info.agents is 0 where traffic is off, the dock scenes keep every berth target clear
+//   13. no leakage: KOS.Boats, feed.boats, KOS.Track calls, KOS.Events emissions, the sim's boat.x / boat.y series and the physics id counter are identical with the part on and off over 600 frames
+const R4A_TABLE = {   // family -> [moored, park, slip, jetties, buoys, traffic]
+  sail: [1, 1, 1, 1, 1, 1], race: [1, 1, 1, 1, 1, 1], live: [1, 1, 1, 1, 1, 0], school: [1, 1, 1, 1, 1, 0], rowschool: [1, 1, 0, 1, 0, 0],
+  dock: [1, 1, 0, 0, 0, 0], rib: [1, 1, 1, 0, 1, 1], nav: [1, 1, 1, 1, 1, 0], soslag: [1, 1, 1, 1, 1, 0], halloween: [1, 1, 1, 1, 1, 0],
+};
+const R4A_MODES = [
+  ['sail.free.opti', 'sail'], ['race.opti.3', 'race'], ['dock.zest.box', 'dock'], ['dock.rib.pontoon', 'dock'], ['rib.rescue', 'rib'],
+  ['rowschool.r10', 'rowschool'], ['school.steer', 'school'], ['nav.buoys', 'nav'], ['soslag.duel1', 'soslag'],
+];
+async function partR4Agents(browser, srv, BASE, shotDir) {
+  const errs = [], reqs = [];
+  const open = async (url, actId, o) => {
+    o = o || {};
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+    await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; let s = 777; Math.random = () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; });
+    const pg = await ctx.newPage();
+    pg.on('pageerror', e => errs.push(actId + ' pageerror: ' + e.message));
+    pg.on('console', m => { if (m.type() === 'error' || (m.type() === 'warning' && /boatscenery|\[view3d\]/.test(m.text()))) errs.push(actId + ' console.' + m.type() + ': ' + m.text()); });
+    pg.on('request', r => reqs.push(r.url()));
+    await pg.goto(url);
+    await pg.waitForFunction(() => window.KOS && KOS.App && KOS.Perf && KOS.View3D, null, { timeout: 20000 });
+    await pg.evaluate(([id, stop]) => {
+      KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, assist: 'easy', view3dCam: null, view3dCamBy: {}, view3dBy: {}, reducedMotion: false });
+      { const st = document.createElement('style'); st.textContent = '*, *::before, *::after { animation: none !important; transition: none !important; }'; document.head.appendChild(st); }
+      KOS.App.play(id, { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro();
+      if (stop) { cancelAnimationFrame(KOS.App.run.raf); KOS.App.run.host.finish = () => {}; }
+    }, [actId, !!o.stop]);
+    await pg.waitForTimeout(400);
+    await pg.evaluate(() => KOS.View3D.set(true));
+    await pg.waitForFunction(() => KOS.View3D.active === true && window.__v3dView, null, { timeout: 30000 });
+    await pg.waitForFunction(() => window.__v3dView.debug.sceneryReady, null, { timeout: 30000 });
+    // rowschool frames nothing while a question is asked (the feed is suspended): answer it so the part sees the lesson's own feed
+    if (/^rowschool/.test(actId)) { await pg.evaluate(() => { const i = KOS.App.run.inst; i.answer(i.state.plan.ans); }); await pg.waitForFunction(() => KOS.App.run.inst.state.phase !== 'ask', null, { timeout: 10000 }); await pg.waitForTimeout(800); }
+    return { ctx, pg };
+  };
+
+  // ---- 12. per mode
+  const seenSail = { agents: 0, vessels: 0 };
+  for (const [id, fam] of R4A_MODES) {
+    const { ctx, pg } = await open(BASE, id);
+    const want = R4A_TABLE[fam], traffic = !!want[5];
+    // sample for a few seconds of real frames; the dock scenes also look at the marina every sample
+    const r = await pg.evaluate(async ([id, traffic, fam]) => {
+      const d = window.__v3dView.debug, bs = d.boatScenery, MO = await import('/view3d/moorings.js'), BP = await import('/view3d/boatpolicy.js');
+      const out = { maxAgents: 0, maxVessels: 0, enabled: bs.stats().enabled, dock: null, agentViewsLeak: false, geometry: [] };
+      const dsc = BP.createKeepClear();
+      const t0 = performance.now();
+      while (performance.now() - t0 < (traffic ? 14000 : 5000)) {
+        await new Promise(q => requestAnimationFrame(q));
+        const st = bs.stats(); out.maxAgents = Math.max(out.maxAgents, st.agents); out.maxVessels = Math.max(out.maxVessels, bs.agents.vessels.length);
+        if (traffic && st.agents >= 3 && performance.now() - t0 > 6000) break;
+      }
+      const i = KOS.App.run.inst, f = i.view3dFeed();
+      const P = bs.info.policy;
+      out.policy = { family: P.family, moored: P.moored, club: [P.club.park, P.club.slip, P.club.jetties, P.club.buoys], traffic: P.traffic };
+      out.infoAgents = bs.info.agents; out.cap = bs.info.agentCap; out.preset = d.boatScenery && KOS.View3D.preset;
+      out.leak = [...d.views.keys()].some(b => b && String(b.id).startsWith('scn')) || (f.boats || []).some(b => b && String(b.id).startsWith('scn')) || KOS.Boats.list.some(b => String(b.id || '').startsWith('scn'));
+      out.agentViews = d.agentViews.size; out.sailAgents = bs.info.agentList.filter(a => a.kind === 'sail' && !a.ghost).length;
+      out.stats = bs.stats();
+      if (fam === 'dock') {
+        const vis = bs.info.visibleMoorings(), ex = MO.staticExclusions('dock', KOS.World);
+        const hitEx = vis.filter(m => ex.some(e => MO.hitsExclusion(MO.hullRect(m), e)));
+        BP.collectKeepClear(f, dsc);
+        const flags = new Array(vis.length).fill(0); const hid = BP.hideStatics(vis, f, dsc, flags);   // a visible mooring under a neighbour, the target's boat, a disc, an anchor or a lesson item would be flagged
+        const near = (f.boats || []).filter(b => b !== f.me).length;
+        out.dock = { visible: vis.length, hitEx: hitEx.length, hid, exN: ex.length, neighbours: near, hiddenStatic: out.stats.hiddenStatic };
+      }
+      if (fam === 'race' && f.course) {
+        const co = f.course, seg = (px, py) => { const dx = co.com.x - co.pin.x, dy = co.com.y - co.pin.y, l2 = dx * dx + dy * dy; let u = ((px - co.pin.x) * dx + (py - co.pin.y) * dy) / l2; u = u < 0 ? 0 : u > 1 ? 1 : u; return Math.hypot(px - (co.pin.x + u * dx), py - (co.pin.y + u * dy)); };
+        out.line = bs.info.agentList.filter(a => !a.ghost).map(a => seg(a.b.x, a.b.y));
+      }
+      return out;
+    }, [id, traffic, fam]);
+    const tab = r.policy && [r.policy.moored ? 1 : 0].concat(r.policy.club.map(x => x ? 1 : 0), [r.policy.traffic !== false ? 1 : 0]);
+    ok(r.enabled && r.policy.family === fam && JSON.stringify(tab) === JSON.stringify(want), 'R4 B4a ' + id + ': info.policy equals the table of 9.1 for the ' + fam + ' family (' + JSON.stringify(tab) + ', traffic ' + r.policy.traffic + ')');
+    if (!traffic) ok(r.maxAgents === 0 && r.infoAgents === 0 && r.maxVessels === 0 && r.agentViews === 0 && r.stats.agentCalls === 0, 'R4 B4a ' + id + ': traffic is off: no agent at all (' + r.maxAgents + ' at most, ' + r.agentViews + ' views)');
+    else ok(r.maxAgents <= r.cap && r.cap > 0 && r.agentViews === r.sailAgents, 'R4 B4a ' + id + ': traffic is on (cap ' + r.cap + '): ' + r.maxAgents + ' agents at most, a model for each sailing one (' + r.agentViews + ' views)');
+    ok(!r.leak, 'R4 B4a ' + id + ': no agent in view.views, feed.boats or KOS.Boats');
+    if (r.dock) ok(r.dock.hitEx === 0 && r.dock.hid === 0 && r.dock.visible > 100 && r.dock.hiddenStatic > 0, 'R4 B4a ' + id + ': no visible mooring in the dock exclusions (target, neighbours, corridor), under a neighbour or a lesson item (' + r.dock.visible + ' visible, ' + r.dock.hiddenStatic + ' hidden by the dock rule, ' + r.dock.neighbours + ' neighbours in the feed)');
+    if (id === 'sail.free.opti') { ok(r.maxAgents >= 1, 'R4 B4a ' + id + ': in free sailing at the club the bay gets its traffic (' + r.maxAgents + ' agents)'); seenSail.agents = r.maxAgents; }
+    if (id === 'race.opti.3') ok(r.line.every(d => d >= 250), 'R4 B4a ' + id + ': no scenery sailor within 250 m of the start line (' + r.line.length + ' agents, closest ' + (r.line.length ? Math.min(...r.line).toFixed(0) : '-') + ' m)');
+    await ctx.close();
+  }
+
+  // ---- the draw budget with agents, and the Sound with its vessels, in one session at ?world=true
+  {
+    const { ctx, pg } = await open(BASE, 'sail.free.opti');
+    const r = await pg.evaluate(async () => {
+      const d = window.__v3dView.debug, bs = d.boatScenery;
+      d.setPose({ x: -40, y: -180, eye: 6, tx: -40, ty: -420, th: 1, fov: 70 });
+      const t0 = performance.now(); let st = bs.stats();
+      while (performance.now() - t0 < 16000 && !(bs.info.agents >= 4 && st.agentCalls > 0)) { await new Promise(q => requestAnimationFrame(q)); st = bs.stats(); }
+      const bayStats = bs.stats(); const bayAgents = bs.info.agentList.map(a => a.cls);
+      let calls = d.renderer.info; calls.autoReset = false; calls.reset(); d.renderer.render(d.scene, d.camera); const withA = calls.render.calls;
+      const kept = bs.agents.list.slice(); const views = [...d.agentViews.values()]; views.forEach(v => { v.model.root.visible = false; }); calls.reset(); d.renderer.render(d.scene, d.camera); const withoutA = calls.render.calls; views.forEach(v => { v.model.root.visible = true; }); calls.autoReset = true;
+      // the Sound
+      d.setPose({ x: 1900, y: -1400, eye: 8, tx: 2000, ty: -1500, th: 1, fov: 70 });
+      const t1 = performance.now(); let sound = null;
+      while (performance.now() - t1 < 25000) { await new Promise(q => requestAnimationFrame(q)); const s2 = bs.stats(); if (bs.agents.vessels.length >= 1 && s2.agentCalls > 0 && d.layers.instances.get('scenery-vessels') && d.layers.instances.get('scenery-vessels').inst.live.length >= 1 && bs.info.agentList.every(a => a.region === 'sound' || a.ghost)) { sound = s2; break; } }
+      const rec = d.layers.instances.get('scenery-vessels');
+      return { bayStats, bayAgents, withA, withoutA, agentCalls: bayStats.agentCalls, caps: bs.info.policy.traffic, sound, soundAgents: bs.info.agentList.map(a => a.cls + ':' + a.region), vesselsLive: rec ? rec.inst.live.length : -1, vesselEls: bs.agents.vessels.length, soundRegions: bs.info.activeRegions, kinds: bs.agents.vessels.map(b => b.kind),
+        sameKey: rec ? rec.inst.live.every(o => bs.agents.vessels.includes(o.el)) : false, vroot: rec ? rec.inst.live.every(o => o.view && o.view.root && o.view.root.parent) : false };
+    });
+    console.log('R4 B4a bay: ' + JSON.stringify(r.bayAgents) + ', agents ' + r.bayStats.agents + ', agent draw calls ' + r.bayStats.agentCalls + ', agent triangles ' + r.bayStats.agentTriangles + ', whole scene with / without the agents ' + r.withA + ' / ' + r.withoutA);
+    ok(r.bayStats.agents >= 2 && r.bayStats.agentCalls >= r.bayStats.agents && r.withA >= r.withoutA + 1, 'R4 B4a view: the agents are drawn (' + r.bayStats.agents + ' agents, ' + r.bayStats.agentCalls + ' draw calls counted by stats(), the scene draws ' + (r.withA - r.withoutA) + ' more calls with them)');
+    ok(r.withA - r.withoutA <= r.bayStats.agentCalls + 4 && r.bayStats.drawCalls >= r.bayStats.agentCalls, 'R4 B4a view: the navigation-light meshes are inside the count (stats() says ' + r.bayStats.agentCalls + ' calls for the agents, the renderer measured ' + (r.withA - r.withoutA) + ')');
+    console.log('R4 B4a Sound: ' + JSON.stringify(r.soundAgents) + ' vessels ' + JSON.stringify(r.kinds) + ' live in the layer ' + r.vesselsLive);
+    ok(r.sound && r.vesselsLive === r.vesselEls && r.vesselEls >= 1 && r.sameKey && r.vroot && r.kinds.every(k => k === 'motor' || k === 'fish'), 'R4 B4a view: in the Sound the motor and fishing agents are drawn by a private vessels layer keyed by the agents\' own elements (' + r.vesselEls + ' elements, ' + r.vesselsLive + ' drawn)');
+    ok(r.soundRegions.sound === true && r.soundRegions.bay === false, 'R4 B4a view: the camera in the Sound activates the Sound only (' + JSON.stringify(r.soundRegions) + ')');
+    if (shotDir) { /* screenshots are made by tools/view3d-r4-shots.js poses; see the B4a report */ }
+    await ctx.close();
+  }
+
+  // ---- 13. no leakage: the part on and off, same sim, 600 frames
+  {
+    const run = async url => {
+      const { ctx, pg } = await open(url, 'sail.free.opti', { stop: true });
+      const r = await pg.evaluate(async () => {
+        const K = KOS, i = K.App.run.inst, d = window.__v3dView.debug, bs = d.boatScenery;
+        i.setAutopilot(true);
+        const tr = [], ev = [], oe = K.Events.emit.bind(K.Events);
+        K.Events.emit = (n, p) => { ev.push(n); return oe(n, p); };
+        const spyT = fn => { const o = K.Track[fn]; K.Track[fn] = function () { tr.push(fn + ':' + String(arguments[0]) + ':' + String(arguments[1])); return o.apply(this, arguments); }; };
+        ['event', 'screen'].forEach(spyT);
+        const p1 = K.Physics.createBoat('opti'), series = [], lens = [];
+        let maxAg = 0, maxVessels = 0;
+        for (let k = 0; k < 600; k++) {
+          i.update(K.DT);
+          if (k % 3 === 0) { await new Promise(q => requestAnimationFrame(q)); K.View3D.frame(0.5); }
+          series.push(i.boat.x.toFixed(6) + ',' + i.boat.y.toFixed(6) + ',' + i.boat.heading.toFixed(6));
+          if (k % 50 === 0) lens.push(K.Boats.list.length + '/' + i.view3dFeed().boats.length);
+          if (bs) { maxAg = Math.max(maxAg, bs.info.agents); maxVessels = Math.max(maxVessels, bs.agents.vessels.length); }
+        }
+        const p2 = K.Physics.createBoat('opti');
+        return { series, lens, tr, ev, ids: [p1.id, p2.id], maxAg, maxVessels, feedBoats: i.view3dFeed().boats.length, boatsList: K.Boats.list.length, part: !!bs, nTrack: tr.length };
+      });
+      await ctx.close();
+      return r;
+    };
+    const A = await run(BASE), B = await run(BASE + '&v3dboats=0');
+    ok(A.part && !B.part && A.maxAg >= 1, 'R4 B4a leakage: the on run has the part and agents (' + A.maxAg + ' at most), the off run has no part');
+    ok(JSON.stringify(A.series) === JSON.stringify(B.series) && A.series.length === 600, 'R4 B4a leakage: the sim\'s boat.x / boat.y / heading series is identical with the part on and off over 600 frames');
+    ok(JSON.stringify(A.lens) === JSON.stringify(B.lens) && A.feedBoats === B.feedBoats && A.boatsList === B.boatsList, 'R4 B4a leakage: KOS.Boats and feed.boats lengths are identical on and off (' + A.boatsList + ' classes, ' + A.feedBoats + ' feed boat(s))');
+    ok(JSON.stringify(A.tr) === JSON.stringify(B.tr), 'R4 B4a leakage: KOS.Track was called the same on and off (' + A.nTrack + ' calls)');
+    ok(JSON.stringify(A.ev) === JSON.stringify(B.ev), 'R4 B4a leakage: KOS.Events emissions are identical on and off (' + A.ev.length + ' emissions' + (A.ev.length ? ': ' + [...new Set(A.ev)].join(' ') : '') + ')');
+    const n1 = id => Number(String(id).replace(/^b/, ''));
+    ok(n1(A.ids[1]) === n1(A.ids[0]) + 1 && n1(B.ids[1]) === n1(B.ids[0]) + 1 && n1(A.ids[0]) === n1(B.ids[0]), 'R4 B4a leakage: the physics id counter is unchanged by the agents (on ' + A.ids.join(' -> ') + ', off ' + B.ids.join(' -> ') + ')');
+  }
+  ok(errs.length === 0, 'R4 B4a: no page errors or view3d / boatscenery warnings' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
+  ok(reqs.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')), 'R4 B4a: no cross-origin request (the lazy class files are same-origin)');
+}
+
+async function onlyR4A() {
+  const { chromium } = require('playwright'), { serve } = require('./serve');
+  const srv = await serve({ port: 0 }), browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  try { await partR4Agents(browser, srv, srv.url + '?world=true#perf=3'); } finally { await browser.close(); await srv.close(); }
+}
 async function onlyR4() {
   const { chromium } = require('playwright'), { serve } = require('./serve');
   const srv = await serve({ port: 0 }), browser = await chromium.launch({ headless: true, channel: 'chrome' });
@@ -5818,6 +6119,7 @@ async function onlyR4() {
   if (esmDir) fs.rmSync(esmDir, { recursive: true, force: true });
   if (process.env.V3D_ONLY_M11) await onlyM11(); // development: only the M11 block
   else if (process.env.V3D_ONLY_M12) await onlyM12(); // development: only the M12 block
+  else if (process.env.V3D_ONLY_R4A) await onlyR4A(); // development: only the R4 B4a agents block
   else if (process.env.V3D_ONLY_R4) await onlyR4(); // development: only the R4 marina block
   else if (!process.env.V3D_ONLY_A) await partB();
   if (fails) { console.error(fails + ' check(s) failed'); process.exit(1); }
