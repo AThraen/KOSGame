@@ -510,7 +510,7 @@ function build(o, warn) {
     if (me && playerDisc >= 0) { discs[playerDisc].x = me.x; discs[playerDisc].y = me.y; }
     if (me && !me.hidden && playerDisc >= 0) { plr.x = me.x; plr.y = me.y; plr.vx = me.vx || 0; plr.vy = me.vy || 0; plr.r = discs[playerDisc].r; env.player = plr; } else env.player = null;
     env.nOthers = AGL.length;
-    for (let i = 0; i < AGL.length; i++) { const a = AGL[i]; env.regionActive = act[a.region]; BL.stepAgent(a, d, env); }
+    for (let i = 0; i < AGL.length; i++) { const a = AGL[i]; env.regionActive = act[a.region]; BL.stepAgent(a, d, env); if (a.ghost && a.kind === 'vessel') { const k = VES.indexOf(a.b); if (k >= 0) VES.splice(k, 1); } }   // a ghosted vessel leaves the vessels layer at once (a sailing agent is hidden the same way)
     const cap = Math.min(agentCap, B.agents.max);
     for (let i = AGL.length - 1; i >= 0; i--) { const a = AGL[i]; env.regionActive = act[a.region]; if (BL.shouldDespawn(a, env, preset.id, i, cap)) removeAgent(i); }
     env.regionActive = true;

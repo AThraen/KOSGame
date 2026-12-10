@@ -196,7 +196,7 @@ export function build(_THREE, opts) {
       root.position.y += 0.05 * planeK;
       head.y = ROW.eye.h0[1] + 0.1 * planeK;
       if (low) { if (!isPlayer) sailor.setLod(3); return; }
-      { const lv = lodFor(ctx.dist || 0, ctx.quality, isPlayer); sailor.setLod(lv); sailor.mesh.castShadow = !!(ctx.quality && ctx.quality.shadows); }
+      { const lv = !isPlayer && ctx.quality.crew === false ? 3 : lodFor(ctx.dist || 0, ctx.quality, isPlayer); sailor.setLod(lv); sailor.mesh.castShadow = !!(ctx.quality && ctx.quality.shadows); }
       helm.pose(b, dt, st);
       thr += ((b.throttle || 0) - thr) * (1 - Math.exp(-dt / 0.12));
       // engine: tilts up in reverse, trims out a little when planing; the propeller turns with the throttle

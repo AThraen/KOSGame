@@ -6099,6 +6099,33 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
     const n1 = id => Number(String(id).replace(/^b/, ''));
     ok(n1(A.ids[1]) === n1(A.ids[0]) + 1 && n1(B.ids[1]) === n1(B.ids[0]) + 1 && n1(A.ids[0]) === n1(B.ids[0]), 'R4 B4a leakage: the physics id counter is unchanged by the agents (on ' + A.ids.join(' -> ') + ', off ' + B.ids.join(' -> ') + ')');
   }
+  // ---- 14. review fixes: the agents are the full hull and rig without a crew (the low model only far away or at the low preset); the lazy files of the default page; a ghosted vessel leaves the layer
+  for (const q of ['high', 'low']) {
+    const { ctx, pg } = await open(BASE + '&v3dq=' + q, 'sail.free.opti');
+    const r = await pg.evaluate(async () => {
+      const d = window.__v3dView.debug, bs = d.boatScenery, C = { x: 80, y: -380 };
+      const reg = await import('/view3d/boats/registry.js'); await reg.preload(['opti', 'zest', 'feva']);
+      const fr = async n => { for (let k = 0; k < n; k++) { await new Promise(q => requestAnimationFrame(q)); } };
+      d.setPose({ x: C.x, y: C.y + 30, eye: 2.4, tx: C.x, ty: C.y - 50, th: 0, fov: 62 });
+      bs.spawnAgent({ classId: 'opti', region: 'bay', x: C.x - 12, y: C.y - 10, heading: 0.5 }); bs.spawnAgent({ classId: 'zest', region: 'bay', x: C.x + 15, y: C.y - 14, heading: 2.0 });
+      await fr(40);
+      const read = () => bs.info.agentList.filter(a => a.kind === 'sail' && !a.ghost && a.view).map(a => { const sg = a.view.info && (a.view.info.sailor || (a.view.info.sailors && a.view.info.sailors[0])); return { cls: a.cls, lod: !!a.view.lod, sailorShown: !!(sg && sg.group && sg.group.visible), dist: Math.hypot(a.b.x - d.camera.position.x, a.b.y - d.camera.position.z) }; });
+      const near = read();
+      d.setPose({ x: C.x, y: C.y + 400, eye: 2.4, tx: C.x, ty: C.y, th: 0, fov: 62 }); await fr(40);
+      return { near, far: read() };
+    });
+    ok(r.near.length >= 1 && r.near.every(a => a.dist < 120 && !a.sailorShown && (q === 'low' ? a.lod : !a.lod)), 'R4 B4a review (' + q + '): agents close to the camera show ' + (q === 'low' ? 'the low model' : 'the full hull and rig') + ' and no sailor (' + JSON.stringify(r.near) + ')');
+    if (q === 'high') ok(r.far.length >= 1 && r.far.every(a => a.dist > 200 ? a.lod : true), 'R4 B4a review (high): beyond the agent lod2 distance the low model takes over (' + JSON.stringify(r.far) + ')');
+    await ctx.close();
+  }
+  {
+    const n0 = reqs.length;
+    const { ctx, pg } = await open(BASE, 'school.steer');
+    await pg.waitForTimeout(2500);
+    const mine = reqs.slice(n0).filter(u => u.includes('/view3d/boats/')).map(u => u.split('?')[0].split('/').pop());
+    ok(pg && ['tera.js', 'ilca.js', 'feva.js', 'skiff29.js', 'hboat.js', 'j70.js'].every(o => !mine.includes(o)), 'R4 B4a review: a school mode with traffic off requests no class file but its own on the default page (' + mine.join(',') + ')');
+    await ctx.close();
+  }
   ok(errs.length === 0, 'R4 B4a: no page errors or view3d / boatscenery warnings' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   ok(reqs.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')), 'R4 B4a: no cross-origin request (the lazy class files are same-origin)');
 }

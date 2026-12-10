@@ -1,0 +1,40 @@
+// Round 4 B4a shots (developer aid, not part of the suite): the scenery's agents (no crews) per class at 15 m, 40 m and 120 m, an Optimist training line and the bay.
+// The frames are read from the view's canvas (no HUD, no coach dialog). Output: <outDir>/r4-b4a-<name>.jpg. usage: node tools/view3d-b4a-shots.js [outDir] [preset]
+const path = require('path'), fs = require('fs');
+const ROOT = path.resolve(__dirname, '..');
+const OUT = process.argv[2] || path.join(ROOT, 'docs', 'superpowers', 'specs', 'view3d-shots'), PRESET = process.argv[3] || 'high';
+(async () => {
+  const { chromium } = require('playwright'), { serve } = require('./serve');
+  const srv = await serve({ port: 0 }), browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  fs.mkdirSync(OUT, { recursive: true });
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+  const page = await ctx.newPage();
+  page.on('pageerror', e => console.error('pageerror', e.message));
+  await page.goto(srv.url + '?world=true#perf=3&v3dq=' + PRESET);
+  await page.waitForFunction(() => window.KOS && KOS.App && KOS.View3D, null, { timeout: 20000 });
+  await page.evaluate(() => { KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true }); KOS.App.play('sail.free.opti', { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro(); });
+  await page.waitForTimeout(500);
+  await page.click('.kc [data-btn="view3d"]');
+  await page.waitForFunction(() => KOS.View3D.active && window.__v3dView && window.__v3dView.debug.sceneryReady, null, { timeout: 40000 });
+  await page.evaluate(async () => { const m = await import('./view3d/boats/registry.js'); await m.preload(['opti', 'zest', 'feva', 'ilca', 'hboat', 'j70']); });
+  await page.waitForTimeout(3000);
+  const C = { x: 80, y: -380 };
+  await page.evaluate(async C => {
+    const d = window.__v3dView.debug, bs = d.boatScenery, BL = await import('./view3d/boatlife.js');
+    d.setPose({ x: C.x, y: C.y + 30, eye: 2.4, tx: C.x, ty: C.y - 50, th: 0, fov: 62 });
+    [['opti', -20, -40, 0.5], ['zest', 30, -60, 2.0], ['feva', -50, -90, -1.2], ['ilca', 60, -110, 1.0], ['hboat', -10, -150, 2.6], ['j70', 100, -170, 1.5]].forEach(([c, dx, dy, h]) => bs.spawnAgent({ classId: c, region: 'bay', x: C.x + dx, y: C.y + dy, heading: h }));
+    BL.createGroup({ classId: 'opti', region: 'bay', n: 800, x: C.x + 120, y: C.y - 20, heading: 1.2 }, 2).forEach(a => bs.agents.list.push(a));
+  }, C);
+  await page.waitForTimeout(9000);
+  const snap = async name => { const url = await page.evaluate(() => { window.__v3dView.frame(0.5); return document.getElementById('view3d-canvas').toDataURL('image/jpeg', 0.9); }); fs.writeFileSync(path.join(OUT, 'r4-b4a-' + name + '.jpg'), Buffer.from(url.split(',')[1], 'base64')); console.log('r4-b4a-' + name); };
+  const pose = (id, off, dist) => page.evaluate(({ id, off, dist }) => { const d = window.__v3dView.debug, ag = d.boatScenery.info.agentList.find(x => x.id === id); if (!ag) return false; const b = ag.b, ang = b.heading + off; d.setPose({ x: b.x + Math.sin(ang) * dist, y: b.y - Math.cos(ang) * dist, eye: dist < 30 ? 2.6 : 3.5, tx: b.x, ty: b.y, th: 0.8, fov: dist > 80 ? 40 : 55 }); window.__v3dView.frame(0.1); return true; }, { id, off, dist });
+  const all = await page.evaluate(() => window.__v3dView.debug.boatScenery.info.agentList.filter(a => a.kind === 'sail').map(a => [a.id, a.cls, !!a.leader || !!a.group]));
+  console.log(JSON.stringify(all));
+  const done = {};
+  for (const [id, cls] of all) { if (done[cls]) continue; done[cls] = 1; for (const dist of [15, 40, 120]) { await pose(id, 1.2, dist); await pose(id, 1.2, dist); await snap(cls + '-' + dist); } }
+  // the training line: the leader with its followers from 35 m
+  const lead = all.find(a => a[2]); if (lead) { await pose(lead[0], 0.9, 45); await pose(lead[0], 0.9, 45); await snap('opti-line-45'); }
+  await page.evaluate(C => window.__v3dView.debug.setPose({ x: C.x, y: C.y + 60, eye: 3, tx: C.x + 20, ty: C.y - 80, th: 0.4, fov: 70 }), C); await page.waitForTimeout(300); await snap('bay');
+  await browser.close(); await srv.close();
+})().catch(e => { console.error(e); process.exit(1); });

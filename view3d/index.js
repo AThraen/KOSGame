@@ -247,10 +247,10 @@ export function create(host, feed, opts) {
     if (v.wake) v.wake.update(dt, t, { x: b.x, z: b.y, heading: b.heading, speed: sp, sternX: b.x - fx * len / 2, sternZ: b.y - fy * len / 2, size: 1 + 0.6 * planeK, wash: thr > 0.02 ? Math.min(1, 0.3 + thr) : 0 });
     if (v.spray) v.spray.update(dt, { white: waves.sample(b.x + fx * len / 2, b.y + fy * len / 2, seaOut).white, bowX: b.x + fx * len / 2, bowY: m.pose.heave + (rib ? 0.3 : 0.15), bowZ: b.y + fy * len / 2, fwdX: fx, fwdZ: fy, rx: -fy, rz: fx, speed: sp, slam: Math.min(1, m.slam), spread: rib ? 0.62 : 0.4, back: rib ? 0.9 : 0 });
   }
-  // the scenery's agents (boat scenery B4a): sailing agents get a model through the private view map, motor / fish agents go to the vessels layer (agentLayers). Crewless first version: the model's own low model
-  // (sailors lod 0 and the low detail), the crews and their LOD come in B4b. Wake and spray near the camera only.
+  // the scenery's agents (boat scenery B4a): sailing agents get a model through the private view map, motor / fish agents go to the vessels layer (agentLayers). Crewless first version: the full hull and rig (quality.crew false hides the sailors; the low model only beyond the sailor lod2 distance or at the low preset)
+  // the crews and their LOD come in B4b. Wake and spray near the camera only.
   function agentQuality() {
-    if (agQualFor !== preset) { agQualFor = preset; agQual = Object.assign({}, preset, { aiDetail: 'low', sailors: { lod0: 0, lod1: 0, lod2: 0 } }); }
+    if (agQualFor !== preset) { agQualFor = preset; agQual = Object.assign({}, preset, { crew: false }); }
     return agQual;
   }
   const agOpt = { q: null, wake: false };

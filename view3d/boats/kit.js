@@ -5,7 +5,7 @@
 //   kite(kind, areaM2, opts)     spinnaker / gennaker cloth patch (packed, full, collapsing)
 //   crewFigure(opts)             an articulated figure (hips, torso, head, arms, legs) posed from rig.createBodyPoser points
 //   numberTexture(text, ...)     the sail-number canvas texture (class letters + number, optional window panel); null when there is no DOM (node tests)
-//   lowModel(spec)               hull box + one sail triangle (13 triangles) for far AI boats
+//   lowModel(spec)               (boats/lowmodel.js) lit hull with a pointed bow, a mast line and one sail triangle for far AI boats
 //   buildPerson(kit, kind, opts)  (M4) a low-poly figure for the people layer: swimmer, coach, mob dummy, SUP, flamingo float, dock-hand
 //   makeMaterials(colors)        one material set per model (so ghosting one boat never touches another)
 //   buildDinghy(opts, M)         the builder every class model shares: tera/ilca (una rig), zest, feva (main + jib, crew figures, gennaker), 29er (trapeze, turtle), hboat, j70 (fin keel, coachroof,
@@ -13,6 +13,7 @@
 //   railBody(o) trapezePose(...) prism(...) finKeel(...) railBox(...)   keelboat and crew helpers (M3)
 // Boat-local frame: origin mid-hull on the waterline, -Z = bow, +X = starboard, +Y = up.
 import * as THREE from '../vendor/three.module.min.js';
+import { lowModel } from './lowmodel.js';
 import { stretch, hullPose, sailState, createCockpitBody, createBodyPoser, shoulderHand } from '../rig.js';
 import { createSailor, looksFor, poseAnchors, newAnchors, newTargets, newPoseState, helmHike, railSit, crewSide, crossing, trapeze, bowHoist, floating, waveCoupling, lodFor, beyondCrew } from '../sailors/index.js';
 
@@ -385,20 +386,8 @@ export function crewFigure(o) {
 }
 
 // ------------------------------------------------------------------ low model
-/** Hull box and one sail triangle for far AI boats: 13 triangles. spec = { L, B, color, sailH, sailLen, mastZ }. userData.pivot rotates with the boom. */
-export function lowModel(spec) {
-  const g = new THREE.Group();
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(spec.B * 0.88, spec.hullH || 0.3, spec.L), new THREE.MeshLambertMaterial({ color: spec.color }));
-  hull.position.y = spec.hullH ? spec.hullH / 2 - 0.05 : 0.12; g.add(hull);
-  const sg = new THREE.BufferGeometry();
-  sg.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.7, 0, 0, spec.sailH, 0, 0, 0.7, spec.sailLen], 3));
-  sg.computeVertexNormals();
-  const pivot = new THREE.Group(); pivot.position.set(0, 0, spec.mastZ);
-  pivot.add(new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: 0xf2f2ea, side: THREE.DoubleSide })));
-  g.add(pivot);
-  g.userData.pivot = pivot;
-  return g;
-}
+// the low model lives in lowmodel.js (the Optimist uses it without loading this file)
+export { lowModel };
 
 // ------------------------------------------------------------------ keelboat parts (M3)
 /** A tapered block (the coachroof): width wb x length lb at the bottom, wt x lt at the top, height h; centred on x = 0, z = 0, base at y = 0. Flat shaded. */
@@ -865,7 +854,7 @@ export function buildDinghy(opts, M) {
       if (low !== view.lod) { view.lod = low; lod.visible = low; boat.visible = !low; }
       if (low) { lod.userData.pivot.rotation.y = b.boom || 0; for (const sl of sailors) sl.setLod(3); return; }
       const t = ctx.t;
-      if (sailors.length) { const lv = lodFor(ctx.dist || 0, ctx.quality, false), sh = !!(ctx.quality && ctx.quality.shadows); for (const sl of sailors) { sl.setLod(lv); sl.mesh.castShadow = sh; } }
+      if (sailors.length) { const lv = ctx.quality.crew === false ? 3 : lodFor(ctx.dist || 0, ctx.quality, false), sh = !!(ctx.quality && ctx.quality.shadows); for (const sl of sailors) { sl.setLod(lv); sl.mesh.castShadow = sh; } }
       if (cockpit) {
         const sp = cockpit.pose(b, dt, hull); head.copy(sp.head); lastPose = sp;
         const st = updateRig(b, t, { sheet: sp.sheetHand });

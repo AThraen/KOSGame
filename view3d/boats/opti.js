@@ -9,6 +9,7 @@
 // The hull pose is visual only (waves.height); the sail follows the physics boom / awa / aws (rig.js sailState).
 import * as THREE from '../vendor/three.module.min.js';
 import { stretch, hullPose, sailState, createCockpitBody, createSailorBody, OPTI_BODY } from '../rig.js';
+import { lowModel as kitLow } from './lowmodel.js';
 import { looksFor, helmHike, lodFor, beyondCrew } from '../sailors/index.js';
 
 export const OPTI = {
@@ -342,20 +343,8 @@ export function buildOptimist({ sailNo = 1234, accent = '#1f5fbf', hull = '#ffff
 export const dims = { length: 2.31, beam: 1.13 };
 const SWAMP_TINT = new THREE.Color(0x2f8fd0), layB = {};
 
-/** The low model for AI boats far away (and for every AI boat at the 'low' preset): a flat hull and one sail, 12 triangles. */
-function lowModel(color) {
-  const g = new THREE.Group();
-  const hull = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.3, 2.31), new THREE.MeshLambertMaterial({ color }));
-  hull.position.y = 0.12; g.add(hull);
-  const sg = new THREE.BufferGeometry();
-  sg.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.7, 0, 0, 2.3, 0, 0, 0.7, 1.9], 3));
-  sg.computeVertexNormals();
-  const pivot = new THREE.Group(); pivot.position.set(0, 0, -0.8);
-  pivot.add(new THREE.Mesh(sg, new THREE.MeshBasicMaterial({ color: 0xf2f2ea, side: THREE.DoubleSide })));
-  g.add(pivot);
-  g.userData.pivot = pivot;
-  return g;
-}
+/** The low model for AI boats far away (and for every AI boat at the 'low' preset): the shared kit low model (pointed bow, mast, one sail). */
+function lowModel(color) { return kitLow({ L: 2.31, B: 1.13, color, sailH: 2.3, sailLen: 1.9, mastZ: -0.8, hullH: 0.3 }); }
 
 /** build(THREE, opts) -> BoatView. opts: { boat: the physics boat (colors.hull, sailNo), isPlayer, detail: 'full'|'low' }. */
 export function build(_THREE, opts) {
@@ -414,7 +403,7 @@ export function build(_THREE, opts) {
       if (low !== view.lod) { view.lod = low; lod.visible = low; full.boat.visible = !low; }
       if (low) { lod.userData.pivot.rotation.y = b.boom || 0; if (!isPlayer) sailor.setLod(3); return; } // 12 triangles: the boom angle is all it shows
       const t = ctx.t;
-      if (!isPlayer) { const lv = lodFor(ctx.dist || 0, ctx.quality, false); sailor.setLod(lv); sailor.mesh.castShadow = !!(ctx.quality && ctx.quality.shadows); }
+      if (!isPlayer) { const lv = ctx.quality.crew === false ? 3 : lodFor(ctx.dist || 0, ctx.quality, false); sailor.setLod(lv); sailor.mesh.castShadow = !!(ctx.quality && ctx.quality.shadows); }
       const sp = body.pose(b, dt, st);
       if (cockpit) head.copy(sp.head);
       full.updateSail(sailState(b), t, { sheet: sp.sheetHand });
