@@ -2193,6 +2193,105 @@ async function partA() {
     const end = S.cacheStats(); ok(end.materialRefs === base.materialRefs && end.geometryRefs === base.geometryRefs, 'R8a / R8b: no sailor reference is left behind');
   }
 
+  // ---- R4 boat scenery A: moorings (baked slots, seeded placement, static exclusions) - docs/superpowers/specs/2026-12-09-view3d-boat-scenery-design.md, 5 and 14 (tests 1, 2, 5, 6)
+  {
+    const MO = await loadEsm('view3d/moorings.js');
+    const KW = require('./harness').load(); KW.World.use('true');
+    const W = KW.World, G = W.global, venue = W.get(W.ids[0]);
+    const D2R = Math.PI / 180;
+    const pip = (x, y, ring) => { let c = false; for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) { const a = ring[i], b = ring[j]; if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c; } return c; };
+    const corners = r => { const c = Math.cos(r.rot), s = Math.sin(r.rot), out = []; for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [1, 0], [0, 1], [-1, 0], [0, 0]]) out.push([r.x + u * r.hx * c - v * r.hy * s, r.y + u * r.hx * s + v * r.hy * c]); return out; };
+
+    // 1. baked == fresh derivation; counts; M5-L equals the jetty's box slots; water, depth, no pier overlap, no slot overlap; off on the legacy map
+    const fresh = MO.deriveSlots(W);
+    const baked = JSON.parse(read('view3d/data/scenery-true.json')).marinaSlots;
+    ok(JSON.stringify(baked) === JSON.stringify(fresh) && fresh.length > 0, 'R4 A1: the baked marinaSlots equal a fresh deriveSlots over the committed world-true.js (' + fresh.length + ' rows)');
+    const slots = MO.slotsFromBaked(baked), box = slots.filter(s => s.kind === 'box'), along = slots.filter(s => s.kind === 'alongside');
+    console.log('R4 A: marina slots ' + slots.length + ' = ' + box.length + ' box (' + [...new Set(box.map(s => s.row))].map(r => r + ' ' + box.filter(s => s.row === r).length).join(', ') + ') + ' + along.length + ' alongside (' + (JSON.stringify(baked).length / 1024).toFixed(1) + ' KB baked)');
+    ok(box.length >= 60 && along.length > 0 && along.length <= 24, 'R4 A1: at least 60 box slots (' + box.length + '), at most 24 alongside slots (' + along.length + ')');
+    const m5 = G.jetties.find(j => j.id === 'M5'), m5l = box.filter(s => s.row === 'M5-L');
+    ok(m5l.length === 19 && m5l.length === m5.box.slots.length && m5l.every((s, i) => Math.abs(s.s - m5.box.slots[i]) <= 0.2), 'R4 A1: M5-L has exactly 19 slots and every s equals jetties[M5].box.slots within 0.2 m (' + m5l.map(s => s.s).join(' ') + ')');
+    ok(box.every((s, i) => s.id === s.row + ':' + s.i) && slots.every(s => s.hostId && Math.abs(Math.hypot(s.ax, s.ay) - 1) < 1e-3) && box.every(s => s.gap >= 3.5 - 0.8 && s.depth > 5), 'R4 A1: slot records are well formed (ids, unit axes, gaps, depths)');
+    let wet = true, deep = true, free = true, bad = '';
+    for (const s of slots) {
+      const r = MO.slotRect(s);
+      for (const [x, y] of corners(r)) {
+        if (W.isLand(venue, x, y)) { wet = false; bad = s.id; }
+        if (W.depthAt(venue, x, y) < 1.8) { deep = false; bad = s.id; }
+        for (const p of G.piers) if (!(s.kind === 'box' && p.id === s.hostId)) if (pip(x, y, p)) { free = false; bad = s.id + ' in ' + p.id; }
+      }
+    }
+    ok(wet && deep && free, 'R4 A1: every slot rectangle is water at 9 points, at least 1.8 m deep and inside no other pier polygon' + (bad ? ' (' + bad + ')' : ''));
+    let overlaps = 0; const rects = slots.map(MO.slotRect);
+    for (let i = 0; i < slots.length; i++) for (let j = i + 1; j < slots.length; j++) if (MO.rectsIntersect(rects[i], rects[j])) overlaps++;
+    ok(overlaps === 0, 'R4 A1: no two slot rectangles overlap (' + overlaps + ')');
+    const KL = KW, prevVariant = W.variant;   // the harness is a singleton: switch to the legacy map for this one check and back
+    KL.World.use('legacy');
+    const legacyOff = KL.World.variant === 'legacy' && MO.deriveSlots(KL.World).length === 0 && MO.staticExclusions('dock', KL.World).length === 0 && MO.dockStagePoints(KL.World).length === 0;
+    KL.World.use(prevVariant);
+    ok(legacyOff, 'R4 A1: the part is off on the legacy map (World.variant !== "true": no slots, no exclusions)');
+
+    // 2. placement: boats lie in their boxes, in water, never past tip + 0.6
+    const all = MO.placeMoorings(slots, 1);
+    console.log('R4 A: moorings at high ' + all.length + ' (' + ['sloop', 'motor', 'tender'].map(k => k + ' ' + all.filter(m => m.boat.kind === k).length).join(', ') + '), box ' + all.filter(m => m.slot.kind === 'box').length + ', alongside ' + all.filter(m => m.slot.kind === 'alongside').length + ', empty slots ' + (slots.length - all.length));
+    ok(all.length >= 55 && all.length <= 95, 'R4 A2: about 80 boats at high (' + all.length + ')');
+    let inBox = true, inWater = true, tipOk = true, fitOk = true, msg2 = '';
+    for (const m of all) {
+      const hr = MO.hullRect(m), sr = MO.slotRect(m.slot), sc = Math.cos(sr.rot), ss = Math.sin(sr.rot);
+      for (const [x, y] of corners(hr).slice(0, 4)) {
+        const dx = x - sr.x, dy = y - sr.y, u = dx * sc + dy * ss, v = -dx * ss + dy * sc;
+        if (Math.abs(u) > sr.hx + 0.01 || Math.abs(v) > sr.hy + 0.01) { inBox = false; msg2 = m.slot.id; }
+      }
+      for (const [x, y] of corners(hr)) if (W.isLand(venue, x, y) || W.depthAt(venue, x, y) < 1.8) { inWater = false; msg2 = m.slot.id; }
+      if (m.slot.kind === 'box') {
+        const a = m.slot, far = Math.max(...corners(hr).slice(0, 4).map(([x, y]) => (x - a.x) * a.ax + (y - a.y) * a.ay));
+        if (far > a.depth - 0.5 + 0.01) { tipOk = false; msg2 = m.slot.id + ' far ' + far.toFixed(2); }
+        if (!(m.boat.B <= a.gap - 1.4 + 1e-9 && m.boat.L <= a.depth)) { fitOk = false; msg2 = m.slot.id; }
+      } else if (!(m.boat.L <= MO.ALONG_MAX_L && m.boat.B <= MO.ALONG_MAX_B)) { fitOk = false; msg2 = m.slot.id; }
+    }
+    ok(inBox, 'R4 A2: every hull rectangle lies inside its slot rectangle' + (msg2 && !inBox ? ' (' + msg2 + ')' : ''));
+    ok(inWater, 'R4 A2: every hull rectangle (9 points) is water at least 1.8 m deep');
+    ok(tipOk && fitOk, 'R4 A2: no hull sticks out past the finger tip + 0.6 m (it ends at depth - 0.5 = tip + 0.5); B <= gap - 1.4 and L <= depth' + (msg2 && !(tipOk && fitOk) ? ' (' + msg2 + ')' : ''));
+    const mix = k => all.filter(m => m.slot.kind === 'box' && m.boat.kind === k).length / Math.max(1, all.filter(m => m.slot.kind === 'box').length);
+    ok(mix('sloop') > 0.45 && mix('sloop') < 0.8 && mix('motor') > 0.15 && mix('motor') < 0.45, 'R4 A2: box kind mix is about 62 % sloop / 30 % motor (' + (mix('sloop') * 100).toFixed(0) + ' / ' + (mix('motor') * 100).toFixed(0) + ' %)');
+    const occ = all.filter(m => m.slot.kind === 'box').length / box.length;
+    ok(occ > 0.7 && occ <= 0.92, 'R4 A2: box occupancy is about 0.82 (the seeded draws, 0.7 to 0.92 accepted) (' + (occ * 100).toFixed(0) + ' % of ' + box.length + ')');
+
+    // 5. determinism: twice -> deep equal; same boat in the same box for any venue key and any call order; no random sources
+    ok(JSON.stringify(MO.placeMoorings(slots, 1)) === JSON.stringify(all), 'R4 A5: placeMoorings twice gives deep-equal results');
+    const rev = MO.placeMoorings(slots.slice().reverse(), 1), key = m => m.slot.id;
+    const byA = new Map(all.map(m => [key(m), JSON.stringify(m)])), byB = new Map(rev.map(m => [key(m), JSON.stringify(m)]));
+    ok(byA.size === byB.size && [...byA].every(([k, v]) => byB.get(k) === v), 'R4 A5: the reversed row order gives the same boat in the same box (' + byA.size + ' boats)');
+    // a different loop index / venue: shift every slot's index and id, and call after unrelated seeded work -> same boats (the seed is the row and s only)
+    MO.mulberry32(MO.hashStr('other:seed'))(); MO.placeMoorings(slots.slice(0, 5), 'low');
+    const moved = MO.placeMoorings(slots.map((s, i) => Object.assign({}, s, { i: i + 100, id: 'x' + i })), 1);
+    ok(moved.length === all.length && moved.every((m, k) => JSON.stringify(Object.assign({}, m, { slot: null })) === JSON.stringify(Object.assign({}, all[k], { slot: null }))), 'R4 A5: the boats do not depend on the loop index or slot id (only on row + round(s * 10)), nor on earlier seeded calls');
+    const alone = MO.placeMoorings([slots[7]], 1), inAll = all.find(m => m.slot.id === slots[7].id);
+    ok((alone.length === 0) === !inAll && (!inAll || JSON.stringify(alone[0]) === JSON.stringify(inAll)), 'R4 A5: one slot placed alone gives the boat it has in the full marina');
+    ok(MO.hashStr('marina:M5-L:616') === MO.hashStr('marina:M5-L:616') && MO.hashStr('a') !== MO.hashStr('b') && MO.hashStr('') === 0x811c9dc5 && MO.mulberry32(7)() === MO.mulberry32(7)(), 'R4 A5: hashStr (FNV-1a) and mulberry32 are exported and deterministic');
+    const src = read('view3d/moorings.js');
+    ok(!/Math\.random|Date\.now|new Date|performance\.now|\bimport\b|\bTHREE\b/.test(src.replace(/\/\/.*$/gm, '')), 'R4 A5: moorings.js has no Math.random, Date, performance.now, import or three.js');
+
+    // 6. rank thinning: every preset's visible set is a subset of high's, counts within +-3 of frac * high
+    const sets = {}; for (const p of ['high', 'med', 'low']) sets[p] = MO.placeMoorings(slots, p);
+    const idsOf = a => new Set(a.map(key));
+    ok([...idsOf(sets.low)].every(k => idsOf(sets.med).has(k)) && [...idsOf(sets.med)].every(k => idsOf(sets.high).has(k)) && sets.high.length === all.length, 'R4 A6: low is a subset of med, med a subset of high (' + sets.low.length + ' / ' + sets.med.length + ' / ' + sets.high.length + ' boats)');
+    ok(Math.abs(sets.med.length - 0.55 * all.length) <= 3 && Math.abs(sets.low.length - 0.28 * all.length) <= 3, 'R4 A6: the moored fractions 0.55 and 0.28 give ' + sets.med.length + ' and ' + sets.low.length + ' of ' + all.length + ' (expected ' + (0.55 * all.length).toFixed(1) + ' and ' + (0.28 * all.length).toFixed(1) + ', within 3)');
+    ok(sets.med.every(m => m.rank < 0.55) && sets.low.every(m => m.rank < 0.28) && all.every(m => m.rank >= 0 && m.rank < 1) && sets.med.every(m => JSON.stringify(m) === JSON.stringify(all.find(a => a.slot.id === m.slot.id))), 'R4 A6: thinning only filters by rank, the boats keep their places');
+    let c = 0, cx = 0; const rk = all.slice().sort((a, b) => a.slot.x - b.slot.x), half = rk.length >> 1; for (const m of rk.slice(0, half)) if (m.rank < 0.5) c++; for (const m of rk.slice(half)) if (m.rank < 0.5) cx++;
+    ok(Math.abs(c - cx) <= Math.max(10, rk.length * 0.2), 'R4 A6: rank is not correlated with position (' + c + ' vs ' + cx + ' low-rank boats in the west and east halves)');
+
+    // 3 (static part). dock family: every stage point of all 11 plans is clear of visible moorings; other families have no exclusions
+    const ex = MO.staticExclusions('dock', W), pts = MO.dockStagePoints(W), plans = W.anchor('pier', 'dockPlan');
+    ok(Object.keys(plans).length === 11 && new Set(pts.map(p => p.id)).size === 11 && ['sail', 'race', 'rib', 'nav', 'live'].every(f => MO.staticExclusions(f, W).length === 0), 'R4 A3: ' + pts.length + ' stage points over all 11 dockPlan activities; no exclusions for the other families; ' + ex.length + ' dock exclusions');
+    const vis = MO.placeMoorings(slots, 1); const nHidden = MO.applyExclusions(vis, ex);
+    let near = 0; for (const m of vis) if (!m.hidden) for (const p of pts) if (Math.hypot(m.x - p.x, m.y - p.y) < 20 + p.beam - Math.max(m.boat.L, m.boat.B) / 2 - 0.1) near++;
+    ok(near === 0 && nHidden > 0 && nHidden < vis.length, 'R4 A3: no visible mooring within 20 m + beam of any stage point; ' + nHidden + ' of ' + vis.length + ' hidden in the dock family');
+    const zest = pts.find(p => p.id === 'dock.zest.box'), m5vis = vis.filter(m => !m.hidden && m.slot.row === 'M5-L');
+    ok(zest && Math.abs(zest.x - (m5.x + Math.sin(m5.hdg * D2R) * 61.6 - Math.cos(m5.hdg * D2R) * m5.wid / 2)) < 1e-6 && vis.filter(m => m.slot.row === 'M5-L' && Math.abs(m.slot.s - 61.6) <= 15).every(m => m.hidden) && m5vis.every(m => Math.abs(m.slot.s - 61.6) > 15), 'R4 A3: M5-L slots with |s - 61.6| <= 15 are all hidden (the Zest box lesson), the others of that row stay beyond');
+    ok(MO.placeMoorings(slots, 1).every(m => m.hidden === false) && [[-36, -18], [-55, -5]].every(([x, y]) => ex.some(e => e.type === 'disc' && e.x === x && e.y === y && e.r >= 12)), 'R4 A3: hidden is never persisted by placeMoorings; the two mooring buoys have exclusion discs');
+  }
+
   // ---- draw-cost budget skeleton (grows with every mode step): the base race scene sets the bar
   ok(C.IDS.join() === 'cockpit,chase,tv' && C.NEAR.chase === 0.35 && C.NEAR.cockpit === 0.08 && C.NEAR.tv === 1.2, 'NEAR planes unchanged (cockpit 0.08, chase 0.35, TV 1.2)');
 }
