@@ -13,6 +13,7 @@ import * as THREE from './vendor/three.module.min.js';
 import { PRESETS, setPreset, createGovernor, createParts, createProbe } from './quality.js';
 import { Waves, createOcean, createSky, sunDirection, NIGHT_SUN_EL } from './ocean.js';
 import { createScenery } from './scenery.js';
+import { createBoatScenery } from './boatscenery.js';
 import { make as makeBoat, preload as preloadClasses } from './boats/registry.js';
 import { createLayerHost } from './layers/host.js';
 import { createMarks3d } from './marks3d.js';
@@ -83,7 +84,7 @@ export function create(host, feed, opts) {
   let skyBase = null, skyOn = false, skyDark = 0, nightK = 0, nightLive = false, nightObjs = null, lantern = null, hemiCols = null, sceneryNight = false;
   const fogCol = new THREE.Color(), flash = createFlash(() => { try { return !!globalThis.KOS.Storage.settings().reducedMotion; } catch (e) { return false; } });
   let feedMe = null, lastT = 0, windKey = '', lastWall = 0, pending = null;
-  let scenery = null, sceneryGen = 0, credit = null, poseOverride = null, sceneryReady = Promise.resolve(false);
+  let scenery = null, boatScenery = null, sceneryGen = 0, credit = null, poseOverride = null, sceneryReady = Promise.resolve(false);
   const parts = createParts(preset);
   const gov = opts.govern === false ? null : createGovernor({
     preset: preset.id,
@@ -156,6 +157,13 @@ export function create(host, feed, opts) {
       if (nightK > 0.3) { sceneryNight = true; scenery.setNight(nightK); } else sceneryNight = false;
       scene.add(scenery.group);
       parts.add(scenery);
+      // boat scenery (marina, spec 2026-12-09): after the scenery; opts.boatScenery === false or #v3dboats=0 switches it off (tests and diagnosing)
+      const boatsOff = opts.boatScenery === false || (typeof location !== 'undefined' && /[#&?]v3dboats=0/.test(location.href));
+      if (!boatsOff) {
+        boatScenery = createBoatScenery({ THREE, World: W, venue: f.venue || W.venues[W.ids[0]], baked: d.baked, clubInfo: scenery.info.club, preset, quality: { PRESETS }, registry: { make: makeBoat, preload: preloadClasses }, onWarn: m => { if (typeof console !== 'undefined') console.warn('[view3d] ' + m); } });
+        if (nightK > 0.3) boatScenery.setNight(nightK);
+        scene.add(boatScenery.group); parts.add(boatScenery);
+      }
       showCredit(true);
       return true;
     }).catch(e => { if (typeof console !== 'undefined') console.warn('[view3d] scenery data not loaded', e); return false; });
@@ -179,6 +187,7 @@ export function create(host, feed, opts) {
     for (const v of views.values()) disposeView(v);
     if (layerHost) { layerHost.dispose(); layerHost = null; }
     if (marks) { marks.dispose(); marks = null; }
+    if (boatScenery) { parts.remove(boatScenery); boatScenery.dispose(); boatScenery = null; }
     if (scenery) { parts.remove(scenery); scenery.dispose(); scenery = null; }
     showCredit(false);
     if (!scene) return;
@@ -279,7 +288,7 @@ export function create(host, feed, opts) {
     N.stars.visible = on && preset.id === 'high'; N.stars.material.opacity = 0.95 * n; N.stars.position.copy(camera.position);
     N.disc.visible = on; N.disc.material.opacity = n; N.disc.position.copy(camera.position).addScaledVector(moonDir, 800);
     const lit = n > 0.3;
-    if (scenery && (lit !== sceneryNight)) { sceneryNight = lit; scenery.setNight(n); }
+    if (scenery && (lit !== sceneryNight)) { sceneryNight = lit; scenery.setNight(n); if (boatScenery) boatScenery.setNight(n); }
   }
   // the lantern (halloween, Lucia: feed.lantern { r, color }): a warm light that follows the player's boat; one PointLight at high and med, at low a glow sprite and a vignette
   function applyLantern(L, me, mv) {
@@ -354,6 +363,7 @@ export function create(host, feed, opts) {
     applyNight(nightK, f, me, mv);
     applyLantern(f.lantern || null, me, mv);
     if (layerHost) layerHost.update(f.layers, t, dt, waves, f);
+    if (boatScenery) boatScenery.update(camera.position, t, dt, waves, f);
     if (ocean.setVenue) ocean.setVenue(f.venue);
     if (marks && f.course) { marks.update(t, waves, f.wind.dir != null ? f.wind.dir : f.wind.base.dir, f.hud.nextMark()); if (preset.id === 'low') marks.beacon.visible = false; } // the beacon is high and med only (spec 11.2)
     if (poseOverride) {
@@ -478,7 +488,7 @@ export function create(host, feed, opts) {
     get preset() { return preset.id; },
     get probing() { return !!probe; },
     debug: {
-      get renderer() { return renderer; }, get scenery() { return scenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get views() { return views; }, get layers() { return layerHost; }, get cam() { return cams; }, get hud() { return hud; }, get minimap() { return minimap; }, get waves() { return waves; }, get sky() { return { on: skyOn, dark: skyDark, flash: flash.level, bg: scene ? scene.backgroundIntensity : 1, sun: sun ? sun.intensity : 0, hemi: hemi ? hemi.intensity : 0, fog: scene ? scene.fog.color.getHex() : 0, fogDensity: scene ? scene.fog.density : 0, night: nightK, exposure: renderer.toneMappingExposure }; },
+      get renderer() { return renderer; }, get scenery() { return scenery; }, get boatScenery() { return boatScenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get views() { return views; }, get layers() { return layerHost; }, get cam() { return cams; }, get hud() { return hud; }, get minimap() { return minimap; }, get waves() { return waves; }, get sky() { return { on: skyOn, dark: skyDark, flash: flash.level, bg: scene ? scene.backgroundIntensity : 1, sun: sun ? sun.intensity : 0, hemi: hemi ? hemi.intensity : 0, fog: scene ? scene.fog.color.getHex() : 0, fogDensity: scene ? scene.fog.density : 0, night: nightK, exposure: renderer.toneMappingExposure }; },
       /** The night preset's parts (tests): stars / moon / lantern as the scene holds them. */
       get night() { const N = nightObjs; return { k: nightK, live: nightLive, stars: !!(N && N.stars.visible), starCount: N ? N.stars.geometry.attributes.position.count : 0, moonLight: !!(N && N.moon.visible), moonIntensity: N ? N.moon.intensity : 0, lantern: lantern ? { sprite: lantern.sprite.visible, light: !!(lantern.light && lantern.light.visible), vignette: !!(lantern.vig && lantern.vig.style.display !== 'none'), pos: lantern.sprite.position.clone() } : null, skyNight: !!(sky && sky.night) }; },
       // fixed camera pose for tests and reference shots: {x, y, eye, tx, ty, th, fov} in game metres (y south), or null to release it
