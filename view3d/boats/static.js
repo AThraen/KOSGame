@@ -52,7 +52,7 @@ function track(obj, key) {
 // ----------------------------------------------------------------------------- colours (linear, through THREE.Color so they match instanceColor)
 const _c = new THREE.Color(), COL = {};
 function rgb(hex) { return COL[hex] || (COL[hex] = (_c.setHex(hex), [_c.r, _c.g, _c.b])); }
-const WHITE = rgb(0xffffff), ANTIFOUL = rgb(0x6c6a68), DECK = rgb(0xcfc9bb), TEAK = rgb(0x8d7a5c), GLASS = rgb(0x1b242c), DARK = rgb(0x24272b);
+const WHITE = rgb(0xffffff), ANTIFOUL = rgb(0x6c6a68), DECK = rgb(0xcfc9bb), TEAK = rgb(0x8d7a5c), GLASS = rgb(0x1c2a36), DARK = rgb(0x24272b);
 const ALU = rgb(0xb4b9be), RUBBER = rgb(0x2b2b2d), FENDER = rgb(0xe9ecef), ENGINE = rgb(0x4a4f55), SAILCLOTH = rgb(0xe8e4d8), CANVAS = rgb(0x1f2f55), SEAT = rgb(0xd7d2c4);
 
 // ----------------------------------------------------------------------------- accumulator: flat-shaded triangles with colour and tint mask
@@ -82,9 +82,9 @@ class Acc {
     const A = a, B = b, C = [b[0], b[1] + h, b[2]], D = [a[0], a[1] + h, a[2]];
     this.tri(A, B, C, col, tm); this.tri(A, C, D, col, tm); this.tri(A, C, B, col, tm); this.tri(A, D, C, col, tm);
   }
-  box(x0, y0, z0, x1, y1, z1, col, tm) {
+  box(x0, y0, z0, x1, y1, z1, col, tm, noBottom) {
     const P = [[x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], r = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
-    for (const f of [[0, 1, 2, 3], [5, 4, 7, 6], [4, 0, 3, 7], [1, 5, 6, 2], [3, 2, 6, 7], [4, 5, 1, 0]]) this.quad(P[f[0]], P[f[1]], P[f[2]], P[f[3]], col, tm, r);
+    for (const f of [[0, 1, 2, 3], [5, 4, 7, 6], [4, 0, 3, 7], [1, 5, 6, 2], [3, 2, 6, 7], [4, 5, 1, 0]]) { if (noBottom && f[0] === 4 && f[1] === 5) continue; this.quad(P[f[0]], P[f[1]], P[f[2]], P[f[3]], col, tm, r); }
   }
   /** Skin between two rings of equal length (open or closed). */
   skin(A, B, closed, col, tm, inward) {
@@ -159,6 +159,7 @@ class Acc {
 function centroid(R) { let x = 0, y = 0, z = 0; for (const p of R) { x += p[0]; y += p[1]; z += p[2]; } const n = R.length; return [x / n, y / n, z / n]; }
 const hullCol = (cx, cy) => (cy < -0.005 ? ANTIFOUL : WHITE);   // below the waterline: the dark bottom paint (still tinted by the hull colour, so a dark mix)
 const lerp = (a, b, t) => a + (b - a) * t;
+const FLOOR_Y = 0.04;   // the lowest the inside of an open boat goes (above the waterline: the boats float with the water plane at y 0)
 /** Piecewise-linear value of key at f over stations st = [{ f, ... }]. */
 function at(st, key, f) {
   if (f <= st[0].f) return st[0][key];
@@ -168,20 +169,32 @@ function at(st, key, f) {
 
 // ----------------------------------------------------------------------------- hulls
 /** The ring of one station: n points from the port sheer round the keel to the starboard sheer (bil < 1: a round bilge, > 1: a vee). */
-function ring(L, B, s, n, bil, sheerOff) {
+function ring(L, B, s, n, bil, sheerOff, wl) {
   const z = -L / 2 + s.f * L, half = s.w * B / 2, o = [];
+  if (wl && n % 2) {   // a waterline vertex on each side, exactly at y 0 (a keel above the water collapses the part below it): the bottom paint then changes along a horizontal edge
+    const m = (n - 1) / 2, sh = s.sh - (sheerOff || 0), t0 = s.k >= 0 ? 0 : Math.min(1, -s.k / (sh - s.k)), below = m >= 4 ? 2 : 1;
+    const tAt = i => (i <= m - below ? 1 - (1 - t0) * i / (m - below) : t0 * (m - i) / below);   // i 0 = sheer, m = keel
+    for (let j = 0; j < n; j++) { const i = j <= m ? j : n - 1 - j, t = tAt(i); o.push([(j < m ? -1 : j > m ? 1 : 0) * half * Math.pow(t, bil), s.k + (sh - s.k) * t, z]); }
+    return o;
+  }
   const d = n % 2 ? 0 : 1 / (n - 1);   // an even ring has no keel point: its two middle points merge on the keel line (the zero-area panel is dropped)
   for (let j = 0; j < n; j++) { const u = -1 + 2 * j / (n - 1), t = Math.max(0, Math.abs(u) - d) / (1 - d); o.push([Math.sign(u) * half * Math.pow(t, bil), s.k + (s.sh - (sheerOff || 0) - s.k) * t, z]); }
   return o;
 }
-/** A closed lofted hull (outside only) with a deck; returns the rings. `deck` colour null = no deck (open boats build their own inside). */
+/** An end cap of a symmetric ring as a strip of quads (left point j with right point n-1-j): the waterline vertices make a horizontal colour edge. dz = +1 faces aft (transom), -1 faces forward. */
+function capStrip(A, R, col, tm, dz) {
+  const n = R.length, ref = [0, centroid(R)[1], R[0][2] - dz];
+  for (let j = 0; j < (n - 1) >> 1; j++) A.quad(R[j], R[j + 1], R[n - 2 - j], R[n - 1 - j], col, tm, ref);
+}
+/** A closed lofted hull (outside only) with a deck; returns the rings. `deckSkip` [f0, f1]: no deck between those stations (a cockpit well the caller builds). */
 function solidHull(A, o) {
-  const rings = o.st.map(s => ring(o.L, o.B, s, o.n, o.bil));
+  const rings = o.st.map(s => ring(o.L, o.B, s, o.n, o.bil, 0, true));
   for (let i = 0; i < rings.length - 1; i++) A.skin(rings[i], rings[i + 1], false, hullCol, 1);
-  A.cap(rings[rings.length - 1], hullCol, 1);   // the transom
-  if (rings[0][0][0] !== 0 || rings[0][o.n - 1][0] !== 0) A.cap(rings[0], hullCol, 1);   // a blunt bow
+  capStrip(A, rings[rings.length - 1], hullCol, 1, 1);   // the transom
+  if (rings[0][0][0] !== 0 || rings[0][o.n - 1][0] !== 0) capStrip(A, rings[0], hullCol, 1, -1);   // a blunt bow
   if (o.deck) for (let i = 0; i < rings.length - 1; i++) {
-    const a = rings[i], b = rings[i + 1], n = o.n - 1;
+    const a = rings[i], b = rings[i + 1], n = o.n - 1, sk = o.deckSkip;
+    if (sk && o.st[i].f >= sk[0] - 1e-6 && o.st[i + 1].f <= sk[1] + 1e-6) continue;
     A.quad(a[0], a[n], b[n], b[0], DECK, 0, centroid(a));
   }
   return rings;
@@ -189,29 +202,58 @@ function solidHull(A, o) {
 /** An open boat (dinghy, tender): outside, inside (thickness t), the gunwale rim, both end caps. */
 function openHull(A, o) {
   const t = o.t || 0.05, outer = o.st.map(s => ring(o.L, o.B, s, o.n, o.bil));
-  const inner = o.st.map(s => { const r = ring(o.L, o.B, { f: s.f, w: Math.max(0, s.w - 2 * t / (o.B / 2)), k: s.k + t, sh: s.sh }, o.n, o.bil); return r; });
+  const white = () => WHITE;   // dinghies are painted all over: no bottom paint line
+  // the inner skin keeps its keel line at y >= FLOOR_Y (the outside skin's keel, -0.06 .. -0.09, must not drive the inside: an opaque water plane at y 0 would show a blue strip through the boat)
+  const inner = o.st.map(s => ring(o.L, o.B, { f: s.f, w: Math.max(0, s.w - 2 * t / (o.B / 2)), k: Math.max(s.k + t, FLOOR_Y), sh: s.sh }, o.n, o.bil));
   // the inner transom panels sit one plate thickness inside the outer ones (never coplanar: no z-fighting from inside)
   for (const p of inner[0]) p[2] += t;
   for (const p of inner[inner.length - 1]) p[2] -= t;
-  for (let i = 0; i < outer.length - 1; i++) { A.skin(outer[i], outer[i + 1], false, hullCol, 1); A.skin(inner[i], inner[i + 1], false, o.inside || DECK, 1, true); }
+  for (let i = 0; i < outer.length - 1; i++) { A.skin(outer[i], outer[i + 1], false, white, 1); A.skin(inner[i], inner[i + 1], false, o.inside || DECK, 1, true); }
   const n = o.n - 1, last = outer.length - 1;
   for (const e of [0, last]) {
     const mo = centroid(outer[Math.floor(outer.length / 2)]), mi = centroid(inner[Math.floor(inner.length / 2)]);
-    A.cap(outer[e], hullCol, 1, false, mo);
+    A.cap(outer[e], white, 1, false, mo);
     A.cap(inner[e], o.inside || DECK, 1, true, mi);
-    A.quad(outer[e][0], outer[e][n], inner[e][n], inner[e][0], hullCol, 1, centroid(outer[e]));   // the transom top
+    A.quad(outer[e][0], outer[e][n], inner[e][n], inner[e][0], white, 1, centroid(outer[e]));   // the transom top
   }
-  for (let i = 0; i < last; i++) for (const side of [0, n]) A.quad(outer[i][side], outer[i + 1][side], inner[i + 1][side], inner[i][side], hullCol, 1, centroid(outer[i]));   // the gunwale
+  for (let i = 0; i < last; i++) for (const side of [0, n]) A.quad(outer[i][side], outer[i + 1][side], inner[i + 1][side], inner[i][side], white, 1, centroid(outer[i]));   // the gunwale
   return { outer, inner };
 }
 
 // ----------------------------------------------------------------------------- the fittings shared by several kinds
-function fender(A, x, y, z, side) {   // a white cylinder 0.19 x 0.55 m 
-  A.tube([x, y + 0.275, z], [x, y - 0.275, z], 0.095, 0.095, 6, FENDER, 0, true);
-  void side;
+function fender(A, x, y, z, len, r) {   // a white cylinder (default 0.19 x 0.55 m) centred on y
+  const l = (len || 0.55) / 2, rr = r || 0.095;
+  A.tube([x, y + l, z], [x, y - l, z], rr, rr, 6, FENDER, 0, true);
+}
+/** Two fenders on the berth side (+x, starboard; B2b mirrors the whole boat for a port berth, see FENDER_SIDE): the top 0.05 m under the sheer, just outside the beam at the sheer, the bottom at least 0.25 m above the water. */
+export const FENDER_SIDE = 1;
+function berthFenders(A, fs, half, deckY, hz) {
+  for (const f of fs) {
+    const top = deckY(f) - 0.05, bot = Math.max(0.25, top - 0.4);
+    fender(A, FENDER_SIDE * (half(f) + 0.05), (top + bot) / 2, hz(f), top - bot, 0.07);
+  }
+}
+/** A closed rail loop (bow pulpit / stern pushpit): a ribbon along the points at rail height with a stanchion tube down to the deck at every point. */
+function railLoop(A, pts, deckY, h) {
+  for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], b = pts[i + 1]; A.ribbon([a[0], deckY(a[3]) + h, a[2]], [b[0], deckY(b[3]) + h, b[2]], 0.025, ALU, 0); }
+  for (const p of pts) A.tube([p[0], deckY(p[3]), p[2]], [p[0], deckY(p[3]) + h, p[2]], 0.013, 0.013, 3, ALU, 0);
 }
 function mast(A, x, z, y0, y1, r, n) { A.tube([x, y0, z], [x, y1, z], r, r * 0.55, n || 6, ALU, 0); }
-function outboard(A, z, y, w) { A.box(-w / 2, y - 0.1, z - 0.3, w / 2, y + 0.55, z, ENGINE, 0); }
+/** A slightly tapered box (w0 x d0 at y0, w1 x d1 at y1, centred on cx, cz). */
+function frustum(A, cx, cz, y0, y1, w0, d0, w1, d1, col, tm, noBottom) {
+  const P = [[cx - w0 / 2, y0, cz - d0 / 2], [cx + w0 / 2, y0, cz - d0 / 2], [cx + w1 / 2, y1, cz - d1 / 2], [cx - w1 / 2, y1, cz - d1 / 2], [cx - w0 / 2, y0, cz + d0 / 2], [cx + w0 / 2, y0, cz + d0 / 2], [cx + w1 / 2, y1, cz + d1 / 2], [cx - w1 / 2, y1, cz + d1 / 2]], r = [cx, (y0 + y1) / 2, cz];
+  for (const q of [[0, 1, 2, 3], [5, 4, 7, 6], [4, 0, 3, 7], [1, 5, 6, 2], [3, 2, 6, 7], [4, 5, 1, 0]]) { if (noBottom && q[0] === 4 && q[1] === 5) continue; A.quad(P[q[0]], P[q[1]], P[q[2]], P[q[3]], col, tm, r); }
+}
+export const OUTBOARD_OVERHANG = 0.32;   // an outboard hangs this far aft of the transom (the hull is that much shorter so the model still measures L)
+/** An outboard hung aft of the transom (z, top y of the transom): a tapered cowl (0.35 x 0.4 x 0.3 m, white top) whose bottom is level with the transom top, and a slim leg with a gearcase down to y -0.3. */
+function outboard(A, z, yTop, w) {
+  const cz = z + 0.17, cw = w || 0.35;
+  const tw = cw * 0.8, td = 0.24;
+  frustum(A, 0, cz, yTop, yTop + 0.4, cw, 0.3, tw, td, ENGINE, 0, true);   // the cowl
+  A.quad([-tw / 2, yTop + 0.4, cz - td / 2], [tw / 2, yTop + 0.4, cz - td / 2], [tw / 2, yTop + 0.4, cz + td / 2], [-tw / 2, yTop + 0.4, cz + td / 2], WHITE, 0, [0, yTop, cz]);   // its white top
+  A.tube([0, yTop, cz], [0, -0.2, cz], 0.04, 0.04, 3, ENGINE, 0);   // the leg
+  A.tube([0, -0.2, cz], [0, -0.3, cz], 0.06, 0.05, 3, ENGINE, 0);   // the gearcase
+}
 
 /** The cruising keelboat: sloop (cabin, hood, pulpit) and H-boat (open cockpit with a cover). */
 function keelboat(o) {
@@ -226,16 +268,17 @@ function keelboat(o) {
   A.skin(c0, c1, false, WHITE, 1); A.cap(c0, WHITE, 1); A.cap(c1, WHITE, 1);
   if (o.windows) {
     const sq = (side, s0, s1, ta, tb) => {   // a window quad on the slanted cabin side (ta, tb: fractions of the length, s0, s1: fractions of the height)
-      const pt = (t, s) => { const f = lerp(f0, f1, t), hb = lerp(hb0, hb1, t), hh = lerp(top, top * 0.92, t), yb = lerp(yb0, yb1, t); return [side * (hb - (hb - hb * 0.78) * s + 0.012), yb + hh * s, hz(f)]; };
+      const pt = (t, s) => { const f = lerp(f0, f1, t), hb = lerp(hb0, hb1, t), hh = lerp(top, top * 0.92, t), yb = lerp(yb0, yb1, t); return [side * (hb - (hb - hb * 0.78) * s + 0.035), yb + hh * s, hz(f)]; };
       A.quad(pt(ta, s0), pt(tb, s0), pt(tb, s1), pt(ta, s1), GLASS, 0, [0, yb0 + top * 0.5, hz((f0 + f1) / 2)]);
     };
     for (const side of [-1, 1]) { sq(side, 0.3, 0.8, 0.12, 0.42); sq(side, 0.3, 0.8, 0.55, 0.85); }
   }
   const mz = hz(o.mastF), mTop = o.mastH, bz = hz(f1) + 0.2;
   if (o.hood) A.box(-hb1 * 0.7, yb1 + top * 0.5, hz(f1) - 0.55, hb1 * 0.7, yb1 + top * 0.5 + 0.28, hz(f1) + 0.05, o.cover, 0);
-  if (o.pulpit) for (const side of [-1, 1]) {   // bow pulpit and stern pushpit
-    A.ribbon([side * half(0.12) * 0.8, deckY(0.12) + 0.5, hz(0.12)], [side * half(0.03) * 0.8, deckY(0.03) + 0.5, hz(0.03)], 0.03, ALU, 0);
-    A.ribbon([side * half(0.9) * 0.88, deckY(0.9) + 0.5, hz(0.9)], [side * half(0.98) * 0.88, deckY(0.98) + 0.5, hz(0.98)], 0.03, ALU, 0);
+  if (o.pulpit) {   // bow pulpit and stern pushpit: closed U loops on stanchions (never a loose rail)
+    const pt = (f, k, x) => [x * half(f) * k, 0, hz(f), f];
+    railLoop(A, [pt(0.14, 0.8, -1), pt(0.05, 0.8, -1), pt(0.05, 0.8, 1), pt(0.14, 0.8, 1)], deckY, 0.5);
+    railLoop(A, [pt(0.88, 0.88, -1), pt(0.98, 0.88, -1), pt(0.98, 0.88, 1), pt(0.88, 0.88, 1)], deckY, 0.5);
   }
   // cockpit: a dark teak floor between the cabin and the transom, coamings along it
   const cf0 = o.cockpitF0 === undefined ? f1 + 0.02 : o.cockpitF0, cf1 = 0.9, cy = deckY(cf0) + 0.012;
@@ -249,57 +292,78 @@ function keelboat(o) {
   A.box(-0.03, deckY(0.6) + 0.62, mz + 0.1, 0.03, deckY(0.6) + 0.68, hz(0.97) - 0.05, ALU, 0);
   A.box(-0.08, deckY(0.6) + 0.52, mz + 0.15, 0.08, deckY(0.6) + 0.66, hz(0.97) - 0.1, o.cover, 0);
   // furled genoa on the forestay, the backstay
-  A.tube([0, deckY(0.04) + 0.3, hz(0.035)], [0, mTop * 0.93, mz - 0.1], 0.06, 0.025, 6, o.cover, 0);   // tapered, with the cover colour as its UV strip
+  { const a = [0, deckY(0.04) + 0.3, hz(0.035)], b = [0, mTop * 0.93, mz - 0.1];   // the furled sail: sailcloth, thinner than the mast, tapering to the head; a short cover-colour strip at the tack
+    A.tube(a, b, 0.04, 0.012, 6, SAILCLOTH, 0);
+    A.tube(a, [a[0], lerp(a[1], b[1], 0.14), lerp(a[2], b[2], 0.14)], 0.043, 0.037, 6, o.cover, 0); }
   for (const side of [-1, 1]) A.strip([0, mTop * 0.86, mz], [side * half(0.4) * 0.92, deckY(0.4) + 0.02, mz], 0.025, ALU, 0);   // a shroud each side
   A.tri([0, mTop, mz], [0, deckY(0.99) + 0.3, hz(0.99)], [0, mTop - 0.04, mz], ALU, 0); A.tri([0, mTop, mz], [0, mTop - 0.04, mz], [0, deckY(0.99) + 0.3, hz(0.99)], ALU, 0);
-  // fenders hang on both sides
-  for (const f of [0.38, 0.62]) for (const side of [-1, 1]) {
-    const y = deckY(f) - 0.28, t = (y - k) / (deckY(f) - k), x = side * (half(f) * Math.pow(Math.max(t, 0), 0.62) + 0.01);
-    fender(A, x - side * 0.03, y, hz(f), side);
-  }
+  berthFenders(A, [0.38, 0.62], half, deckY, hz);   // fenders on the berth side only
   void bz;
   return A;
 }
 
-/** The motor boats: open day cruiser (0), cabin cruiser (1), sports cruiser (2). */
+/** The motor boats: open day cruiser (0, outboard), cabin cruiser (1), sports cruiser (2). The open ones have a cockpit well 0.4 m below the sheer with a gunwale rim. */
 function motorboat(o) {
-  const A = new Acc(), L = o.L, B = o.B, fb = 0.1 * L + 0.1, k = -0.1, v = o.variant;
+  const A = new Acc(), B = o.B, v = o.variant, ovh = v === 0 ? OUTBOARD_OVERHANG : 0, L = o.L - ovh, fb = 0.1 * o.L + 0.1, k = -0.1;   // L: the hull (an outboard hangs behind it, together they measure o.L)
   const st = [[0, 0, 1.25, fb * 0.35], [0.12, 0.55, 1.1, -0.04], [0.3, 0.9, 1.02, k], [0.5, 1, 1, k], [0.7, 1, 0.98, k], [0.88, 0.98, 0.97, k], [1, 0.95, 0.97, k]]
     .map(r => ({ f: r[0], w: r[1], sh: fb * r[2], k: r[3] }));
   const hz = f => -L / 2 + f * L, half = f => at(st, 'w', f) * B / 2, deckY = f => at(st, 'sh', f);
-  solidHull(A, { L, B, st, n: 9, bil: 0.8, deck: true });
+  const well = v !== 1, WD = 0.4, xe = f => half(f) - 0.12;   // the cockpit well: stations 0.5 .. 0.88, 0.12 m side decks
+  const rings = solidHull(A, { L, B, st, n: 9, bil: 0.8, deck: true, deckSkip: well ? [0.5, 0.88] : null });
+  const xh = (i, y) => { const R = rings[i]; for (let j = 4; j < 8; j++) if (y <= R[j + 1][1] + 1e-9) return lerp(R[j][0], R[j + 1][0], (y - R[j][1]) / (R[j + 1][1] - R[j][1] || 1)); return R[8][0]; };   // the hull's outside half-width at height y
+  const fy = f => deckY(f) - WD, xf = i => Math.max(0.2, xh(i, fy(st[i].f)) - 0.05);   // the floor stops inside the V hull (it must never show outside it)
+  if (well) {
+    const fs = [0.5, 0.7, 0.88], si = [3, 4, 5], dz = f => hz(f);
+    for (let i = 0; i < 2; i++) {
+      const fa = fs[i], fc = fs[i + 1], mz = (dz(fa) + dz(fc)) / 2, ref = [0, deckY(fa) - WD / 2, mz];
+      for (const sd of [-1, 1]) {
+        A.quad([sd * half(fa), deckY(fa), dz(fa)], [sd * half(fc), deckY(fc), dz(fc)], [sd * xe(fc), deckY(fc), dz(fc)], [sd * xe(fa), deckY(fa), dz(fa)], WHITE, 1, [0, deckY(fa) - 1, mz]);   // the gunwale rim
+        A.quad([sd * xe(fa), deckY(fa), dz(fa)], [sd * xe(fc), deckY(fc), dz(fc)], [sd * xf(si[i + 1]), fy(fc), dz(fc)], [sd * xf(si[i]), fy(fa), dz(fa)], WHITE, 1, ref, true);   // the coaming follows the hull down to the floor, facing the well
+      }
+      A.quad([-xf(si[i]), fy(fa), dz(fa)], [xf(si[i]), fy(fa), dz(fa)], [xf(si[i + 1]), fy(fc), dz(fc)], [-xf(si[i + 1]), fy(fc), dz(fc)], TEAK, 0, [0, fy(fa) - 1, mz]);   // the floor
+    }
+    for (const [f, dir, i] of [[0.5, 1, 3], [0.88, -1, 5]]) A.quad([-xe(f), deckY(f), dz(f)], [xe(f), deckY(f), dz(f)], [xf(i), fy(f), dz(f)], [-xf(i), fy(f), dz(f)], WHITE, 1, [0, deckY(f) - WD / 2, dz(f) + dir], true);   // the well's front and aft walls
+  }
   const bim = v !== 1, cabF = v === 0 ? null : v === 1 ? [0.18, 0.62] : [0.2, 0.5];
   if (cabF) {
     const [f0, f1] = cabF, h = v === 1 ? 0.78 : 0.5, hb0 = half(f0) * 0.78, hb1 = half(f1) * 0.78, c = (f, hb, hh) => [[-hb, deckY(f), hz(f)], [-hb * 0.8, deckY(f) + hh, hz(f)], [hb * 0.8, deckY(f) + hh, hz(f)], [hb, deckY(f), hz(f)]];
     const r0 = c(f0, hb0, h * 0.8), r1 = c(f1, hb1, h);
     A.skin(r0, r1, false, WHITE, 1); A.cap(r0, WHITE, 1); A.cap(r1, WHITE, 1);
     for (const side of [-1, 1]) {   // side windows
-      const pt = (t, s) => { const f = lerp(f0, f1, t), hh = lerp(h * 0.8, h, t), hb = lerp(hb0, hb1, t); return [side * (hb - hb * 0.2 * s + 0.012), deckY(f) + hh * s, hz(f)]; };
+      const pt = (t, s) => { const f = lerp(f0, f1, t), hh = lerp(h * 0.8, h, t), hb = lerp(hb0, hb1, t); return [side * (hb - hb * 0.2 * s + 0.035), deckY(f) + hh * s, hz(f)]; };
       A.quad(pt(0.15, 0.35), pt(0.85, 0.35), pt(0.85, 0.85), pt(0.15, 0.85), GLASS, 0, [0, deckY(0.4) + h * 0.5, hz(0.4)]);
     }
+    if (v === 1) {   // the cabin's forward face is the (raked) windshield: a glass quad on the front, inset in a white frame
+      const w0 = r0[3][0] * 0.86, w1 = r0[2][0] - 0.07, y0 = deckY(f0) + 0.14, y1 = r0[2][1] - 0.07;
+      A.quad([-w0, y0, hz(f0) - 0.015], [w0, y0, hz(f0) - 0.015], [w1, y1, hz(f0) - 0.015], [-w1, y1, hz(f0) - 0.015], GLASS, 0, [0, deckY(f0) + 0.3, hz(f0) + 1]);
+    }
   }
-  // windscreen (a slanted dark pane, both sides) and the console
-  const wf = cabF ? cabF[1] : 0.4, wz = hz(wf), wy = deckY(wf), ww = half(wf) * 0.7;
-  A.box(-0.35, wy, wz + 0.05, 0.35, wy + 0.2, wz + 0.55, WHITE, 1);   // the dash console, down to the deck
-  { const y0 = wy + 0.2, y1 = y0 + 0.38, z0 = wz + 0.08, z1 = z0 + 0.14;   // the windscreen rakes aft about 20 degrees, framed in aluminium
+  if (v !== 1) {   // the console and a raked, aluminium-framed windscreen (v0: on the deck ahead of the well; v2: the helm station in the well behind the cabin)
+    const wf = v === 2 ? 0.5 : 0.4, wz = hz(wf), wy = deckY(wf), ww = half(wf) * 0.7, base = v === 2 ? wy - WD : wy;
+    A.box(-0.35, base, wz + 0.05, 0.35, wy + 0.2, wz + 0.55, WHITE, 1);
+    const y0 = wy + 0.2, y1 = y0 + 0.38, z0 = wz + 0.08, z1 = z0 + 0.14;
     const P = [[-ww, y0, z0], [ww, y0, z0], [ww, y1, z1], [-ww, y1, z1]];
     A.tri(P[0], P[1], P[2], GLASS, 0); A.tri(P[0], P[2], P[3], GLASS, 0); A.tri(P[0], P[2], P[1], GLASS, 0); A.tri(P[0], P[3], P[2], GLASS, 0);
     A.box(-ww, y1 - 0.02, z1 - 0.02, ww, y1 + 0.02, z1 + 0.02, ALU, 0);
-    for (const sd of [-1, 1]) A.tube([sd * ww, y0, z0], [sd * ww, y1, z1], 0.016, 0.016, 3, ALU, 0); }
-  for (const f of [0.66, 0.84]) A.box(-half(f) * 0.6, deckY(f), hz(f), half(f) * 0.6, deckY(f) + 0.25, hz(f) + 0.35, SEAT, 0);   // seats
-  if (bim) {   // a canvas top on a thin frame over the cockpit
-    const z0 = hz(0.58), z1 = hz(0.88), y = deckY(0.7) + 1.55;
-    A.box(-half(0.7) * 0.85, y, z0, half(0.7) * 0.85, y + 0.04, z1, CANVAS, 0);
-    for (const side of [-1, 1]) A.tube([side * half(0.7) * 0.85, deckY(0.58), z0], [side * half(0.7) * 0.85, y, z0], 0.02, 0.02, 3, ALU, 0);
+    for (const sd of [-1, 1]) A.tube([sd * ww, y0, z0], [sd * ww, y1, z1], 0.016, 0.016, 3, ALU, 0);
   }
-  if (v === 0) outboard(A, hz(1), deckY(1), 0.3);
-  // flag staff and flag at the stern
-  A.tube([0, deckY(0.98), hz(0.98)], [0, deckY(0.98) + 0.9, hz(0.98)], 0.015, 0.012, 4, ALU, 0);
-  A.ribbon([0, deckY(0.98) + 0.78, hz(0.98)], [0, deckY(0.98) + 0.78, hz(0.98) - 0.25], 0.13, rgb(0xd8283a), 0);
-  for (const f of [0.35, 0.62]) for (const side of [-1, 1]) {
-    const y = deckY(f) - 0.3, t = (y - k) / (deckY(f) - k), x = side * (half(f) * Math.pow(Math.max(t, 0), 0.8) + 0.01);
-    fender(A, x - side * 0.03, y, hz(f), side);
+  for (const f of [0.66, 0.84]) { const y = well ? fy(f) : deckY(f), w = well ? xf(f < 0.7 ? 4 : 5) * 0.85 : half(f) * 0.6; A.box(-w, y, hz(f), w, y + 0.3, hz(f) + 0.35, SEAT, 0); }   // seats (in the well when there is one)
+  if (bim) {   // a canvas top on four thin legs over the cockpit
+    const z0 = hz(0.58), z1 = hz(0.88), y = deckY(0.7) + 1.55, bx = half(0.7) - 0.06;
+    A.box(-bx - 0.04, y, z0, bx + 0.04, y + 0.04, z1, CANVAS, 0);
+    for (const side of [-1, 1]) for (const [zz, ff] of [[z0, 0.58], [z1, 0.88]]) A.tube([side * bx, deckY(ff), zz], [side * bx, y, zz], 0.02, 0.02, 3, ALU, 0);
   }
+  if (v === 0) outboard(A, hz(1), deckY(1), 0.35);
+  // flag staff and the Dannebrog (red, white Nordic cross) at the stern
+  { const fy = deckY(0.98) + 0.78, fz = hz(0.98), RED = rgb(0xd8283a);
+    A.tube([0, deckY(0.98), fz], [0, deckY(0.98) + 0.9, fz], 0.015, 0.012, 4, ALU, 0);
+    A.ribbon([0, fy, fz], [0, fy, fz - 0.25], 0.13, RED, 0);
+    for (const sx of [-1, 1]) { const x = sx * 0.004, ref = [-sx, fy, fz];
+      A.quad([x, fy, fz - 0.09], [x, fy, fz - 0.12], [x, fy + 0.13, fz - 0.12], [x, fy + 0.13, fz - 0.09], WHITE, 0, ref);   // the cross, on both faces of the flag
+      A.quad([x, fy + 0.05, fz], [x, fy + 0.05, fz - 0.25], [x, fy + 0.08, fz - 0.25], [x, fy + 0.08, fz], WHITE, 0, ref);
+    } }
+  berthFenders(A, [0.35, 0.62], half, deckY, hz);
+  if (ovh) A.transform(p => { p[2] -= ovh / 2; });   // hull + outboard centred on the model origin
   return A;
 }
 
@@ -308,12 +372,13 @@ const OPTI_ST = [[0, 0.345, 0.3, 0.15], [0.12, 0.515, 0.3, 0.02], [0.4, 0.565, 0
 function dinghyStations(table, B) { return table.map(r => ({ f: r[0], w: r[1] / (B / 2), sh: r[2], k: r[3] })); }
 
 function tenderBoat(o) {
-  const A = new Acc(), L = o.L, B = o.B;
+  const A = new Acc(), L = o.L - OUTBOARD_OVERHANG, B = o.B;   // the hull; the outboard hangs behind it
   const st = [[0, 0.55, 0.62, 0.2], [0.15, 0.85, 0.58, -0.02], [0.5, 1, 0.55, -0.1], [0.85, 0.95, 0.56, -0.1], [1, 0.82, 0.57, -0.06]].map(r => ({ f: r[0], w: r[1], sh: r[2] * 0.85, k: r[3] }));
   openHull(A, { L, B, st, n: 6, bil: 0.7, t: 0.05, inside: rgb(0xc4bfb2) });
-  A.box(-B * 0.42, 0.2, -0.15, B * 0.42, 0.26, 0.15, rgb(0xb18d5e), 0);   // a thwart
-  A.box(-B * 0.42, 0.2, L * 0.3, B * 0.42, 0.26, L * 0.3 + 0.28, rgb(0xb18d5e), 0);
-  outboard(A, L / 2, 0.45, 0.28);
+  A.box(-B * 0.42, 0.2, -0.15, B * 0.42, 0.26, 0.15, rgb(0xb18d5e), 0, true);   // a thwart
+  A.box(-B * 0.42, 0.2, L * 0.3, B * 0.42, 0.26, L * 0.3 + 0.28, rgb(0xb18d5e), 0, true);
+  outboard(A, L / 2, st[st.length - 1].sh, 0.32);
+  A.transform(p => { p[2] -= OUTBOARD_OVERHANG / 2; });
   return A;
 }
 
@@ -345,7 +410,7 @@ function optiKeelUp(A, L, B, st) {
   const mid = centroid(rings[Math.floor(rings.length / 2)]);
   A.cap(rings[0], hullCol, 1, false, mid);
   A.cap(rings[rings.length - 1], hullCol, 1, false, mid);
-  A.box(-0.013, 0.93 - st[2].k - 0.01, -0.15, 0.013, 0.93 - st[2].k + 0.2, 0.25, ALU, 0);   // the daggerboard sticking up from the keel
+  A.box(-0.013, 0.93 - st[2].k - 0.012, -0.15, 0.013, 0.93 - st[2].k + 0.006, 0.25, DARK, 0);   // the daggerboard slot, flush (stored boats have the board out)
 }
 
 function zestBoat(o) {
@@ -362,7 +427,7 @@ function zestBoat(o) {
 }
 
 function ribBoat(o) {
-  const A = new Acc(), L = o.L, B = o.B, sz = L / 4.8, sx = B / 2.1;
+  const A = new Acc(), B = o.B, L = o.L - OUTBOARD_OVERHANG, sz = L / 4.8, sx = B / 2.1;   // L: the hull and tubes; the outboard hangs behind
   A.crease = 65;   // 6-gon tubes: smooth round
   const sm = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const tubeAt = f => {   // rib.js tubeAt, scaled to L x B; near the bow the two tubes are one rounded nose (they touch, and never get thinner than 0.1)
@@ -386,11 +451,13 @@ function ribBoat(o) {
   A.cap(hull[0], ANTIFOUL, 1, false, centroid(hull[1]));
   for (let i = 0; i < hull.length - 1; i++) { const a = hull[i], b = hull[i + 1]; A.quad([a[0][0], 0.24, a[0][2]], [a[2][0], 0.24, a[0][2]], [b[2][0], 0.24, b[0][2]], [b[0][0], 0.24, b[0][2]], rgb(0x9a9d9f), 0, [0, 0, a[0][2]]); }   // the floor
   const cz = 0.2 * sz;
-  A.box(-0.3 * sx, 0.24, cz, 0.3 * sx, 0.78, cz + 0.5, rgb(0x2b3138), 0);   // console
-  A.ribbon([-0.3 * sx, 0.78, cz], [0.3 * sx, 0.78, cz], 0.4, GLASS, 0);   // windscreen
-  A.box(-0.2, 0.24, cz + 0.8, 0.2, 0.62, cz + 1.4, rgb(0x2b3138), 0);   // seat bolster
-  outboard(A, L / 2 - 0.05, 0.3, 0.34);
-  A.box(-0.5 * sx, 0.24, L / 2 - 0.08, 0.5 * sx, 0.5, L / 2 - 0.02, ENGINE, 0);   // the transom board
+  A.box(-0.3 * sx, 0.24, cz, 0.3 * sx, 0.78, cz + 0.5, rgb(0xd4d7da), 0);   // console: light grey
+  A.ribbon([-0.22 * sx, 0.78, cz + 0.02], [0.22 * sx, 0.78, cz + 0.02], 0.3, GLASS, 0);   // the small tinted screen
+  for (const sd of [-1, 1]) { A.tube([sd * 0.1, 0.24, cz + 0.9], [sd * 0.1, 0.42, cz + 0.9], 0.02, 0.02, 3, ALU, 0); A.tube([sd * 0.1, 0.24, cz + 1.3], [sd * 0.1, 0.42, cz + 1.3], 0.02, 0.02, 3, ALU, 0); }   // the jockey seat's aluminium frame
+  A.box(-0.22, 0.42, cz + 0.78, 0.22, 0.56, cz + 1.42, rgb(0x6b7075), 0);   // its grey cushion
+  A.box(-0.5 * sx, 0.24, L / 2 - 0.08, 0.5 * sx, 0.5, L / 2 - 0.02, ALU, 0);   // the transom board
+  outboard(A, L / 2, 0.5, 0.34);
+  A.transform(p => { p[2] -= OUTBOARD_OVERHANG / 2; });
   return A;
 }
 
@@ -416,7 +483,7 @@ function rack() {
   return A;
 }
 
-function fenderOnly() { const A = new Acc(); fender(A, 0, 0, 0, 1); return A; }
+function fenderOnly() { const A = new Acc(); fender(A, 0, 0, 0); return A; }
 
 function buoyPiece() {
   const A = new Acc(), R = 0.4, cy = 0.05, rings = []; A.crease = 55;
@@ -428,11 +495,18 @@ function buoyPiece() {
 
 // ----------------------------------------------------------------------------- far twins: hull prism + mast stick + cabin box, <= 60 triangles
 function farBoat(o) {
-  const A = new Acc(), L = o.L, B = o.B, fb = o.fb, k = -0.1, top = o.top || DECK, topTm = o.top ? 1 : 0;   // top: the colour of the lid (open boats: their inside colour, tinted like the hull)
+  const A = new Acc(), L = o.L - (o.ovh || 0), B = o.B, fb = o.fb, k = -0.1, top = o.top || DECK, topTm = o.top ? 1 : 0, hc = o.anti === false ? () => WHITE : hullCol;   // top: the colour of the lid (open boats: their inside colour, tinted like the hull)
   const st = [[0, o.bow || 0, 1.2], [0.4, 1, 1], [0.8, 0.92, 0.98], [1, 0.8, 0.98]].map(r => ({ f: r[0], w: r[1], sh: fb * r[2], k }));
   const hull = st.map(s => { const z = -L / 2 + s.f * L, h = s.w * B / 2; return [[-h, s.sh, z], [-h * 0.55, k, z], [h * 0.55, k, z], [h, s.sh, z]]; });
-  for (let i = 0; i < hull.length - 1; i++) { A.skin(hull[i], hull[i + 1], false, hullCol, 1); const a = hull[i], b = hull[i + 1]; A.quad(a[0], a[3], b[3], b[0], top, topTm, centroid(a)); }
-  A.cap(hull[3], hullCol, 1);
+  for (let i = 0; i < hull.length - 1; i++) {
+    A.skin(hull[i], hull[i + 1], false, hc, 1); const a = hull[i], b = hull[i + 1];
+    if (o.band) {   // an open boat with tubes (RIB): the two sheer strips take the tint (the tubes), the lid between them the floor grey
+      const w = o.band, up = [0, a[0][1] + 1, a[0][2]];
+      A.quad(a[0], [a[0][0] + w, a[0][1], a[0][2]], [b[0][0] + w, b[0][1], b[0][2]], b[0], WHITE, 1, [0, a[0][1] - 1, a[0][2]]); A.quad([a[3][0] - w, a[3][1], a[3][2]], a[3], b[3], [b[3][0] - w, b[3][1], b[3][2]], WHITE, 1, [0, a[0][1] - 1, a[0][2]]);
+      A.quad([a[0][0] + w, a[0][1], a[0][2]], [a[3][0] - w, a[3][1], a[3][2]], [b[3][0] - w, b[3][1], b[3][2]], [b[0][0] + w, b[0][1], b[0][2]], top, 0, [0, a[0][1] - 1, a[0][2]]); void up;
+    } else A.quad(a[0], a[3], b[3], b[0], top, topTm, centroid(a));
+  }
+  A.cap(hull[3], hc, 1);
   if (o.cabin) {
     const z0 = -L / 2 + o.cabin[0] * L, z1 = -L / 2 + o.cabin[1] * L, h = o.cabin[2], y = fb, w0 = B * 0.3, w1 = B * 0.34;
     const r0 = [[-w0, y, z0], [-w0 * 0.8, y + h, z0], [w0 * 0.8, y + h, z0], [w0, y, z0]], r1 = [[-w1, y, z1], [-w1 * 0.8, y + h, z1], [w1 * 0.8, y + h, z1], [w1, y, z1]];
@@ -440,12 +514,18 @@ function farBoat(o) {
   }
   if (o.console) A.box(-B * 0.14, fb, o.console[0], B * 0.14, fb + 0.45, o.console[1], rgb(0x2b3138), 0);
   if (o.mast) A.tube([0, fb, -L / 2 + o.mast[0] * L], [0, o.mast[1], -L / 2 + o.mast[0] * L], 0.04, 0.025, 3, ALU, 0);
+  if (o.bimini) {   // the canvas top, the largest silhouette feature of the open motor boats, on one leg
+    const y = fb + 1.55, z0 = -L / 2 + 0.58 * L, z1 = -L / 2 + 0.88 * L, bx = B * 0.4;
+    A.quad([-bx, y, z0], [bx, y, z0], [bx, y, z1], [-bx, y, z1], CANVAS, 0, [0, y - 1, (z0 + z1) / 2]); A.quad([-bx, y, z0], [-bx, y, z1], [bx, y, z1], [bx, y, z0], CANVAS, 0, [0, y + 1, (z0 + z1) / 2]);
+    A.tube([bx, fb, z1], [bx, y, z1], 0.03, 0.03, 3, ALU, 0);
+  }
   if (o.rig) {   // the two dark marks of the full model, so the LOD switch does not lose them: the boom with its cover and the furled genoa
     const mz = -L / 2 + o.mast[0] * L, by = fb + 0.62;
     A.box(-0.08, by, mz + 0.15, 0.08, by + 0.14, L / 2 - 0.15, o.rig, 0);
     const a = [0, fb + 0.3, -L / 2 + 0.035 * L], b = [0, o.mast[1] * 0.93, mz - 0.1], w = 0.06;
-    for (const [p, q] of [[a, b]]) { const P = [[-w, p[1], p[2]], [w, p[1], p[2]], [0.0, q[1], q[2]]]; A.tri(P[0], P[1], P[2], o.rig, 0); A.tri(P[0], P[2], P[1], o.rig, 0); }
+    for (const [p, q] of [[a, b]]) { const P = [[-w, p[1], p[2]], [w, p[1], p[2]], [0.0, q[1], q[2]]]; A.tri(P[0], P[1], P[2], SAILCLOTH, 0); A.tri(P[0], P[2], P[1], SAILCLOTH, 0); }
   }
+  if (o.ovh) { A.box(-0.17, fb, L / 2, 0.17, fb + 0.4, L / 2 + o.ovh, ENGINE, 0, true); A.transform(p => { p[2] -= o.ovh / 2; }); }   // the outboard cowl, so the far twin measures L like the full one
   return A;
 }
 
@@ -475,11 +555,11 @@ function farAcc(v) {
   switch (v.kind) {
     case 'sloop': return farBoat({ L, B, fb: 0.09 * L + 0.06, cabin: [0.25, 0.55, 0.42], mast: [0.38, 1.2 * L + 1], rig: rgb(COVER_COLORS[v.variant & 1]) });
     case 'hboat': return farBoat({ L, B, fb: 0.62, cabin: [0.26, 0.42, 0.3], mast: [0.3, 9.4] });
-    case 'motor': return farBoat({ L, B, fb: 0.1 * L + 0.1, cabin: v.variant === 0 ? null : [0.2, 0.55, 0.6] });
-    case 'tender': return farBoat({ L, B, fb: 0.5, bow: 0.55, top: rgb(0xc4bfb2) });
-    case 'opti': { const A = farBoat({ L, B, fb: 0.3, bow: 0.6, top: rgb(0xd6d1c2), mast: v.variant === 0 ? [0.2, 2.36] : null }); if (v.variant === 1) A.transform(p => { p[1] = 0.93 - p[1]; }, true); return A; }
-    case 'zest': return farBoat({ L, B, fb: 0.35, bow: 0.4, top: rgb(0xd6d1c2), mast: [0.2, 4.6] });
-    case 'rib': return farBoat({ L, B, fb: 0.62, bow: 0.3, top: WHITE, console: [L * 0.2 - L / 2 + 0.0, L * 0.2 - L / 2 + 0.5] });
+    case 'motor': return farBoat({ L, B, fb: 0.1 * L + 0.1, cabin: v.variant === 0 ? null : [0.2, 0.55, 0.6], ovh: v.variant === 0 ? OUTBOARD_OVERHANG : 0, bimini: v.variant !== 1 });
+    case 'tender': return farBoat({ L, B, fb: 0.5, bow: 0.55, top: rgb(0xc4bfb2), ovh: OUTBOARD_OVERHANG, anti: false });
+    case 'opti': { const A = farBoat({ L, B, fb: 0.3, bow: 0.6, top: rgb(0xd6d1c2), anti: false, mast: v.variant === 0 ? [0.2, 2.36] : null }); if (v.variant === 1) A.transform(p => { p[1] = 0.93 - p[1]; }, true); return A; }
+    case 'zest': return farBoat({ L, B, fb: 0.35, bow: 0.4, top: rgb(0xd6d1c2), anti: false, mast: [0.2, 4.6] });
+    case 'rib': return farBoat({ L, B, fb: 0.62, bow: 0.3, top: rgb(0x9a9d9f), band: 0.36, ovh: OUTBOARD_OVERHANG, console: [L * 0.2 - L / 2 + 0.0, L * 0.2 - L / 2 + 0.5] });
     default: { const A = new Acc(); const g = fullAcc(v); A.p = g.p.slice(0, 54 * 3); A.c = g.c.slice(0, 54 * 3); A.m = g.m.slice(0, 54 * 3); return A; }
   }
 }
