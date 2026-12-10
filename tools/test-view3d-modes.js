@@ -2303,6 +2303,176 @@ async function partA() {
     const zest = pts.find(p => p.id === 'dock.zest.box'), m5vis = vis.filter(m => !m.hidden && m.slot.row === 'M5-L');
     ok(zest && Math.abs(zest.x - (m5.x + Math.sin(m5.hdg * D2R) * 61.6 - Math.cos(m5.hdg * D2R) * m5.wid / 2)) < 1e-6 && vis.filter(m => m.slot.row === 'M5-L' && Math.abs(m.slot.s - 61.6) <= 15).every(m => m.hidden) && m5vis.every(m => Math.abs(m.slot.s - 61.6) > 15), 'R4 A3: M5-L slots with |s - 61.6| <= 15 are all hidden (the Zest box lesson), the others of that row stay beyond');
     ok(MO.placeMoorings(slots, 1).every(m => m.hidden === false) && [[-36, -18], [-55, -5]].every(([x, y]) => ex.some(e => e.type === 'disc' && e.x === x && e.y === y && e.r >= 12)), 'R4 A3: hidden is never persisted by placeMoorings; the two mooring buoys have exclusion discs');
+
+    // ---- B1b: boatpolicy.js and the boats column of quality.js - tests 3 (runtime hide), 4 (policy and keep-clear fixtures), 7 (policy table)
+    const BP = await loadEsm('view3d/boatpolicy.js'), QU = await loadEsm('view3d/quality.js');
+    const mkc = (length, beam) => ({ length, beam }), FX = {};   // FX: fixtures the heap probe at the end of the block reuses
+    {   // quality.js: the boats column of spec 11 per preset, PRESETS shape still backward compatible
+      const P = QU.PRESETS, b = id => P[id].boats;
+      ok(['high', 'med', 'low'].every(id => P[id].id === id && P[id].sailors && P[id].fps && P[id].dprCap !== undefined && P[id].water && b(id) && b(id).moored && b(id).club && b(id).agents && b(id).caps), 'R4 B1b quality: every preset keeps its old keys and gains a boats column');
+      ok(b('high').moored.frac === 1 && b('med').moored.frac === 0.55 && b('low').moored.frac === 0.28 && b('high').moored.near === 150 && b('med').moored.cull === 380 && b('low').moored.rock === 0 && b('high').moored.rock === 140 && ['high', 'med', 'low'].every(id => b(id).moored.frac === MO.MOORED_FRAC[id]), 'R4 B1b quality: moored frac 1 / 0.55 / 0.28 (= moorings.MOORED_FRAC) and the near / cull / rock distances of spec 11');
+      ok(b('high').club.trolley === 64 && b('high').club.rack === 30 && b('med').club.slip === 3 && b('low').club.rack === 0 && b('high').club.ribs === 3 && b('low').club.buoy === 1 && b('high').club.cull === 700, 'R4 B1b quality: club counts (trolley / rack / slip, RIBs, buoy boats, cull) per preset');
+      ok(b('high').agents.max === 7 && b('med').agents.max === 3 && b('low').agents.max === 2 && b('high').agents.crewed === 3 && b('low').agents.crewed === 0 && b('high').agents.wakes === 4 && b('low').agents.wakes === 0 && b('med').agents.lod2 === P.med.sailors.lod2 && b('high').agents.lod2 === P.high.sailors.lod2, 'R4 B1b quality: agent caps 7 / 3 / 2, crewed 3 / 1 / 0, wakes 4 / 3 / 0, lod2 equals the sailors column');
+      ok(b('high').caps.drawCalls === 60 && b('med').caps.drawCalls === 34 && b('low').caps.drawCalls === 14 && b('high').caps.triangles === 130000 && b('low').caps.triangles === 11000 && b('high').caps.cpuMs === 0.6 && b('low').caps.cpuMs === 0.12 && b('med').caps.spawnMs === 3, 'R4 B1b quality: draw call, triangle, CPU and spawn caps per preset');
+      const mono = f => f(b('high')) > f(b('med')) && f(b('med')) > f(b('low'));
+      ok(mono(x => x.caps.drawCalls) && mono(x => x.caps.triangles) && mono(x => x.caps.cpuMs) && mono(x => x.agents.max) && mono(x => x.moored.frac) && mono(x => x.club.trolley) && mono(x => x.moored.cull), 'R4 B1b quality: every cap shrinks high > med > low');
+    }
+
+    // ---- 7. the policy table (spec 9.1), written out independently of boatpolicy.TABLE
+    const POL = QU.PRESETS.high;
+    //                moored park  slip  jett  buoys traffic
+    const WANT = { sail: [1, 1, 1, 1, 1, 1], race: [1, 1, 1, 1, 1, 1], live: [1, 1, 1, 1, 1, 0], school: [1, 1, 1, 1, 1, 0], rowschool: [1, 1, 0, 1, 0, 0], dock: [1, 1, 0, 0, 0, 0], rib: [1, 1, 1, 0, 1, 1], nav: [1, 1, 1, 1, 1, 0], soslag: [1, 1, 1, 1, 1, 0], halloween: [1, 1, 1, 1, 1, 0] };
+    const rowOf = p => [p.moored, p.club.park, p.club.slip, p.club.jetties, p.club.buoys, !!p.traffic].map(v => (v ? 1 : 0));
+    {
+      ok(BP.FAMILIES.join() === Object.keys(WANT).join(), 'R4 B1b policy: the ten families of the table');
+      let bad = '';
+      for (const f of Object.keys(WANT)) for (const pid of ['high', 'med', 'low']) { const p = BP.policyFor({ family: f }, pid); if (rowOf(p).join() !== WANT[f].join() || p.family !== f) bad += ' ' + f + '/' + pid + ':' + rowOf(p).join(''); }
+      ok(!bad, 'R4 B1b policy: policyFor returns the table 9.1 booleans for every family at every preset' + bad);
+      ok(['live', 'school', 'rowschool', 'dock', 'nav', 'soslag', 'halloween'].every(f => BP.policyFor({ family: f }, 'high').traffic === false), 'R4 B1b policy: traffic is false for live, school, rowschool, dock, nav, soslag and halloween');
+      ok(BP.policyFor({ family: 'sail' }, 'high').traffic === 7 && BP.policyFor({ family: 'rib' }, 'med').traffic === 3 && BP.policyFor({ family: 'race' }, 'low').traffic === 2, 'R4 B1b policy: traffic is the preset\'s agent cap where it is on (7 / 3 / 2)');
+      ok(JSON.stringify(rowOf(BP.policyFor({}, 'high'))) === JSON.stringify(WANT.sail) && JSON.stringify(rowOf(BP.policyFor(null, 'high'))) === JSON.stringify(WANT.sail) && BP.policyFor({ family: 'zeppelin' }, 'high').family === 'sail' && BP.policyFor({ family: 'sail' }, 'low').moored === true, 'R4 B1b policy: an absent or unknown family is treated as sail');
+      const ov = BP.policyFor({ family: 'live', scenery: { traffic: true, moored: false, club: { park: false, slip: false, buoys: false } } }, 'med'), ov2 = BP.policyFor({ family: 'sail', scenery: { traffic: 2 } }, 'high'), ov3 = BP.policyFor({ family: 'sail', scenery: { traffic: false, club: { jetties: false } } }, 'high');
+      ok(ov.traffic === 3 && ov.moored === false && ov.club.park === false && ov.club.slip === false && ov.club.buoys === false && ov.club.jetties === true && ov2.traffic === 2 && ov3.traffic === false && ov3.club.jetties === false && ov3.moored === true, 'R4 B1b policy: feed.scenery merges over the table (booleans per key, traffic true = the cap, a number = the lower of it and the cap)');
+      const o1 = BP.createPolicy(), o2 = BP.policyFor({ family: 'dock' }, 'high', o1), o3 = BP.policyFor({ family: 'sail' }, 'high', o1);
+      ok(o2 === o1 && o3 === o1 && o1.family === 'sail' && o1.traffic === 7 && o1.club.slip === true, 'R4 B1b policy: an `out` policy is reused (and fully rewritten)');
+      ok(BP.policyFor({ family: 'dock' }, 'high').exclude.length === 0 && MO.staticExclusions('dock', W).length > 0, 'R4 B1b policy: exclude is left to moorings.staticExclusions (dock family), empty in the pure table');
+      FX.hf = { family: 'race', scenery: { club: { slip: true } } };
+    }
+
+    // ---- 4. keep-clear fixtures (spec 9.2): race (a course), rib (people + pickups), sail rings, nav (mapWindow)
+    const inDisc = (d, x, y) => { for (let i = 0; i < d.n; i++) if (Math.hypot(x - d[i].x, y - d[i].y) <= d[i].r) return true; return false; };
+    const covers = (d, pts) => pts.every(p => inDisc(d, p.x, p.y));
+    {
+      const out = BP.createKeepClear();
+      ok(out.length === 96 && out.n === 0 && BP.MAX_DISCS === 96, 'R4 B1b keep-clear: the collector array is preallocated with 96 discs');
+      // race: a windward-leeward fixture, the start line near the origin, marks 900 m upwind
+      const pin = { x: -60, y: 0 }, com = { x: 60, y: 0 }, m1 = { x: 20, y: -900 }, m2 = { x: 300, y: -500 }, gate = { x: -200, y: -80 };
+      const course = { marks: [m1, m2, gate], pin, com, collMarks: [m1, m2, gate, pin, com], fpin: null };
+      const me = { x: 0, y: 60, heading: 0, cls: mkc(4.23, 1.39) }, other = { x: 40, y: 80, heading: 0.2, cls: mkc(4.23, 1.39) };
+      const rf = { family: 'race', me, boats: [me, other], course, marks: course.marks, layers: [], scenery: null };
+      let n = BP.collectKeepClear(rf, out);
+      ok(n === out.n && covers(out, [me, other, m1, m2, gate, pin, com, { x: 0, y: 0 }]), 'R4 B1b keep-clear: race discs contain the player, the other boat, every mark, both line ends and the line middle (' + n + ' discs)');
+      ok(out[0].r === 110 && out[0].x === 0 && out[1].r === 45, 'R4 B1b keep-clear: the player disc is 110 m at race, other boats 45 m');
+      const pol = BP.policyFor(rf, 'high');
+      const bx0 = -200 - 250, bx1 = 300 + 250, by0 = -900 - 250, by1 = 60 > 0 ? 0 + 250 : 0;
+      ok(pol.keep.on && pol.keep.x0 === bx0 && pol.keep.x1 === bx1 && pol.keep.y0 === by0 && pol.keep.y1 === by1, 'R4 B1b keep-clear: the race policy box is the marks and line ends + 250 m');
+      let holes = 0, grid = 0; for (let x = bx0; x <= bx1; x += 25) for (let y = by0; y <= by1; y += 25) { grid++; if (!inDisc(out, x, y)) holes++; }
+      ok(holes === 0, 'R4 B1b keep-clear: the discs cover the whole course box + 250 m (' + grid + ' grid points, ' + holes + ' uncovered, ' + out.n + ' discs)');
+      ok(BP.trafficBlocked(pol, rf, 0, -400) && BP.trafficBlocked(pol, rf, bx0 + 5, by0 + 5) && !BP.trafficBlocked(pol, rf, bx0 - 5, by0 - 5) && !BP.trafficBlocked(pol, rf, bx1 + 5, 400) === true, 'R4 B1b keep-clear: race traffic is blocked inside the box, allowed outside it');
+      ok(BP.trafficBlocked(pol, rf, 0, by1 + 30) && !BP.trafficBlocked(pol, rf, 0, by1 + 120), 'R4 B1b keep-clear: and blocked within 300 m of the start line just outside the box (280 m below it), free at 370 m');
+      const far = { x: 2000, y: 2000 }, near = { x: 2000 + 100, y: 2000 };
+      ok(!BP.trafficBlocked(pol, { family: 'race', boats: [far] }, 2000 + 130, 2000) && BP.trafficBlocked(pol, { family: 'race', boats: [far] }, 2000 + 110, 2000) && BP.trafficBlocked(pol, { family: 'race', boats: [near] }, 2000, 2000), 'R4 B1b keep-clear: and blocked within 120 m of any boat');
+      ok(!BP.trafficBlocked(BP.policyFor({ family: 'sail' }, 'high'), rf, 0, -400), 'R4 B1b keep-clear: the box rule is a race rule only');
+      // rib: people + pickups + marks, the player 110 m
+      const ribLayers = [{ key: 'p', type: 'people', list: [{ x: 300, y: 100, kind: 'swimmer' }, { x: 320, y: 90, kind: 'coach' }] }, { key: 'k', type: 'pickups', list: [{ x: -150, y: 40, kind: 'ring', taken: false, r: 3 }, { x: 500, y: 500, kind: 'bag', taken: true }] }, { key: 'm', type: 'marks', list: [{ x: 10, y: -300, kind: 'orange' }] },
+        { key: 'z', type: 'zones', list: [{ type: 'ring', x: 0, y: 200, r: 30 }, { type: 'box', x: 400, y: -100, w: 60, h: 80, rot: 0 }, { type: 'poly', pts: [{ x: 600, y: 0 }, { x: 700, y: 0 }, { x: 650, y: 80 }] }] },
+        { key: 'l', type: 'lines', list: [{ a: { x: -300, y: -300 }, b: { x: -300, y: -200 }, kind: 'gate' }, { pts: [{ x: 0, y: 0 }, { x: 50, y: 50 }, { x: 100, y: 0 }], kind: 'path' }] }, { key: 'r', type: 'ropes', list: [{ a: { x: 700, y: 700 }, b: { x: 710, y: 720 }, slack: 1 }] }];
+      const ribme = { x: -30, y: 20, cls: mkc(4.8, 2.1), heading: 0 };
+      const ribf = { family: 'rib', me: ribme, boats: [ribme], layers: ribLayers, mapWindow: { cx: 100, cy: 100, half: 200 } };
+      n = BP.collectKeepClear(ribf, out);
+      ok(out[0].r === 110 && covers(out, [ribme, ...ribLayers[0].list, ribLayers[1].list[0], ribLayers[2].list[0], { x: -300, y: -300 }, { x: -300, y: -200 }, { x: -300, y: -250 }, { x: 0, y: 0 }, { x: 50, y: 50 }, { x: 100, y: 0 }, { x: 705, y: 710 }]), 'R4 B1b keep-clear: rib discs (' + n + ') contain the player, every person, the untaken pickup, the mark, both ends and the middle of lines and paths, the rope');
+      ok(!inDisc(out, 500, 500) && inDisc(out, 0, 200 + 69) && inDisc(out, 400 + 60, -100) && inDisc(out, 650, 40), 'R4 B1b keep-clear: a taken pickup has no disc; zones count with their radius + 40 m, a box by its circumscribed circle and a polygon by its bbox circle');
+      ok(inDisc(out, 100 + 200 * 1.3 - 1, 100) && !inDisc(out, 100 + 200 * 1.3 + 40, 100), 'R4 B1b keep-clear: the mapWindow adds a disc of half * 1.3 (rib mission area)');
+      // sail rings
+      const rings = [{ x: 100, y: -100, kind: 'ring', taken: false, r: 4 }, { x: -120, y: -260, kind: 'ring', taken: false, r: 4 }, { x: 60, y: -400, kind: 'ring', taken: true, r: 4 }];
+      const sme = { x: 0, y: 0, cls: mkc(2.31, 1.13), heading: 0 };
+      const sf = { family: 'sail', me: sme, boats: [sme], layers: [{ key: 'rings', type: 'pickups', list: rings }] };
+      BP.collectKeepClear(sf, out);
+      ok(out[0].r === 70 && covers(out, [sme, rings[0], rings[1]]) && out.n === 3 && !inDisc(out, 60, -400 - 80), 'R4 B1b keep-clear: sail rings are covered (player 70 m, untaken rings 60 m, the taken one not); ' + out.n + ' discs');
+      // nav: the chart window
+      const nme = { x: 0, y: 0, cls: mkc(4.23, 1.39), heading: 0 };
+      const nf = { family: 'nav', me: nme, boats: [nme], mapWindow: { cx: 500, cy: -300, half: 400 }, layers: [] };
+      BP.collectKeepClear(nf, out);
+      ok(inDisc(out, 500, -300) && inDisc(out, 500 + 400, -300) && inDisc(out, 500, -300 - 400) && inDisc(out, 500 - 400, -300) && out.n === 2, 'R4 B1b keep-clear: nav\'s mapWindow disc (half * 1.3) holds the centre and the edge midpoints');
+      // feed.scenery.clear, a feed without me (rowschool, live watch), no feed fields
+      BP.collectKeepClear({ family: 'sail', boats: [], scenery: { clear: [{ x: 9, y: 9, r: 50 }] } }, out); ok(out.n === 1 && out[0].r === 50, 'R4 B1b keep-clear: feed.scenery.clear adds discs; a feed without me and boats works');
+      ok(BP.collectKeepClear({}, out) === 0 && BP.collectKeepClear({ boats: null, layers: null }, out) === 0, 'R4 B1b keep-clear: an empty feed gives 0 discs');
+      // more than 96: the nearest to the camera win
+      const manyMarks = []; for (let i = 0; i < 300; i++) manyMarks.push({ x: (i % 20) * 100, y: Math.floor(i / 20) * 100 });
+      const mf = { family: 'sail', me: null, boats: [], marks: manyMarks, layers: [] };
+      n = BP.collectKeepClear(mf, out, 950, 700);
+      const dOf = d => Math.hypot(d.x - 950, d.y - 700) - d.r;
+      const keptMax = Math.max(...out.slice(0, out.n).map(dOf)), keptIds = new Set(out.slice(0, out.n).map(d => d.x + ',' + d.y));
+      const dropMin = Math.min(...manyMarks.filter(m => !keptIds.has(m.x + ',' + m.y)).map(m => Math.hypot(m.x - 950, m.y - 700) - 70));
+      ok(n === 96 && out.n === 96 && keptMax <= dropMin + 1e-9, 'R4 B1b keep-clear: 300 candidate discs are cut to the 96 nearest the camera (farthest kept ' + keptMax.toFixed(0) + ' m, nearest dropped ' + dropMin.toFixed(0) + ' m)');
+      Object.assign(FX, { ribf, rf, mf });
+      // cost
+      const t0 = process.hrtime.bigint(); for (let i = 0; i < 2000; i++) BP.collectKeepClear(ribf, out); const us = Number(process.hrtime.bigint() - t0) / 2000 / 1000;
+      ok(us < 50, 'R4 B1b keep-clear: collectKeepClear costs ' + us.toFixed(1) + ' us per call on the rib fixture (cap 50 us)');
+    }
+
+    // ---- 3. the runtime hide test (spec 5.3 / 8.4): footprints, keep-clear discs, anchors, the player guard, hysteresis
+    {
+      const mk = (x, y, hd, L, B) => ({ x, y, heading: hd, L, B });
+      const S = [mk(0, 0, 0, 8, 3), mk(100, 0, 0, 8, 3), mk(-84, -8, 1, 4, 2), mk(300, 300, 0, 8, 3), mk(-31, 45, 0.5, 5, 2)], flags = new Array(S.length).fill(0);
+      const dcs = BP.createKeepClear();
+      const meFar = { x: 900, y: 900, cls: mkc(4.8, 2.1), heading: 0 };
+      // a moored neighbour (dock mode, b.moored) on top of static 0, another boat clear of everything
+      const feed = { family: 'dock', me: meFar, boats: [meFar, { x: 1, y: 1.5, heading: 0.1, cls: mkc(8, 3), moored: true }, { x: 500, y: 500, heading: 0, cls: mkc(8, 3), moored: true }], layers: [] };
+      dcs.n = 0;
+      let h = BP.hideStatics(S, feed, dcs, flags);
+      ok(flags[0] === 1 && flags[1] === 0 && flags[3] === 0 && h >= 1, 'R4 B1b hide: a static boat under a feed.boats footprint (a moored neighbour) is hidden, one 100 m away is not');
+      ok(flags[2] === 1 && flags[4] === 1, 'R4 B1b hide: the anchor discs hide a static boat on rib.home (-84,-8) and on rib.jettyRoot (-31,45) in every family (' + BP.ANCHORS.length + ' anchors)');
+      ok(BP.ANCHORS.some(a => a.x === -84 && a.y === -8 && a.r === 13) && BP.ANCHORS.some(a => a.x === -31 && a.y === 45), 'R4 B1b hide: ANCHORS lists rib.home r 13 and rib.jettyRoot');
+      // the neighbour moves off: the static boat reappears only 1 m beyond the overlap (hysteresis)
+      const nb = feed.boats[1];
+      nb.x = 1 + 3 + 4 + 0.6 + 0.6 + 0.3; nb.y = 0; nb.heading = 0;   // beam 3 along x: half-widths 1.5 + 1.5 + 0.6 pad = 3.6; 0.3 m beyond touching
+      nb.x = 3.6 + 0.3; BP.hideStatics(S, feed, dcs, flags); const stay = flags[0];
+      nb.x = 3.6 + 1.3; BP.hideStatics(S, feed, dcs, flags); const gone = flags[0];
+      const fresh2 = [0]; nb.x = 3.6 + 0.3; BP.hideStatics(S.slice(0, 1), feed, dcs, fresh2);
+      ok(stay === 1 && gone === 0 && fresh2[0] === 0 && flags[0] === 0, 'R4 B1b hide: +1 m hysteresis: a hidden boat stays hidden 0.3 m beyond touching and reappears 1.3 m beyond (a fresh one is visible at 0.3 m: ' + fresh2[0] + ')');
+      nb.x = 500; nb.y = 500;
+      // keep-clear discs (traffic-only discs of the player and other boats do not hide statics)
+      dcs.n = 2; Object.assign(dcs[0], { x: 100, y: 0, r: 20, t: 0 }); Object.assign(dcs[1], { x: 300, y: 300, r: 60, t: 1 });
+      BP.hideStatics(S, feed, dcs, flags);
+      ok(flags[1] === 1 && flags[3] === 0, 'R4 B1b hide: a keep-clear disc (a mark, a zone, the map window) hides the static boat inside it; a traffic-only disc (the player\'s own, t = 1) does not');
+      dcs.n = 0; BP.hideStatics(S, feed, dcs, flags); ok(flags[1] === 0, 'R4 B1b hide: the boat is back when the disc is gone');
+      // layer items: sail rings (pickups) and people hide a boat resting on them
+      const lf = { family: 'sail', me: meFar, boats: [meFar], layers: [{ type: 'pickups', list: [{ x: 100, y: 3, taken: false, r: 4, kind: 'ring' }, { x: 300, y: 300, taken: true, r: 4, kind: 'ring' }] }, { type: 'people', list: [] }] };
+      BP.hideStatics(S, lf, dcs, flags);
+      ok(flags[1] === 1 && flags[3] === 0, 'R4 B1b hide: a sail ring (pickup) hides a static boat on it; a taken one does not');
+      // player guard 0.5 L + 0.5 playerL + 2 m (+ 1 m to un-hide)
+      const pm = { x: 0, y: 0, cls: mkc(4.8, 2.1), heading: 0 }, gf = { family: 'sail', me: pm, boats: [pm], layers: [] }, G1 = [S[3]], gfl = [0];
+      const guard = 0.5 * 8 + 0.5 * 4.8 + 2;
+      S[3].x = 300; S[3].y = 300; pm.x = 300; pm.y = 300 + guard - 0.2; BP.hideStatics(G1, gf, dcs, gfl); const g1 = gfl[0];
+      pm.y = 300 + guard + 0.5; BP.hideStatics(G1, gf, dcs, gfl); const g2 = gfl[0];
+      pm.y = 300 + guard + 1.2; BP.hideStatics(G1, gf, dcs, gfl); const g3 = gfl[0];
+      const g4 = [0]; pm.y = 300 + guard + 0.5; BP.hideStatics(G1, gf, dcs, g4);
+      ok(g1 === 1 && g2 === 1 && g3 === 0 && g4[0] === 0 && Math.abs(guard - 8.4) < 1e-9, 'R4 B1b hide: the player guard 0.5 L + 0.5 playerL + 2 m = ' + guard.toFixed(1) + ' m hides, +1 m hysteresis un-hides at ' + (guard + 1).toFixed(1) + ' m');
+      ok(BP.hideStatics([mk(0, 0, 0, 8, 3)], { family: 'rowschool', me: null, boats: [], layers: [] }, null, [0]) === 0 && BP.hideStatics([mk(3, 3, 0, 8, 3)], { me: null }, null, [0]) === 0, 'R4 B1b hide: no player (rowschool) is fine; no discs and no feed fields are fine');
+      // a mooring record {boat:{L,B}} works, and the real marina: a moored neighbour on a mooring hides only that mooring (+ its overlapping neighbours)
+      const moor = MO.placeMoorings(slots, 1), vis2 = moor.filter(m => m.slot.row === 'M5-L'), pick = vis2[Math.floor(vis2.length / 2)];
+      const mflags = new Array(moor.length).fill(0), mfeed = { family: 'dock', me: meFar, boats: [meFar, { x: pick.x, y: pick.y, heading: pick.heading, cls: mkc(pick.boat.L, pick.boat.B), moored: true }], layers: [] };
+      dcs.n = 0; const hc = BP.hideStatics(moor, mfeed, dcs, mflags);
+      ok(mflags[moor.indexOf(pick)] === 1 && hc >= 1 && hc <= 3, 'R4 B1b hide: over the real marina a moored neighbour hides the mooring it sits on (' + hc + ' of ' + moor.length + ' hidden; moorings are {boat:{L,B}} records)');
+      const aff = moor.filter(m => Math.hypot(m.x + 84, m.y + 8) < 13 + m.boat.L / 2 + 1 || Math.hypot(m.x + 31, m.y - 45) < 13 + m.boat.L / 2 + 1).length;
+      const afl = new Array(moor.length).fill(0); const ac = BP.hideStatics(moor, { family: 'sail', me: null, boats: [], layers: [] }, dcs, afl);
+      console.log('R4 B1b hide: the two RIB anchor discs hide ' + ac + ' of ' + moor.length + ' marina moorings in every family (' + aff + ' within the anchor radius)');
+      ok(ac <= 6, 'R4 B1b hide: the anchors cost the marina at most a handful of boats (' + ac + ')');
+      // with the static dock rule: after applyExclusions the visible ones are untouched by hideStatics when nothing else is near
+      MO.applyExclusions(moor, MO.staticExclusions('dock', W));
+      const dockVis = moor.filter(m => !m.hidden), dfl = new Array(dockVis.length).fill(0);
+      const dh = BP.hideStatics(dockVis, { family: 'dock', me: null, boats: [], layers: [] }, dcs, dfl);
+      ok(dh <= ac, 'R4 B1b hide: with no player and no neighbours the runtime layer hides nothing beyond the anchors (' + dh + ')');
+      const hs = new Array(moor.length).fill(0), hfeed = { family: 'sail', me: pm, boats: [pm, nb], layers: lf.layers };
+      pm.x = 0; pm.y = 0;
+      // coarse heap check in a fresh node process (a clean JIT: inside this test process the feed shapes of fifty other fixtures make V8 box numbers in unoptimised code, which is not an allocation of ours): bytes per call after a warm-up
+      const probe = { ribf: FX.ribf, rf: FX.rf, mf: FX.mf, hf: FX.hf, moor: moor.map(m => ({ x: m.x, y: m.y, heading: m.heading, boat: { L: m.boat.L, B: m.boat.B } })), hfeed: { family: 'sail', me: pm, boats: [pm, nb], layers: lf.layers } };
+      const pf = path.join(esmDir, 'heap-probe.json'), ps = path.join(esmDir, 'heap-probe.mjs');
+      fs.writeFileSync(pf, JSON.stringify(probe));
+      const src = [
+        "import fs from 'fs'; import { createPolicy, createKeepClear, policyFor, collectKeepClear, hideStatics } from './boatpolicy.js';",
+        "const P = JSON.parse(fs.readFileSync(process.argv[2], 'utf8')), out = createKeepClear(), po = createPolicy(), fl = new Array(P.moor.length).fill(0);",
+        "const d = (fn, n) => { for (let i = 0; i < n; i++) fn(); const h0 = process.memoryUsage().heapUsed; for (let i = 0; i < n; i++) fn(); return Math.round((process.memoryUsage().heapUsed - h0) / n); };",
+        "console.log(JSON.stringify({ policy: d(() => policyFor(P.hf, 'high', po), 20000), rib: d(() => collectKeepClear(P.ribf, out), 20000), race: d(() => collectKeepClear(P.rf, out), 20000), over96: d(() => collectKeepClear(P.mf, out, 950, 700), 5000), hide: d(() => hideStatics(P.moor, P.hfeed, out, fl), 1000) }));"
+      ];
+      fs.writeFileSync(ps, src.join(String.fromCharCode(10)));
+      const hb = JSON.parse(require('child_process').execFileSync(process.execPath, [ps, pf], { encoding: 'utf8' }).trim().split(String.fromCharCode(10)).pop());
+      ok(Object.values(hb).every(v => v < 256), 'R4 B1b: policyFor, collectKeepClear (rib, race, over-96 fixtures) and hideStatics (' + moor.length + ' statics) allocate nothing in steady state (coarse heap check, bytes per call: ' + JSON.stringify(hb) + '; one object per static would be kilobytes)');
+      const t1 = process.hrtime.bigint(); for (let i = 0; i < 400; i++) BP.hideStatics(moor, hfeed, dcs, hs); const ms = Number(process.hrtime.bigint() - t1) / 400 / 1e6;
+      ok(ms < 0.5, 'R4 B1b hide: one 2 Hz pass over ' + moor.length + ' static boats costs ' + ms.toFixed(3) + ' ms (cap 0.5)');
+      ok(!/Math\.random|Date\.now|new Date|performance\.now|\bTHREE\b/.test(read('view3d/boatpolicy.js').replace(/\/\/.*$/gm, '')) && !/from\s+'\.\/(scenery|moorings)\.js'/.test(read('view3d/boatpolicy.js')), 'R4 B1b: boatpolicy.js has no Math.random, Date, performance.now or three.js, and imports only quality.js');
+    }
   }
 
   // ---- draw-cost budget skeleton (grows with every mode step): the base race scene sets the bar
