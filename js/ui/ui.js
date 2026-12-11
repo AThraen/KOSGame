@@ -385,6 +385,7 @@
       dodge = setInterval(() => {
         if (!node.parentNode) { clearInterval(dodge); return; }
         const sc = KOS.SailScene && KOS.SailScene.current;
+        if (KOS.View3D && KOS.View3D.active) { node.classList.remove('coach-dodge', 'coach-ghost'); return; } // 3D: the 2D scene's box is not where the boat is; the bubble has its own slot and fades out
         const box = sc && sc.targetBox ? sc.targetBox() : null;
         if (!box) { node.classList.remove('coach-ghost'); return; }
         const over = hits(node.getBoundingClientRect(), box), tNow = Date.now();

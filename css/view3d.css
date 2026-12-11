@@ -22,15 +22,17 @@ body[data-v3d="suspended"] .v3d-credit { display: none !important; }
   background: rgba(10, 20, 40, .72); border: 1px solid rgba(255, 255, 255, .22); pointer-events: none;
 }
 
-/* portrait phones: the round 3D button leaves the sailing area, the item lives in the ⋯ menu (keys unchanged) */
-@media (orientation: portrait) and (max-width: 520px) {
-  body.phone-ui .kc [data-btn="view3d"] { display: none; }
-}
+/* phones: the round 3D button is gone in every orientation; Visning (Ovenfra / Skrå / Auto / 3D) in the ⋯ menu replaces it (key V unchanged: the hidden button still carries the binding).
+   The desktop has no ⋯ menu, so it keeps its round button. */
+body.phone-ui .kc [data-btn="view3d"] { display: none !important; }
 
 /* look-drag (touch) must not scroll or zoom the page: the layer background is the drag surface while 3D is up */
 #screen-play.v3d #play-layer { touch-action: none; }
 
 /* the camera chip: bottom centre, tap cycles cockpit > chase > TV */
+/* on a phone it is only a notice: it shows for about 2 s when the camera or the quality changes, over the water in the middle, then hides; the camera is chosen in the ⋯ menu (Kamera) */
+body.phone-ui .v3d-camchip { top: 56%; bottom: auto; pointer-events: none; transition: opacity .3s; }
+body.phone-ui .v3d-camchip.v3d-off { opacity: 0; visibility: hidden; }
 .v3d-camchip {
   position: absolute; z-index: 31; left: 50%; bottom: calc(var(--safe-b, 0px) + 10px); transform: translateX(-50%);
   min-width: 78px; height: 30px; padding: 0 14px; border-radius: 15px; font: 800 .74rem/1 system-ui, sans-serif; letter-spacing: .03em; color: #fff;
@@ -39,6 +41,11 @@ body[data-v3d="suspended"] .v3d-credit { display: none !important; }
 
 /* ---- 3D HUD additions (view3d/hud.js) and the minimap (view3d/minimap.js): all inside the mode's layer, above the canvas, below .kc */
 .v3d-hud { position: absolute; inset: 0; z-index: 19; pointer-events: none; }
+/* the OSM credit: one tiny line at the very bottom-left edge, under every control (the tiller and the steering pads start 14 px above the edge) */
+.v3d-credit {
+  position: fixed; left: calc(var(--safe-l, 0px) + 8px); bottom: calc(var(--safe-b, 0px) + 1px); z-index: 6; pointer-events: none; white-space: nowrap;
+  font: 10px/1.1 system-ui, sans-serif; color: rgba(255, 255, 255, .92); text-shadow: 0 0 3px rgba(0, 0, 0, .85), 0 0 1px #000;
+}
 .v3d-compass {
   position: absolute; left: 50%; transform: translateX(-50%); top: calc(var(--safe-t, 0px) + 68px);
   border-radius: 8px; border: 1px solid rgba(255, 255, 255, .22); pointer-events: none;
@@ -85,3 +92,27 @@ body[data-v3d="suspended"] .v3d-credit { display: none !important; }
 /* live watch (M12): the big screen's board takes the right side, so its 3D chip sits bottom left above the follow button; in 3D the follow button has nothing to do (the camera follows the leader) */
 .v3d-chip-btn.is-watch { right: auto; top: auto; left: calc(var(--safe-l, 0px) + 14px); bottom: calc(var(--safe-b, 0px) + 64px); }
 body[data-v3d="on"] .watch-follow { display: none; }
+
+/* the coach in 3D: opaque (never see-through over the compass ribbon or the mark labels), parked under the compass ribbon, and gone after a few seconds
+   (it ghosts out instead of dimming); a coach that needs a tap stays */
+body[data-v3d="on"] .coach:not(.coach-tapclose) { z-index: 26; }
+@media (max-width: 600px), (max-height: 500px) {
+  body[data-v3d="on"][data-screen="play"] .coach-bottom.in:not(.coach-tapclose) { animation: coachFade3d .6s ease 4.4s forwards; }
+}
+@keyframes coachFade3d { to { opacity: 0; visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { body[data-v3d="on"][data-screen="play"] .coach-bottom.in:not(.coach-tapclose) { animation: coachFade3d .01s linear 4.4s forwards !important; } }
+@media (orientation: portrait) and (max-width: 600px) {
+  body.phone-ui.mode-sea[data-v3d="on"][data-screen="play"] .coach-bottom { top: calc(var(--safe-t) + 164px) !important; bottom: auto !important; width: calc(100vw - 20px - 80px) !important; }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  body.phone-ui.mode-sea[data-v3d="on"][data-screen="play"] .coach-bottom { top: calc(var(--safe-t) + 108px) !important; bottom: auto !important; }
+}
+/* the goals panel that pops open for a few seconds on a phone covers this corner: the ribbon waits, the bubble sits under the panel */
+body.phone-ui[data-v3d="on"]:has(.pc-panel.pc-open) .v3d-compass { opacity: 0; }
+@media (orientation: portrait) and (max-width: 600px) {
+  body.phone-ui.mode-sea[data-v3d="on"][data-screen="play"]:has(.pc-panel.pc-open) .coach-bottom { top: calc(var(--safe-t) + 244px) !important; }
+}
+/* portrait phones: the sail-trim dial leaves the bottom centre (the tiller pill is there) and sits above the tiller's left end */
+@media (orientation: portrait) and (max-width: 520px) {
+  body.phone-ui .v3d-trim { left: calc(var(--safe-l, 0px) + 14px); transform: none; bottom: calc(var(--safe-b, 0px) + 122px); }
+}

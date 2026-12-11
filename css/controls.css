@@ -367,15 +367,19 @@
 .mode-race .kc-landscape.kc-tillermode.kc-sail .kc-sheet, .mode-race .kc-landscape.kc-tillermode.kc-sail .kc-jib,
 .mode-nav .kc-landscape.kc-tillermode.kc-sail .kc-sheet, .mode-nav .kc-landscape.kc-tillermode.kc-sail .kc-jib { top: calc(var(--kc-sl-top) + 130px); }
 
-/* portrait two-thumb layout: the extra buttons (SVÆRD, the race penalty turn) leave the top edge (the HUD and the goals / race chips own it)
-   and join the right-thumb cluster as a row of round buttons beside GEN / HÆNG UD, third slot from the sheet (second when the boat has no spinnaker) */
-.kc.kc-portrait.kc-tillermode.kc-sail .kc-extras {
-  top: auto; left: auto; flex-direction: row-reverse; align-items: flex-end; gap: 10px;
-  right: calc(var(--kc-sl-right) + (var(--kc-sl-w) - var(--kc-rb)) / 2 + 2 * (var(--kc-rb) + 10px));
-  bottom: calc(var(--kc-sl-bot) + var(--kc-sl) + 30px);
+/* portrait two-thumb layout, the right rail: HÆNG UD, SPI and the extra buttons (✓, SVÆRD, the race penalty turn) stand in ONE vertical column on the right edge,
+   directly above the sheet slider, so the middle of the screen (the boat, in 2D and in 3D) stays free and every button is under the right thumb.
+   The rail is a column-reverse flex box (HÆNG UD nearest the thumb, then SPI, then the extras). A very short phone wraps it into a second column to the left
+   instead of running into the HUD. In landscape the rail is display: contents and the old placement above applies. */
+.kc-rail { display: contents; }
+.kc.kc-portrait.kc-tillermode.kc-sail .kc-rail {
+  position: absolute; display: flex; flex-direction: column-reverse; flex-wrap: wrap-reverse; align-items: flex-end; align-content: flex-start; gap: 10px;
+  right: calc(var(--kc-sl-right) + (var(--kc-sl-w) - var(--kc-rb)) / 2); bottom: calc(var(--kc-sl-bot) + var(--kc-sl) + 30px);
+  max-height: calc(100% - var(--kc-sl-bot) - var(--kc-sl) - 30px - var(--kc-sl-top) - 96px); pointer-events: none;
 }
-.kc.kc-portrait.kc-tillermode.kc-sail:not(:has(.kc-spi)) .kc-extras { right: calc(var(--kc-sl-right) + (var(--kc-sl-w) - var(--kc-rb)) / 2 + var(--kc-rb) + 10px); }
-.kc.kc-portrait.kc-tillermode.kc-sail .kc-extras .kc-extra { height: var(--kc-rb); min-width: var(--kc-rb); padding: 0 6px; justify-content: center; }
-.kc.kc-portrait.kc-tillermode.kc-sail .kc-extras .kc-extra b { display: none; }
-.kc.kc-portrait.kc-tillermode.kc-sail .kc-extras .kc-board { padding: 3px 4px 4px; }
-.kc.kc-portrait.kc-tillermode.kc-sail .kc-extras .kc-board .kc-bd-txt b { display: block; }
+.kc.kc-portrait.kc-tillermode.kc-sail .kc-rail > .kc-hike, .kc.kc-portrait.kc-tillermode.kc-sail .kc-rail > .kc-spi { position: relative; left: auto; right: auto; top: auto; bottom: auto; flex: none; }
+.kc.kc-portrait.kc-tillermode.kc-sail .kc-rail .kc-extras { display: contents; }
+.kc.kc-portrait.kc-tillermode.kc-sail .kc-rail .kc-extra { position: relative; flex: none; height: var(--kc-rb); width: var(--kc-rb); min-width: 0; padding: 0 4px; justify-content: center; pointer-events: auto; }
+.kc.kc-portrait.kc-tillermode.kc-sail .kc-rail .kc-extra b { display: none; }
+.kc.kc-portrait.kc-tillermode.kc-sail .kc-rail .kc-board { padding: 3px 4px 4px; }
+.kc.kc-portrait.kc-tillermode.kc-sail .kc-rail .kc-board .kc-bd-txt b { display: block; }

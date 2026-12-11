@@ -106,7 +106,7 @@ async function phone(browser, w, h) {
   await page.waitForTimeout(250);
   ok(await page.evaluate(() => !!document.querySelector('.play-menu') && KOS.App.run.paused && !document.querySelector('.pause-overlay')), 'menu open: game paused, no pause card');
   const rowsTxt = await page.evaluate(() => document.querySelector('.play-menu').innerText);
-  ok(/Pause/.test(rowsTxt) && /Overblik/.test(rowsTxt) && /Skrå visning/.test(rowsTxt), 'menu has Pause / Overblik / Skrå visning (' + rowsTxt.replace(/\s+/g, ' ').trim() + ')');
+  ok(/Pause/.test(rowsTxt) && /Overblik/.test(rowsTxt) && /Visning\s*Ovenfra\s*Skrå\s*Auto\s*3D/.test(rowsTxt), 'menu has Pause / Overblik / Visning (Ovenfra Skrå Auto 3D) (' + rowsTxt.replace(/\s+/g, ' ').trim() + ')');
   await page.tap('.play-menu-scrim', { position: { x: w - 30, y: h / 2 } });
   await page.waitForTimeout(250);
   ok(await page.evaluate(() => !document.querySelector('.play-menu') && !KOS.App.run.paused), 'tap outside closes it and the game runs again');

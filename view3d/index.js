@@ -180,7 +180,6 @@ export function create(host, feed, opts) {
     credit.className = 'v3d-credit';
     const tr = globalThis.KOS && globalThis.KOS.t;
     credit.textContent = tr ? tr('view3d.credit.osm') : '© OpenStreetMap contributors';
-    credit.style.cssText = 'position:fixed;right:8px;bottom:6px;z-index:6;pointer-events:none;font:11px/1.2 system-ui,sans-serif;color:rgba(255,255,255,.92);text-shadow:0 0 3px rgba(0,0,0,.85),0 0 1px #000';
     canvas.parentNode.appendChild(credit);
   }
 
@@ -433,7 +432,9 @@ export function create(host, feed, opts) {
   function resize() {
     if (destroyed) return;
     const w = Math.max(1, canvas.clientWidth | 0), h = Math.max(1, canvas.clientHeight | 0);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.dprCap));
+    // a phone draws Medium close to its own resolution (dprCapMobile, the picture was blurry at 1.25); the governor still steps the preset down when it is slow or hot
+    const phone = !!(window.KOS && window.KOS.Perf && window.KOS.Perf.mobile);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, phone && preset.dprCapMobile ? preset.dprCapMobile : preset.dprCap));
     renderer.setSize(w, h, false);
     if (minimap) minimap.resize();
     if (hud) hud.resize();
@@ -504,8 +505,9 @@ export function create(host, feed, opts) {
   if (layer && typeof document !== 'undefined') { // the HUD additions and the minimap live in the mode's layer, above the canvas, below the controls
     const KOS_ = globalThis.KOS, tr = KOS_ && KOS_.t ? k => KOS_.t(k) : k => k, f0 = feed(), W = KOS_ && KOS_.World;
     hud = createHud({ layer, tr });
-    minimap = createMinimap({ layer, World: W, venue: f0.venue || (W && W.venues[W.ids[0]]), course: f0.course, me: f0.me, tr });
-    minimap.show(mapOn);
+    // no round map in 3D on a phone (it covered the coach and the boat; the 2D view has its own overview): the desktop keeps it (M)
+    const phone = document.body && document.body.classList.contains('phone-ui');
+    if (!phone) { minimap = createMinimap({ layer, World: W, venue: f0.venue || (W && W.venues[W.ids[0]]), course: f0.course, me: f0.me, tr }); minimap.show(mapOn); }
   }
 
   function destroy() {

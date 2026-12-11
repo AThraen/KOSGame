@@ -37,6 +37,8 @@
       compass: { n: 'N', e: 'Ø', s: 'S', w: 'V', aria: 'Kompas', sector: 'sejl i det grønne felt', turn: 'drej mod det gule mærke' },
       trim: { aria: 'Skødetrim' },
       suspend: { rowschool: 'Spørgsmålet vises i 2D. 3D kommer tilbage, når du har svaret.' },
+      // why 3D is greyed out in the ⋯ menu (Visning)
+      why: { web: 'Åbn spillet fra nettet for at bruge 3D.', map: '3D kræver det rigtige kort (ikke det gamle kort).', webgl: 'Din enhed kan ikke tegne 3D (WebGL2 mangler).', off: '3D er slået fra i Indstillinger.', failed: '3D kunne ikke starte. Prøv igen senere.', weak: 'Din enhed er for svag til 3D.', activity: 'Ikke med denne øvelse eller båd.' },
     },
   });
   KOS.I18n.add('en', {
@@ -54,6 +56,7 @@
       compass: { n: 'N', e: 'E', s: 'S', w: 'W', aria: 'Compass', sector: 'sail in the green sector', turn: 'turn towards the gold marker' },
       trim: { aria: 'Sail trim' },
       suspend: { rowschool: 'The question is shown in 2D. 3D comes back when you have answered.' },
+      why: { web: 'Open the game from the web to use 3D.', map: '3D needs the true-scale map (not the legacy map).', webgl: 'Your device cannot draw 3D (WebGL2 is missing).', off: '3D is switched off in Settings.', failed: '3D could not start. Try again later.', weak: 'Your device is too weak for 3D.', activity: 'Not with this activity or boat.' },
     },
   });
 
@@ -204,6 +207,26 @@
     if (cur && cur.view) { try { cur.view.setCamera(id); } catch (e) { /* ignore */ } }
     camChip();
   };
+  // The ⋯ menu's Visning / Kamera rows (js/ui/app.js). why: null when 3D can be chosen, else the key suffix of view3d.why.* (the first reason that applies).
+  V.reason = function (host, activity) {
+    const http = !!root.location && /^https?:$/.test(root.location.protocol);
+    if (!http) return 'web';
+    if (!KOS.World || KOS.World.variant !== 'true') return 'map';
+    if (!webgl2()) return 'webgl';
+    if (settings().view3dOn === false) return 'off';
+    if (failed) return 'failed';
+    if (gaveUp || store.get('view3dQ', null) === 'off' || perfLevel() < 1 || (nav.deviceMemory && nav.deviceMemory <= 2)) return 'weak';
+    const fam = host && FAMS.get(host);
+    if (!fam || !V.eligible(host, activity, fam)) return 'activity';
+    return null;
+  };
+  V.pending = () => !!(cur && (cur.boot || cur.chip || cur.probing));
+  V.menuState = function (host, activity) {
+    const why = V.reason(host, activity), is3d = !!(V.active || V.pending());
+    return { is3d, why, cams: is3d ? allowed(feedOf()) : [], cam: V.cam() };
+  };
+  // Visning in the ⋯ menu: a flat choice (Ovenfra / Skrå / Auto = settings.tilt off / on / auto) switches 3D off for this family and is remembered like any 3D choice
+  V.leave3d = function () { if (cur && (V.active || V.pending())) V.set(false); else remember(false); };
   V.nextCam = function () { const al = allowed(feedOf()); const next = al[(al.indexOf(V.cam()) + 1) % al.length]; V.setCam(next); return next; };
   V.quality = function () { return cur && cur.view && cur.view.preset || plan(planEnv()).start; };
   // the preset a player can be told about now: the one in use, a manual choice, or a fresh probe result (null while Auto has still to probe)
@@ -266,6 +289,13 @@
     }
     const q = cur.view && cur.view.preset;
     cur.camChip.textContent = t('view3d.cam.' + V.cam()) + (q ? ' · ' + t('view3d.q.' + q) : ''); // camera name and the 3D quality in use
+    // a phone: only a notice, for about 2 s after the 3D view opens or the camera or quality changes (the camera is chosen in the ⋯ menu); the desktop keeps the chip (no menu there)
+    if (doc.body.classList.contains('phone-ui')) {
+      cur.camChip.classList.remove('v3d-off');
+      clearTimeout(cur.camChipT);
+      const mine = cur.camChip;
+      cur.camChipT = setTimeout(() => mine.classList.add('v3d-off'), 2000);
+    }
   }
   // text for the player's float texts ("Mark 1 - 2nd", "Plane!") that the mode's floatText hands over while 3D is up (spec 11.2)
   V.text = function (str, color, x, y) { if (V.active && cur && cur.view && cur.view.text) { try { cur.view.text(str, color, x, y); } catch (e) { /* cosmetic */ } } };
@@ -402,7 +432,7 @@
     cur.token++; // cancels a load in flight
     cur.boot = false;
     chip(cur.host, false);
-    if (cur.camChip) { cur.camChip.remove(); cur.camChip = null; }
+    if (cur.camChip) { clearTimeout(cur.camChipT); cur.camChip.remove(); cur.camChip = null; }
     const wasActive = V.active || !!cur.probing;
     cur.probing = false;
     if (cur.resolve) { const r = cur.resolve; cur.resolve = null; r(false); }

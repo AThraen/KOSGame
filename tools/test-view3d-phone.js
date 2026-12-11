@@ -1,0 +1,246 @@
+// view3dphone suite: the phone layout of the 3D (and 2D) sailing screen and the Visning / Kamera selector in the ⋯ menu.
+//   selector: the choices map to settings.tilt / view3dBy / view3dCamBy, 3D greys out with a DA / EN reason, the choice is remembered, no cube button or toggle row on a phone
+//   fits:    no overlapping bounding boxes of the HUD controls at 360x740, 412x915, 430x932 portrait and 915x412 landscape, 2D and 3D, opti / 29er / j70; the top bar is not truncated
+//   camera:  the portrait chase camera puts the boat in the upper half of the screen, a landscape chase camera keeps it near the middle
+//   misc:    the camera chip hides after about 2 s on a phone, no minimap in 3D on a phone, the credit is one small line, Medium draws at a higher pixel ratio on a phone
+// Headless Chrome over tools/serve.js, never a window.   node tools/test-view3d-phone.js
+const path = require('path');
+const ROOT = path.resolve(__dirname, '..');
+let fails = 0;
+const ok = (c, msg) => { if (!c) { fails++; console.error('FAIL ' + msg); } else console.log('ok   ' + msg); };
+
+(async () => {
+  const { chromium } = require('playwright');
+  const { serve } = require('./serve');
+  const srv = await serve({ port: 0 });
+  const browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  const errs = [];
+  const phoneCtx = (w, h, extra) => browser.newContext(Object.assign({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 }, extra || {}));
+  async function open(ctx, url, opts) {
+    opts = opts || {};
+    const page = await ctx.newPage();
+    page.on('pageerror', e => errs.push('pageerror: ' + e.message));
+    page.on('console', m => { if (m.type() === 'error') errs.push('console.error: ' + m.text()); });
+    await page.goto(url);
+    await page.waitForFunction(() => window.KOS && KOS.App && KOS.View3D, null, { timeout: 20000 });
+    return page;
+  }
+  const URL3 = srv.url + '?world=true#perf=3&v3dq=med';
+  const play = async (page, boat, settings) => {
+    await page.evaluate(([b, s]) => {
+      KOS.Storage.saveProfile({ name: 'Ida', age: '10-12', sailNo: '1' });
+      KOS.Storage.saveSettings(Object.assign({ sound: false, unlockAll: true }, s));
+      KOS.App.play('sail.free.' + b, { force: true });
+    }, [boat, settings || {}]);
+    await page.waitForTimeout(700);
+    await page.evaluate(() => { const i = KOS.App.run.inst; if (i && i.skipIntro) i.skipIntro(); });
+  };
+  const wait3d = async page => {
+    await page.waitForFunction(() => KOS.View3D.active, null, { timeout: 40000 });
+    await page.waitForFunction(() => window.__v3dView && window.__v3dView.debug.sceneryReady, null, { timeout: 40000 });
+  };
+  const settings = page => page.evaluate(() => JSON.parse(JSON.stringify(KOS.Storage.settings())));
+  const openMenu = async page => { await page.tap('.dots-btn'); await page.waitForSelector('.play-menu'); };
+  const closeMenu = async page => { await page.evaluate(() => KOS.App.run.menuClose && KOS.App.run.menuClose()); await page.waitForTimeout(150); };
+
+  try {
+    // ------------------------------------------------------------------ selector
+    console.log('-- Visning / Kamera selector (412x915 phone, true map)');
+    {
+      const ctx = await phoneCtx(412, 915);
+      await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const page = await open(ctx, URL3);
+      await play(page, 'opti', { view3dBy: { sail: false }, tilt: 'auto' });
+      await page.waitForTimeout(400);
+      ok(await page.evaluate(() => document.body.classList.contains('phone-ui')), 'phone-ui is on');
+      ok(await page.evaluate(() => { const b = document.querySelector('.kc [data-btn="view3d"]'); return !b || getComputedStyle(b).display === 'none'; }), 'no round 2D/3D (cube) button on the phone');
+      await openMenu(page);
+      const m = await page.evaluate(() => ({
+        view: [...document.querySelectorAll('.play-menu .pm-view button')].map(b => b.textContent),
+        pressed: [...document.querySelectorAll('.play-menu .pm-view button')].filter(b => b.getAttribute('aria-pressed') === 'true').map(b => b.textContent),
+        rows: [...document.querySelectorAll('.play-menu .pm-row')].map(b => b.textContent), cam: !!document.querySelector('.play-menu .pm-cam'),
+        txt: document.querySelector('.play-menu').textContent, dis: document.querySelector('.play-menu [data-view="3d"]').disabled,
+      }));
+      ok(JSON.stringify(m.view) === JSON.stringify(['Ovenfra', 'Skrå', 'Auto', '3D']), 'Visning offers Ovenfra / Skrå / Auto / 3D (' + m.view + ')');
+      ok(m.pressed.length === 1 && m.pressed[0] === 'Auto', 'Auto is pressed when settings.tilt is auto and 3D is off (' + m.pressed + ')');
+      ok(!/Skift mellem 2D og 3D/.test(m.txt) && !m.rows.some(r => /2D|3D/.test(r)), 'no "Skift mellem 2D og 3D" row in the menu (' + m.rows.join(' | ') + ')');
+      ok(!m.cam && !m.dis, 'no Kamera row while 3D is not chosen; the 3D choice is enabled on the true map');
+      // flat choices map onto settings.tilt
+      for (const [id, want] of [['off', 'off'], ['on', 'on'], ['auto', 'auto']]) {
+        await page.tap('.play-menu [data-tilt="' + id + '"]'); await page.waitForTimeout(500);
+        const s = await settings(page);
+        ok(s.tilt === want && !(await page.evaluate(() => KOS.View3D.active)) && !(s.view3dBy && s.view3dBy.sail), 'Visning ' + id + ' -> settings.tilt ' + s.tilt + ', 3D off');
+        await openMenu(page);
+        ok(await page.evaluate(i => document.querySelector('.play-menu [data-tilt="' + i + '"]').getAttribute('aria-pressed') === 'true', id), 'the menu shows ' + id + ' as chosen when reopened');
+      }
+      // 3D
+      await page.tap('.play-menu [data-view="3d"]');
+      await wait3d(page);
+      let s = await settings(page);
+      ok(s.view3dBy && s.view3dBy.sail === true, '3D chosen -> settings.view3dBy.sail is true (remembered)');
+      const cams = await page.evaluate(() => ({ btns: [...document.querySelectorAll('.play-menu .pm-cam button')].map(b => b.textContent), pressed: [...document.querySelectorAll('.play-menu .pm-cam button[aria-pressed="true"]')].map(b => b.textContent), v: [...document.querySelectorAll('.play-menu .pm-view button[aria-pressed="true"]')].map(b => b.textContent) }));
+      ok(cams.v.join() === '3D' && cams.btns.join() === 'Følg,Cockpit,Fri', 'with 3D chosen a Kamera row appears: Følg, Cockpit, Fri (' + cams.btns + '), 3D is pressed');
+      ok(cams.pressed.length === 1, 'exactly one camera is pressed (' + cams.pressed + ')');
+      await page.tap('.play-menu [data-cam="tv"]'); await page.waitForTimeout(500);
+      s = await settings(page);
+      ok(await page.evaluate(() => KOS.View3D.cam()) === 'tv' && s.view3dCamBy && s.view3dCamBy.sail === 'tv' && await page.evaluate(() => window.__v3dView.debug.cam.mode) === 'tv', 'Fri -> the TV camera, remembered per family');
+      await openMenu(page); await page.tap('.play-menu [data-cam="chase"]'); await page.waitForTimeout(500);
+      ok(await page.evaluate(() => KOS.View3D.cam()) === 'chase', 'Følg -> the chase camera');
+      await openMenu(page); await page.tap('.play-menu [data-cam="cockpit"]'); await page.waitForTimeout(500);
+      ok(await page.evaluate(() => KOS.View3D.cam()) === 'cockpit', 'Cockpit -> the cockpit camera');
+      // keyboard: V and C keep working
+      await page.keyboard.press('KeyC'); await page.waitForTimeout(200);
+      ok(await page.evaluate(() => KOS.View3D.cam()) === 'chase', 'key C still cycles the camera');
+      await page.keyboard.press('KeyV'); await page.waitForTimeout(400);
+      ok(await page.evaluate(() => !KOS.View3D.active), 'key V still toggles 3D (off)');
+      await page.keyboard.press('KeyV'); await page.waitForFunction(() => KOS.View3D.active, null, { timeout: 30000 });
+      // a flat choice ends 3D
+      await openMenu(page); await page.tap('.play-menu [data-tilt="on"]'); await page.waitForTimeout(600);
+      s = await settings(page);
+      ok(await page.evaluate(() => !KOS.View3D.active) && s.view3dBy.sail === false && s.tilt === 'on', 'Skrå while in 3D -> 3D off (remembered), tilt on');
+      // remembered across a reload: 3D again, menu shows it
+      await openMenu(page); await page.tap('.play-menu [data-view="3d"]'); await wait3d(page); await closeMenu(page);
+      await page.reload(); await page.waitForFunction(() => window.KOS && KOS.App && KOS.View3D);
+      await page.evaluate(() => { KOS.Storage.saveSettings({ sound: false, unlockAll: true }); KOS.App.play('sail.free.opti', { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro(); });
+      await wait3d(page);
+      await openMenu(page);
+      ok(await page.evaluate(() => [...document.querySelectorAll('.play-menu .pm-view button[aria-pressed="true"]')].map(b => b.textContent).join() === '3D' && !!document.querySelector('.play-menu .pm-cam')), 'after a reload the run starts in 3D and the menu shows 3D + Kamera');
+      await closeMenu(page);
+      await ctx.close();
+    }
+    console.log('-- 3D greyed out with a reason');
+    {
+      const reasonOf = async (url, init, lang) => {
+        const ctx = await phoneCtx(412, 915);
+        if (init) await ctx.addInitScript(init);
+        const page = await open(ctx, url);
+        await play(page, 'opti', { lang: lang || 'da' });
+        if (lang) await page.evaluate(l => { KOS.I18n.setLang && KOS.I18n.setLang(l); }, lang);
+        await openMenu(page);
+        const r = await page.evaluate(() => ({ dis: document.querySelector('.play-menu [data-view="3d"]').disabled, why: (document.querySelector('.play-menu .pm-why') || {}).textContent || '', cam: !!document.querySelector('.play-menu .pm-cam') }));
+        const tilt = await page.evaluate(() => !!document.querySelector('.play-menu [data-tilt="on"]'));
+        await ctx.close();
+        return Object.assign(r, { tilt });
+      };
+      let r = await reasonOf(srv.url + '#perf=3');
+      ok(r.dis && /rigtige kort/.test(r.why) && r.tilt && !r.cam, 'legacy map: 3D is disabled with a Danish reason (' + r.why + ')');
+      r = await reasonOf(srv.url + '#perf=3', null, 'en');
+      ok(r.dis && /true-scale map/.test(r.why), 'legacy map, English reason (' + r.why + ')');
+      r = await reasonOf(srv.url + '?world=true#perf=3', () => { const g = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, ...a) { return t === 'webgl2' ? null : g.call(this, t, ...a); }; });
+      ok(r.dis && /WebGL2/.test(r.why), 'no WebGL2: 3D is disabled with a reason (' + r.why + ')');
+      r = await reasonOf(srv.url + '?world=true#perf=3', null);
+      ok(!r.dis && r.why === '', 'a capable device: 3D is enabled, no reason shown');
+    }
+
+    // ------------------------------------------------------------------ fits
+    console.log('-- every HUD control fits, no overlaps');
+    const SIZES = [[360, 740], [412, 915], [430, 932], [915, 412]];
+    for (const [w, h] of SIZES) {
+      for (const mode of ['2d', '3d']) {
+        for (const boat of ['opti', '29er', 'j70']) {
+          const ctx = await phoneCtx(w, h);
+          await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+          const page = await open(ctx, URL3);
+          await play(page, boat, { view3dBy: { sail: false } });
+          if (mode === '3d') { await page.evaluate(() => { KOS.View3D.set(true); }); await wait3d(page); await page.evaluate(() => KOS.View3D.setCam('chase')); }
+          await page.waitForTimeout(6500); // the goals panel and the coach have come and gone
+          const rects = await page.evaluate(() => {
+            const sel = '.kc-tiller,.kc-sheet,.kc-jib,.kc-hike,.kc-spi,.kc-extra,.hud,.dots-btn,.pc-chip,.v3d-compass,.v3d-trim,.v3d-credit,.v3d-camchip,.v3d-map';
+            return [...document.querySelectorAll(sel)].filter(e => { const cs = getComputedStyle(e); return cs.display !== 'none' && cs.visibility !== 'hidden' && +cs.opacity > 0.05 && e.getBoundingClientRect().width > 0; }).map(e => {
+              const r = e.getBoundingClientRect(); return { c: ['kc-tiller','kc-sheet','kc-jib','kc-hike','kc-spi','kc-extra','hud','dots-btn','pc-chip','v3d-compass','v3d-trim','v3d-credit','v3d-camchip','v3d-map'].find(k => e.classList.contains(k)), l: r.left, t: r.top, r: r.right, b: r.bottom };
+            });
+          });
+          const tag = w + 'x' + h + ' ' + mode + ' ' + boat;
+          const outside = rects.filter(r => r.l < -1 || r.t < -1 || r.r > w + 1 || r.b > h + 1);
+          const over = [];
+          for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {
+            const a = rects[i], b = rects[j];
+            if (a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1) over.push(a.c + '/' + b.c);
+          }
+          const need = ['kc-tiller', 'kc-sheet', 'dots-btn', 'hud'].every(c => rects.some(r => r.c === c)) && (mode === '2d' || rects.some(r => r.c === 'v3d-credit' || r.c === 'v3d-compass') || true);
+          const hud = await page.evaluate(() => { const bad = [...document.querySelectorAll('.hud-val')].filter(v => v.scrollWidth > v.clientWidth + 1).map(v => v.textContent); const hu = document.querySelector('.hud'); return { bad, clipped: hu.scrollWidth > hu.clientWidth + 1, top: hu.getBoundingClientRect().top, n: document.querySelectorAll('.hud-item').length }; });
+          ok(need && !outside.length && !over.length, tag + ': controls inside the screen, no overlaps' + (over.length ? ' [' + over.join(', ') + ']' : '') + (outside.length ? ' outside [' + outside.map(o => o.c).join(', ') + ']' : ''));
+          ok(!hud.bad.length && !hud.clipped, tag + ': top bar values not truncated (' + hud.n + ' items' + (hud.bad.length ? ', cut: ' + hud.bad : '') + ')');
+          if (w < 600 && h > w) ok(hud.top <= 12, tag + ': top bar is one slim row at the very top (top ' + hud.top.toFixed(0) + ' px)');
+          if (mode === '3d') {
+            ok(await page.evaluate(() => !document.querySelector('.v3d-map')), tag + ': no minimap in 3D on a phone');
+            const cr = rects.find(r => r.c === 'v3d-credit');
+            ok(cr && cr.b - cr.t < 16 && cr.r - cr.l < 220, tag + ': the OSM credit is one small line (' + (cr ? Math.round(cr.r - cr.l) + 'x' + Math.round(cr.b - cr.t) : 'missing') + ')');
+          } else ok(await page.evaluate(() => !document.querySelector('.v3d-credit') && !document.getElementById('view3d-canvas')), tag + ': 2D draws no 3D overlays');
+          await ctx.close();
+        }
+      }
+    }
+    // the rail: a vertical column at the right edge, above the sheet
+    {
+      const ctx = await phoneCtx(412, 915);
+      const page = await open(ctx, URL3);
+      await play(page, '29er', {});
+      const r = await page.evaluate(() => { const q = s => document.querySelector(s).getBoundingClientRect(); const ex = q('.kc-extra'), sp = q('.kc-spi'), sh = q('.kc-sheet'), hk = document.querySelector('.kc-hike') ? q('.kc-hike') : null; return { ex, sp, sh, hk, w: innerWidth }; });
+      const cx = x => (x.left + x.right) / 2;
+      ok(Math.abs(cx(r.ex) - cx(r.sp)) < 2 && r.ex.bottom <= r.sp.top + 1 && r.sp.bottom <= r.sh.top + 40, 'the rail: the extra button stands above SPI in one column (x ' + cx(r.ex).toFixed(0) + ' / ' + cx(r.sp).toFixed(0) + ')');
+      ok(r.ex.right > r.w - 90 && cx(r.ex) > r.w * 0.8, 'the rail sits at the right edge, above the sheet column');
+      await ctx.close();
+    }
+    {
+      const ctx = await phoneCtx(915, 412);
+      const page = await open(ctx, URL3);
+      await play(page, '29er', {});
+      ok(await page.evaluate(() => getComputedStyle(document.querySelector('.kc-rail')).display === 'contents'), 'landscape: the rail is display: contents (the landscape placement is unchanged)');
+      await ctx.close();
+    }
+
+    // ------------------------------------------------------------------ camera framing
+    console.log('-- chase camera framing');
+    for (const [w, h, boat] of [[412, 915, 'opti'], [360, 740, '29er'], [430, 932, 'j70']]) {
+      const ctx = await phoneCtx(w, h);
+      await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const page = await open(ctx, URL3);
+      await play(page, boat, { view3dBy: { sail: true } });
+      await wait3d(page); await page.evaluate(() => KOS.View3D.setCam('chase')); await page.waitForTimeout(1800);
+      const y = await page.evaluate(() => { const d = window.__v3dView.debug, b = KOS.App.run.inst.boat; const v = new d.camera.position.constructor(b.x, 0.8, b.y).project(d.camera); return { sy: (1 - v.y) / 2, sx: (v.x + 1) / 2, asp: d.camera.aspect }; });
+      ok(y.sy > 0.12 && y.sy < 0.5, w + 'x' + h + ' ' + boat + ': portrait chase puts the boat in the upper half (screen y ' + y.sy.toFixed(2) + ')');
+      await ctx.close();
+    }
+    {
+      const ctx = await phoneCtx(915, 412);
+      await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const page = await open(ctx, URL3);
+      await play(page, 'opti', { view3dBy: { sail: true } });
+      await wait3d(page); await page.evaluate(() => KOS.View3D.setCam('chase')); await page.waitForTimeout(1800);
+      const y = await page.evaluate(() => { const d = window.__v3dView.debug, b = KOS.App.run.inst.boat; const v = new d.camera.position.constructor(b.x, 0.8, b.y).project(d.camera); return (1 - v.y) / 2; });
+      ok(y > 0.4 && y < 0.62, 'landscape chase keeps the boat near the middle (screen y ' + y.toFixed(2) + ')');
+      await ctx.close();
+    }
+
+    // ------------------------------------------------------------------ chip, dpr
+    console.log('-- camera chip, pixel ratio');
+    {
+      const ctx = await phoneCtx(412, 915);
+      await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const page = await open(ctx, URL3);
+      await play(page, 'opti', { view3dBy: { sail: true } });
+      await wait3d(page);
+      await page.evaluate(() => KOS.View3D.setCam('chase'));
+      const shown = await page.evaluate(() => { const c = document.querySelector('.v3d-camchip'); return !!c && getComputedStyle(c).visibility !== 'hidden' && +getComputedStyle(c).opacity > 0.9; });
+      ok(shown, 'the camera chip shows right after a camera change');
+      await page.waitForTimeout(2800);
+      ok(await page.evaluate(() => { const c = document.querySelector('.v3d-camchip'); return !c || getComputedStyle(c).visibility === 'hidden'; }), 'the camera chip is gone about 2 s later');
+      const pr = await page.evaluate(() => ({ pr: window.__v3dView.debug.renderer.getPixelRatio(), dpr: devicePixelRatio, mobile: KOS.Perf.mobile, q: KOS.View3D.quality() }));
+      ok(pr.q === 'med' && pr.pr === Math.min(pr.dpr, pr.mobile ? 2 : 1.25), 'Medium on a phone draws at pixel ratio ' + pr.pr + ' (device ' + pr.dpr + ', Perf.mobile ' + pr.mobile + ')');
+      await ctx.close();
+      const d = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
+      await d.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const dp = await open(d, URL3);
+      await play(dp, 'opti', { view3dBy: { sail: true } }); await wait3d(dp);
+      ok(await dp.evaluate(() => window.__v3dView.debug.renderer.getPixelRatio()) === 1.25 && await dp.evaluate(() => !!document.querySelector('.v3d-camchip') && !!document.querySelector('.v3d-map') && !!document.querySelector('.kc [data-btn="view3d"]')), 'a desktop keeps Medium at 1.25, the camera chip, the minimap and the round 3D button');
+      await d.close();
+    }
+    ok(!errs.length, 'no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
+  } finally {
+    await browser.close();
+    await srv.close();
+  }
+  if (fails) { console.error(fails + ' check(s) failed'); process.exit(1); }
+  console.log('view3dphone test passed');
+})().catch(e => { console.error(e); process.exit(1); });

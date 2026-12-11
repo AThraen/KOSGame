@@ -21,6 +21,11 @@ export function chaseFor(L) {
 export const ROLL_GAIN = 0.6, ROLL_GAIN_REDUCED = 0.25;
 export const TV_EVERY = 20, TV_DIST = 25;
 
+/** Portrait phones (aspect under about 0.95): the chase camera sits further back and higher and tips down, so the boat stands in the upper middle of the screen, over the thumb controls,
+ *  with water ahead of it. 0 at aspect >= 0.95, 1 at aspect <= 0.7 (a phone is 0.45 to 0.6). */
+export const CHASE_PORTRAIT = { dist: 1.25, height: 1.4, pitch: 15 * Math.PI / 180 };
+export function portraitK(aspect) { return isFinite(aspect) ? clamp((0.95 - aspect) / 0.25, 0, 1) : 0; }
+
 /** FOV by aspect (spec 10): portrait 88, wide 76, ultrawide 66. */
 export function fovFor(aspect) { return aspect < 1 ? 88 : aspect > 1.9 ? 66 : 76; }
 /** The next camera in the C-key cycle. */
@@ -88,13 +93,15 @@ export function createCameras({ camera, waves, isLand, reduced }) {
       camera.position.copy(tmp);
       camera.quaternion.setFromEuler(euler);
     } else if (eff === 'chase') {
-      const ch = chaseFor(subj.cls && subj.cls.length);
+      const ch = chaseFor(subj.cls && subj.cls.length), pk = portraitK(camera.aspect);
+      ch.dist *= 1 + (CHASE_PORTRAIT.dist - 1) * pk; ch.height *= 1 + (CHASE_PORTRAIT.height - 1) * pk;
       if (st.chaseYaw == null) st.chaseYaw = subj.heading;
       st.chaseYaw += wrapPi(subj.heading - st.chaseYaw) * (1 - Math.exp(-dt * 3));
       const yw = st.chaseYaw + st.lookYaw, sn = Math.sin(yw), cs = -Math.cos(yw);
       camera.position.set(subj.x - sn * ch.dist, heave + ch.height, subj.y - cs * ch.dist);
       aim.set(subj.x + Math.sin(subj.heading) * ch.ahead, heave + 0.7 + st.lookPitch * 4, subj.y - Math.cos(subj.heading) * ch.ahead);
       camera.lookAt(aim);
+      if (pk > 0) camera.rotateX(-CHASE_PORTRAIT.pitch * pk); // tip down: the boat rises in the frame (no roll is added, the horizon stays level)
     } else {
       const wd = ctx.windDir || 0;
       st.tvT += dt;

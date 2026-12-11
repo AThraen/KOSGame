@@ -251,6 +251,11 @@
       rootEl.className = 'kc kc-' + L + (joy ? ' kc-joymode' : '') + (tl ? ' kc-tillermode' : '') + (tl && isPhone() ? ' kc-phone' : '') +
         (opts.jib && L === 'sail' ? ' kc-hasjib' : '') + (!(opts.extraButtons && opts.extraButtons.length) && !(L === 'sail' && opts.board) ? ' kc-noextras' : '') + (isTouchDevice() ? ' kc-touch' : ' kc-fine') + (opts.pauseButton === false ? ' kc-nopause' : '') + (L === 'sail' && opts.board ? ' kc-hasboard' : '');
       let h = '';
+      // the two-thumb layout wraps HÆNG UD, SPI and the extra buttons in one .kc-rail: a vertical column at the right edge above the sheet in portrait
+      // (display: contents elsewhere, so the landscape placement is untouched). put() adds to the rail when there is one.
+      const wrap = tl && L === 'sail';
+      let rail = '';
+      const put = s => { if (wrap) rail += s; else h += s; };
       if (opts.pauseButton !== false) h += '<button class="kc-btn kc-pause" type="button" aria-label="' + tr('input.pause') + '">' + ICON.pause + keycap('P') + '</button>';
       if (L === 'sail' || L === 'rib') {
         if (joy) {
@@ -272,8 +277,8 @@
           '<div class="kc-track"><div class="kc-fill"></div><div class="kc-zone"></div><div class="kc-thumb"><i></i><i></i><i></i></div></div>' +
           '<span class="kc-sl-lbl kc-bot">' + ICON.sheetOut + '<b>' + tr('input.sheetOut') + '</b></span>' + keycap('↑ ↓') +
           (opts.letFly ? '<button class="kc-snap kc-letfly" type="button" aria-label="' + tr('input.letFlyHint') + '" title="' + tr('input.letFlyHint') + '">' + tr('input.letFly') + '</button>' : '') + '</div>';
-        if (opts.hike !== false) h += '<button class="kc-btn kc-round kc-hike" type="button" aria-label="' + tr(opts.hikeKeel ? 'input.rail' : 'input.hike') + '">' + ICON.hike + '<b>' + tr(opts.hikeKeel ? 'input.rail' : 'input.hike') + '</b>' + keycap('Space') + '</button>';
-        if (opts.spinnaker) h += '<button class="kc-btn kc-round kc-spi" type="button" aria-pressed="false" aria-label="' + tr(opts.spinnakerKind === 'asym' ? 'input.gennaker' : 'input.spi') + '">' + ICON.spi + '<b>' + (opts.spinnakerKind === 'asym' ? 'GEN' : 'SPI') + '</b>' + keycap('E') + '</button>';
+        if (opts.hike !== false) put('<button class="kc-btn kc-round kc-hike" type="button" aria-label="' + tr(opts.hikeKeel ? 'input.rail' : 'input.hike') + '">' + ICON.hike + '<b>' + tr(opts.hikeKeel ? 'input.rail' : 'input.hike') + '</b>' + keycap('Space') + '</button>');
+        if (opts.spinnaker) put('<button class="kc-btn kc-round kc-spi" type="button" aria-pressed="false" aria-label="' + tr(opts.spinnakerKind === 'asym' ? 'input.gennaker' : 'input.spi') + '">' + ICON.spi + '<b>' + (opts.spinnakerKind === 'asym' ? 'GEN' : 'SPI') + '</b>' + keycap('E') + '</button>');
         if (opts.jib) {
           h += '<div class="kc-slider kc-jib" role="slider" aria-label="' + tr('input.jibHint') + '" title="' + tr('input.jibHint') + '">' +
             '<button class="kc-auto" type="button">' + tr('input.auto') + '</button>' +
@@ -290,16 +295,17 @@
           '<button class="kc-snap kc-neutral" type="button" aria-label="' + tr('input.neutralHint') + '" title="' + tr('input.neutralHint') + '">' + tr('input.neutral') + '</button></div>';
       }
       if ((opts.extraButtons && opts.extraButtons.length) || boardBtn) {
-        h += '<div class="kc-extras">';
-        if (boardBtn) h += '<button class="kc-btn kc-extra kc-board" type="button" aria-label="' + tr('input.boardHint') + '" title="' + tr('input.boardHint') + '">' +
-          '<span class="kc-bd-ico"></span><span class="kc-bd-txt"><b>' + tr('input.board') + '</b><i></i></span>' + keycap('B') + '</button>';
+        put('<div class="kc-extras">');
+        if (boardBtn) put('<button class="kc-btn kc-extra kc-board" type="button" aria-label="' + tr('input.boardHint') + '" title="' + tr('input.boardHint') + '">' +
+          '<span class="kc-bd-ico"></span><span class="kc-bd-txt"><b>' + tr('input.board') + '</b><i></i></span>' + keycap('B') + '</button>');
         (opts.extraButtons || []).forEach((b, i) => {
           const lbl = b.labelKey ? tr(b.labelKey) : (b.label || tr('input.' + (b.icon || b.id)));
-          h += '<button class="kc-btn kc-extra" type="button" data-btn="' + b.id + '" aria-label="' + lbl + '" title="' + lbl + '">' + iconFor(b.icon || b.id) +
-            '<b>' + lbl + '</b>' + keycap(b.keyLabel || b.key || (i < 9 ? String(i + 1) : '')) + '</button>';
+          put('<button class="kc-btn kc-extra" type="button" data-btn="' + b.id + '" aria-label="' + lbl + '" title="' + lbl + '">' + iconFor(b.icon || b.id) +
+            '<b>' + lbl + '</b>' + keycap(b.keyLabel || b.key || (i < 9 ? String(i + 1) : '')) + '</button>');
         });
-        h += '</div>';
+        put('</div>');
       }
+      if (wrap) h += '<div class="kc-rail">' + rail + '</div>';
       rootEl.innerHTML = h;
       wire();
       orient();

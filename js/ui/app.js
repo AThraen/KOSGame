@@ -434,6 +434,9 @@
         emit('play:pause', false);
       }
     };
+    // Kamera: the cameras this run offers (Følg = chase, Cockpit, Fri = TV), only while 3D is the chosen view
+    const camRow = ms => '<div class="pm-tilt pm-cam"><span class="pm-lbl">' + ico('cube') + '<span>' + esc(t('app.menu.cam')) + '</span></span><span class="pm-seg" role="group" aria-label="' + esc(t('app.menu.cam')) + '" style="grid-template-columns:repeat(' + Math.max(1, ms.cams.length) + ',1fr)">' +
+      ['chase', 'cockpit', 'tv'].filter(c => ms.cams.indexOf(c) >= 0).map(c => '<button type="button" data-cam="' + c + '" aria-pressed="' + (ms.cam === c) + '"' + (ms.cam === c ? ' class="on"' : '') + '>' + esc(t('app.menu.' + (c === 'chase' ? 'camFollow' : c === 'cockpit' ? 'camCockpit' : 'camFree'))) + '</button>').join('') + '</span></div>';
     const menuOpen = () => {
       if (menuEl || !run.running || run.finished || run.paused) return;
       sfx('click'); track('View', 'menu', run.act && run.act.id);
@@ -443,22 +446,48 @@
       audio('engine', null);
       emit('play:pause', true);
       const cur = settings().tilt;
+      const V3 = KOS.View3D, ms = V3 && V3.menuState ? V3.menuState(run.host, run.act) : { is3d: false, why: 'activity', cams: [], cam: null };
       const row = (act, icon, label, extra) => '<button type="button" class="pm-row' + (extra && extra.on ? ' on' : '') + '" data-pm="' + act + '">' + ico(icon) + '<span>' + esc(label) + '</span>' + ((extra && extra.badge) || '') + '</button>';
       menuScrim = doc.createElement('div'); menuScrim.className = 'play-menu-scrim';
       menuEl = doc.createElement('div'); menuEl.className = 'play-menu glass'; menuEl.setAttribute('role', 'menu');
       // mode-provided items (host.menuItems: {id, icon, labelKey, show(), on(), run()}), portrait phones only: they replace round
       // buttons that would otherwise sit over the sailing area (race: spol frem, laylines)
-      const mItems = (run.host && run.host.menuItems && root.matchMedia && root.matchMedia('(orientation: portrait)').matches ? run.host.menuItems : []).filter(it => { try { return !it.show || it.show(); } catch (e) { return false; } });
+      const mItems = (run.host && run.host.menuItems && root.matchMedia && root.matchMedia('(orientation: portrait)').matches ? run.host.menuItems : []).filter(it => { try { return it.id !== 'view3d' && (!it.show || it.show()); } catch (e) { return false; } }); // the 3D toggle row is gone: Visning below replaces it
       menuEl.innerHTML =
         row('pause', 'pause', t('app.pause.title')) +
         mItems.map((it, i) => row('item' + i, it.icon, t(it.labelKey), { on: it.on && it.on(), badge: it.on ? '<i class="pm-state">' + esc(t(it.on() ? 'app.menu.on' : 'app.menu.off')) + '</i>' : '' })).join('') +
         row('overview', 'map', t('app.menu.overview'), { on: V.overview, badge: '<i class="pm-state">' + esc(t(V.overview ? 'app.menu.on' : 'app.menu.off')) + '</i>' }) +
-        '<div class="pm-tilt"><span class="pm-lbl">' + ico('tilt') + '<span>' + esc(t('app.menu.tilt')) + '</span></span><span class="pm-seg" role="group">' +
-        [['off', 'app.tilt.off'], ['on', 'app.tilt.on'], ['auto', 'app.tilt.auto']].map(o => '<button type="button" data-tilt="' + o[0] + '" aria-pressed="' + (cur === o[0]) + '"' + (cur === o[0] ? ' class="on"' : '') + '>' + esc(t(o[1])) + '</button>').join('') + '</span></div>' +
+        '<div class="pm-tilt pm-view"><span class="pm-lbl">' + ico('tilt') + '<span>' + esc(t('app.menu.view')) + '</span></span><span class="pm-seg pm-seg4" role="group" aria-label="' + esc(t('app.menu.view')) + '">' +
+        [['off', 'app.menu.viewTop'], ['on', 'app.menu.viewTilt'], ['auto', 'app.menu.viewAuto']].map(o => '<button type="button" data-tilt="' + o[0] + '" aria-pressed="' + (!ms.is3d && cur === o[0]) + '"' + (!ms.is3d && cur === o[0] ? ' class="on"' : '') + '>' + esc(t(o[1])) + '</button>').join('') +
+        '<button type="button" data-view="3d" aria-pressed="' + !!ms.is3d + '"' + (ms.is3d ? ' class="on"' : '') + (ms.why ? ' disabled aria-disabled="true"' : '') + '>' + esc(t('app.menu.view3d')) + '</button></span>' +
+        (ms.why ? '<span class="pm-why">' + esc(t('view3d.why.' + ms.why)) + '</span>' : '') + '</div>' +
+        (ms.is3d ? camRow(ms) : '') +
         (iosNeedsGuide() ? '<button type="button" class="pm-hint" data-pm="install">' + ico('download') + '<span>' + esc(t('app.menu.install')) + '</span></button>' : '');
       menuEl.addEventListener('click', e => {
+        const v3 = e.target.closest('[data-view="3d"]');
+        if (v3) { // 3D: stays open, the Kamera row appears
+          if (v3.disabled || !V3) return;
+          sfx('click');
+          V3.set(true);
+          menuEl.querySelectorAll('[data-tilt]').forEach(b => { b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); });
+          v3.classList.add('on'); v3.setAttribute('aria-pressed', 'true');
+          if (!menuEl.querySelector('.pm-cam')) menuEl.querySelector('.pm-view').insertAdjacentHTML('afterend', camRow(V3.menuState(run.host, run.act)));
+          // the game is paused while the menu is open and the first-open GPU probe needs frames: if 3D is still loading after a moment, the menu steps aside
+          setTimeout(() => { if (menuEl && V3.pending && V3.pending()) menuClose(); }, 900);
+          return;
+        }
+        const cb = e.target.closest('[data-cam]');
+        if (cb) {
+          sfx('click'); if (V3) V3.setCam(cb.getAttribute('data-cam'));
+          menuEl.querySelectorAll('[data-cam]').forEach(b => { const on = b === cb; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); });
+          setTimeout(menuClose, 220);
+          return;
+        }
         const tb = e.target.closest('[data-tilt]');
         if (tb) {
+          if (V3 && V3.leave3d) V3.leave3d(); // a flat view ends 3D for this family (and is remembered)
+          const gone = menuEl.querySelector('.pm-cam'); if (gone) gone.remove();
+          menuEl.querySelectorAll('[data-view]').forEach(b => { b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); });
           const v = tb.getAttribute('data-tilt'); sfx('click');
           try { S().saveSettings({ tilt: v }); } catch (er) { /* storage blocked */ }
           V.tilt = !!(KOS.Tilt && KOS.Tilt.resolve(v, run.act, Perf.level)); tLast = ''; tsync();
@@ -1910,7 +1939,7 @@
         hint: 'Vælg den båd, du vil sejle i.', label: 'Vælg båd', start: 'Sejl af sted', change: 'Skift båd',
       },
       view: { overview: 'Oversigt – se hele farvandet', tilt: 'Skrå visning (V)' },
-      menu: { more: 'Menu', overview: 'Overblik', tilt: 'Skrå visning', on: 'Til', off: 'Fra', install: 'Føj til hjemmeskærm for fuld skærm' },
+      menu: { more: 'Menu', overview: 'Overblik', tilt: 'Skrå visning', on: 'Til', off: 'Fra', install: 'Føj til hjemmeskærm for fuld skærm', view: 'Visning', viewTop: 'Ovenfra', viewTilt: 'Skrå', viewAuto: 'Auto', view3d: '3D', cam: 'Kamera', camFollow: 'Følg', camCockpit: 'Cockpit', camFree: 'Fri' },
       tilt: { auto: 'Automatisk', on: 'Til', off: 'Fra', help: 'Se bådene skråt fra siden, så du kan se dem krænge. Automatisk: til i kapsejlads, fri sejlads og RIB, fra i sejlerskolen, regelskolen, navigation og havnemanøvrer.' },
       pause: {
         title: 'Pause', quit: 'Til kortet',
@@ -1999,7 +2028,7 @@
         hint: 'Choose the boat you want to sail.', label: 'Choose boat', start: 'Set sail', change: 'Change boat',
       },
       view: { overview: 'Overview – see the whole area', tilt: 'Tilted view (V)' },
-      menu: { more: 'Menu', overview: 'Overview', tilt: 'Tilted view', on: 'On', off: 'Off', install: 'Add to home screen for full screen' },
+      menu: { more: 'Menu', overview: 'Overview', tilt: 'Tilted view', on: 'On', off: 'Off', install: 'Add to home screen for full screen', view: 'View', viewTop: 'Top', viewTilt: 'Tilt', viewAuto: 'Auto', view3d: '3D', cam: 'Camera', camFollow: 'Follow', camCockpit: 'Cockpit', camFree: 'Free' },
       tilt: { auto: 'Automatic', on: 'On', off: 'Off', help: 'See the boats at an angle, so you can watch them heel. Automatic: on for racing, free sailing and the RIB, off in the sailing school, the rules school, navigation and docking.' },
       pause: {
         title: 'Paused', quit: 'To the map',

@@ -1225,11 +1225,11 @@ async function partB() {
       await sail(page);
       ok(await page.evaluate(() => document.body.classList.contains('phone-ui') && !!document.querySelector('.kc [data-btn="view3d"]') && getComputedStyle(document.querySelector('.kc [data-btn="view3d"]')).display === 'none'), 'portrait phone: the round 3D button is hidden by css');
       await page.click('.dots-btn');
-      const label = await page.evaluate(() => { const r = document.querySelector('.pm-row[data-pm="item0"]'); return r ? r.textContent : null; });
-      ok(label && /3D/.test(label), 'portrait phone: the menu has a 3D item (' + label + ')');
-      await page.click('.pm-row[data-pm="item0"]');
+      const label = await page.evaluate(() => { const r = document.querySelector('.play-menu [data-view="3d"]'); return r ? r.textContent : null; });
+      ok(label === '3D' && !(await page.evaluate(() => document.querySelector('.pm-row[data-pm="item0"]'))), 'portrait phone: the menu has the Visning choice 3D, no toggle row (' + label + ')');
+      await page.click('.play-menu [data-view="3d"]');
       await waitActive(page, true);
-      ok(true, 'the menu item toggles 3D on');
+      ok(true, 'the Visning choice 3D turns 3D on');
       await ctx.close();
     }
 
@@ -1687,10 +1687,7 @@ async function partB() {
       await pp.waitForTimeout(500);
       await pp.evaluate(() => KOS.View3D.set(true)); await waitActive(pp, true);
       await pp.evaluate(async () => { for (let i = 0; i < 4; i++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(0.5); } });
-      const pm = await pp.evaluate(() => { const m = document.querySelector('.v3d-map'), r = m.getBoundingClientRect(); const mm = __v3dView.debug.minimap.debug; return { top: r.top, left: r.left, w: r.width, portrait: m.classList.contains('v3d-map-portrait'), half: mm.window && mm.window.half, next: mm.next, trimShown: __v3dView.debug.hud.debug.state.trimShown, cam: KOS.View3D.cam() }; });
-      ok(pm.portrait && pm.top < 300 && pm.left < 30 && pm.w >= 86 && pm.w <= 90, 'portrait phone: the minimap is at the top-left, 22% of the short side (' + JSON.stringify(pm) + ')');
-      ok(pm.half === 150 && pm.next === null, 'free sail: the map shows 300 m around the player and has no next mark');
-      ok(await pp.evaluate(() => { const r = document.querySelector('.v3d-compass').getBoundingClientRect(), m = document.querySelector('.v3d-map').getBoundingClientRect(); return r.bottom <= m.top + 1 || r.left >= m.right || r.right <= m.left; }), 'portrait: the compass ribbon and the minimap do not overlap');
+      ok(await pp.evaluate(() => !document.querySelector('.v3d-map') && !!document.querySelector('.v3d-compass') && (__v3dView.debug.minimap || null) === null), 'portrait phone: no minimap in 3D (it covered the coach and the boat), the compass ribbon is up');
       ok(pe.filter(e => /pageerror|console\.error/.test(e)).length === 0, 'portrait hud: no page errors (' + pe.join(' | ') + ')');
       await pctx.close();
     }

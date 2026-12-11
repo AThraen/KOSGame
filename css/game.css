@@ -288,6 +288,9 @@ body.phone-ui.mode-sea .play-chrome .dots-btn.on { background: linear-gradient(1
 .pm-tilt { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px 10px; border-radius: 13px; background: rgba(255, 255, 255, .07); }
 .pm-lbl { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: .95rem; }
 .pm-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 3px; border-radius: 11px; background: rgba(0, 0, 0, .3); }
+.pm-seg4 { grid-template-columns: repeat(4, 1fr); }
+.pm-seg button:disabled { opacity: .35; cursor: default; }
+.pm-why { font-size: .72rem; font-weight: 700; line-height: 1.25; color: var(--text-dim, rgba(255,255,255,.7)); padding: 0 2px; }
 .pm-seg button { min-height: 40px; border: 0; border-radius: 9px; background: transparent; color: rgba(255, 255, 255, .75); font-family: inherit; font-weight: 800; font-size: .82rem; cursor: pointer; }
 .pm-seg button.on { background: linear-gradient(180deg, #ffc65c, #ff7a3d); color: #2b1300; }
 .pm-hint { min-height: 40px; background: rgba(73, 198, 242, .14); font-size: .8rem; font-weight: 700; }
@@ -324,6 +327,18 @@ body.phone-ui.mode-sea .pc-panel.pc-open { top: calc(var(--pc-top) + 42px) !impo
 @media (orientation: portrait) and (max-width: 520px) and (min-width: 360px) {
   body.phone-ui.mode-sea { --pc-top: calc(var(--safe-t) + 68px); }
   body.phone-ui.mode-sea .hud { top: calc(var(--safe-t) + 10px); transform: translateX(max(-50%, calc(var(--safe-l) + 62px - 50vw))); max-width: calc(100% - 72px - var(--safe-l) - var(--safe-r)); }
+}
+/* portrait phones: ONE slim row right under the safe-area inset, beside the ⋯ button; smaller type and no icons (the wind dial stays), no shrinking, so no value is cut off ("5 ...") on a narrow screen */
+@media (orientation: portrait) and (max-width: 520px) {
+  body.phone-ui.mode-sea .hud { top: calc(var(--safe-t) + 6px); transform: translateX(max(-50%, calc(var(--safe-l) + 62px - 50vw))); max-width: calc(100% - 66px - var(--safe-l) - var(--safe-r)); gap: 3px; padding: 3px; border-radius: 15px; }
+  body.phone-ui.mode-sea .hud-item { flex: 0 0 auto; gap: 4px; padding: 2px 6px 2px 4px; border-radius: 10px; }
+  body.phone-ui.mode-sea .hud-item:not(.hud-wind) > .hud-ico { display: none; }
+  body.phone-ui.mode-sea .hud-label { font-size: .56rem; letter-spacing: .02em; }
+  body.phone-ui.mode-sea .hud-val { font-size: .86rem; overflow: visible; text-overflow: clip; }
+  body.phone-ui.mode-sea .hud-wind-dial { width: 26px; height: 26px; }
+  body.phone-ui.mode-sea .hud-heel-bar { width: 42px; height: 6px; margin-top: 3px; }
+  body.phone-ui.mode-sea { --pc-top: calc(var(--safe-t) + 62px); }
+  body.phone-ui.mode-sea .play-chrome { top: calc(var(--safe-t) + 6px); }
 }
 @media (prefers-reduced-motion: reduce) { .play-menu { animation: none; } }
 body.phone-ui.mode-sea .pc-chip.pc-none { display: none; }
