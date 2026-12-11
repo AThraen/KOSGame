@@ -3323,7 +3323,7 @@ async function partA() {
       r.preload = ids => { r.calls.push(ids.join()); r.inflight++; r.maxInflight = Math.max(r.maxInflight, r.inflight); return new Promise(res => setTimeout(() => { for (const id of ids) have.add(id); r.inflight--; res(); }, 1)); };
       return r;
     };
-    const mk = (preset, reg) => { const warns = []; const bs = BS.createBoatScenery({ THREE: T, World: W, venue, baked, clubInfo: null, preset, quality: Q, registry: reg, onWarn: m => warns.push(m) }); bs.warns = warns; return bs; };
+    const mk = (preset, reg) => { const warns = []; const bs = BS.createBoatScenery({ traffic: true, THREE: T, World: W, venue, baked, clubInfo: null, preset, quality: Q, registry: reg, onWarn: m => warns.push(m) }); bs.warns = warns; return bs; };
     const sleep = ms => new Promise(r => setTimeout(r, ms));
     const feedOf = (family, me, extra) => Object.assign({ family, me, boats: me ? [me] : [], layers: [], wind }, extra || {});
     const mkMe = (x, y, hd) => ({ x, y, heading: hd || 0, vx: 0, vy: 0, speed: 0, cls: mkc(2.31, 1.13) });
@@ -5961,6 +5961,7 @@ const R4A_MODES = [
   ['rowschool.r10', 'rowschool'], ['school.steer', 'school'], ['nav.buoys', 'nav'], ['soslag.duel1', 'soslag'],
 ];
 async function partR4Agents(browser, srv, BASE, shotDir) {
+  BASE = BASE + (BASE.includes('#') ? '&' : '#') + 'v3dtraffic=1'; // traffic is off by default until the follow-up issue (crews) lands
   const errs = [], reqs = [];
   const open = async (url, actId, o) => {
     o = o || {};

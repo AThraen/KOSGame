@@ -162,7 +162,7 @@ export function create(host, feed, opts) {
       // boat scenery (marina, spec 2026-12-09): after the scenery; opts.boatScenery === false or #v3dboats=0 switches it off (tests and diagnosing)
       const boatsOff = opts.boatScenery === false || (typeof location !== 'undefined' && /[#&?]v3dboats=0/.test(location.href));
       if (!boatsOff) {
-        boatScenery = createBoatScenery({ THREE, World: W, venue: f.venue || W.venues[W.ids[0]], baked: d.baked, clubInfo: scenery.info.club, preset, quality: { PRESETS }, registry: { make: makeBoat, preload: preloadClasses, has: hasClass }, onWarn: m => { if (typeof console !== 'undefined') console.warn('[view3d] ' + m); } });
+        boatScenery = createBoatScenery({ traffic: typeof location !== 'undefined' && /[#&?]v3dtraffic=1/.test(location.href), THREE, World: W, venue: f.venue || W.venues[W.ids[0]], baked: d.baked, clubInfo: scenery.info.club, preset, quality: { PRESETS }, registry: { make: makeBoat, preload: preloadClasses, has: hasClass }, onWarn: m => { if (typeof console !== 'undefined') console.warn('[view3d] ' + m); } });
         if (nightK > 0.3) boatScenery.setNight(nightK);
         scene.add(boatScenery.group); parts.add(boatScenery);
       }

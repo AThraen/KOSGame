@@ -431,7 +431,7 @@ function build(o, warn) {
 
   /** 2 Hz: the policy's traffic cap, which regions the camera activates, the start-line zone discs of a race, the race rule on the live agents, the index of the player's own disc. */
   function agentsPolicy(feed, cam) {
-    agentCap = hasRegistry() && typeof pol.traffic === 'number' ? Math.min(pol.traffic, B.agents.max) : 0;
+    agentCap = o.traffic === true && hasRegistry() && typeof pol.traffic === 'number' ? Math.min(pol.traffic, B.agents.max) : 0;
     // the start line of a race: nothing within 300 m of it (the course box + 250 m is already tiled into the discs by collectKeepClear): discs of 310 m every 150 m along it, traffic-only (t = 1)
     const kp = pol.keep;
     if (agentCap > 0 && kp.on) {
