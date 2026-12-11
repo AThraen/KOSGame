@@ -11,22 +11,34 @@ function lowHull(B, L, h) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
   return g;
 }
-/** A hull colour for a far boat: the same muted club palette as the parked dinghies (saturation capped, lightness kept off the extremes) so a distant boat is not a neon block. */
-const lowCol = new THREE.Color(), lowHSL = {};
-function mutedHull(c) { lowCol.set(c); lowCol.getHSL(lowHSL); return new THREE.Color().setHSL(lowHSL.h, Math.min(lowHSL.s, 0.5) * 0.85, Math.min(0.72, Math.max(0.3, lowHSL.l))); }
-/** Hull, a thin mast and one sail triangle for far AI boats (the lit hull has a pointed bow and a freeboard): about 50 triangles. spec = { L, B, color, sailH, sailLen, mastZ, hullH }. userData.pivot rotates with the boom. */
+/** Hull, a thin mast, a boom and the sails (the main; a jib when spec.hasJib; a four-point sprit sail when spec.sprit) for far AI boats. The lit hull has a pointed bow and a freeboard and keeps the full model's hull colour, so nothing pops at the switch. About 50 triangles.
+ * spec = { L, B, color, sailH, sailLen, mastZ, hullH, hasJib, sprit }. userData.pivot rotates with the boom; userData.setBoom(angle) turns the main and swings the jib's clew a smaller angle the same way (the boats call it every frame). */
 export function lowModel(spec) {
-  const g = new THREE.Group(), hh = spec.hullH || 0.3;
-  const hull = new THREE.Mesh(lowHull(spec.B, spec.L, hh), new THREE.MeshLambertMaterial({ color: mutedHull(spec.color), flatShading: true, side: THREE.DoubleSide }));
+  const g = new THREE.Group(), hh = spec.hullH || 0.3, y0 = hh + 0.05, H = spec.sailH, SL = spec.sailLen;
+  const hull = new THREE.Mesh(lowHull(spec.B, spec.L, hh), new THREE.MeshLambertMaterial({ color: spec.color, flatShading: true, side: THREE.DoubleSide }));
   hull.position.y = -0.05; g.add(hull);
-  const mast = new THREE.Mesh(new THREE.BoxGeometry(0.05, spec.sailH, 0.05), new THREE.MeshLambertMaterial({ color: 0xb9bec4 }));
-  mast.position.set(0, spec.sailH / 2, spec.mastZ); g.add(mast);
+  const mast = new THREE.Mesh(new THREE.BoxGeometry(0.05, H, 0.05), new THREE.MeshLambertMaterial({ color: 0xb9bec4 }));
+  mast.position.set(0, H / 2, spec.mastZ); g.add(mast);
+  // a sprit sail (Optimist): tack, the luff up the mast, the peak at the sprit end, the clew (two triangles); a Bermuda triangle otherwise
   const sg = new THREE.BufferGeometry();
-  sg.setAttribute('position', new THREE.Float32BufferAttribute([0, 0.7, 0, 0, spec.sailH, 0, 0, 0.7, spec.sailLen], 3));
+  sg.setAttribute('position', new THREE.Float32BufferAttribute(spec.sprit ? [0, y0, 0, 0, H * 0.88, 0, 0, H, SL * 0.5, 0, y0, 0, 0, H, SL * 0.5, 0, y0, SL] : [0, y0, 0, 0, H, 0, 0, y0, SL], 3));
   sg.computeVertexNormals();
+  const sailMat = new THREE.MeshLambertMaterial({ color: 0xf2f2ea, side: THREE.DoubleSide, emissive: 0x6a6a64 });
   const pivot = new THREE.Group(); pivot.position.set(0, 0, spec.mastZ);
-  pivot.add(new THREE.Mesh(sg, new THREE.MeshLambertMaterial({ color: 0xf2f2ea, side: THREE.DoubleSide, emissive: 0x6a6a64 })));
+  pivot.add(new THREE.Mesh(sg, sailMat));
+  const boom = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, SL), new THREE.MeshLambertMaterial({ color: 0xb9bec4 }));
+  boom.position.set(0, y0, SL / 2); pivot.add(boom);
   g.add(pivot);
   g.userData.pivot = pivot;
+  let jpos = null, foot = 0;
+  if (spec.hasJib) { // forestay from the bow (z = -L/2) to 0.78 of the mast, the foot back to just ahead of the mast
+    const bz = -spec.L / 2, cz = spec.mastZ - 0.1; foot = cz - bz;
+    const jg = new THREE.BufferGeometry(); jpos = new THREE.BufferAttribute(new Float32Array([0, y0, bz, 0, H * 0.78, spec.mastZ, 0, y0, cz]), 3); jg.setAttribute('position', jpos); jg.computeVertexNormals();
+    g.add(new THREE.Mesh(jg, sailMat));
+  }
+  g.userData.setBoom = ang => {
+    pivot.rotation.y = ang || 0;
+    if (jpos) { jpos.setX(2, Math.sin((ang || 0) * 0.4) * foot); jpos.needsUpdate = true; }
+  };
   return g;
 }

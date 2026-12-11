@@ -233,6 +233,7 @@ export function create(host, feed, opts) {
     if (!v) {
       v = { model: makeBoat(b, { isPlayer: isMe, index: index !== undefined ? index : map.size, sailor: isMe ? { profile: guardedProfile } : null }), wake: null, spray: null };
       if (renderer.shadowMap.enabled) v.model.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+      if (map !== views) { const mh = v.model.info && v.model.info.mats && v.model.info.mats.hull; if (mh) mh.roughness = 0.6; } // a lit club hull (red, navy) is not a glossy slab: matte enough that the sun does not wash it out to pink
       scene.add(v.model.root);
       map.set(key, v);
     }

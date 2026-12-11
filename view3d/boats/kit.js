@@ -709,7 +709,7 @@ export function buildDinghy(opts, M) {
     }
     return shiftPose(p, 1 - 0.65 * st.fwd, -0.14 * st.crouch - 0.05 * st.fwd, -(e.spec.hoistZ || M.hoistZ || 0.9) * st.fwd);
   }
-  const lod = lowModel({ L, B, color: col.hull || '#ffffff', sailH: mastTop - 0.1, sailLen: boomLen * 0.9, mastZ, hullH: M.lowH });
+  const lod = lowModel({ L, B, color: col.hull || '#ffffff', sailH: mastTop - 0.1, sailLen: boomLen * 0.9, mastZ, hullH: M.lowH, hasJib: !!JIB });
   lod.visible = false; root.add(lod);
   const head = new THREE.Vector3(spec.head.x, spec.head.y, spec.head.z);
   const handA = new THREE.Vector3(), handB = new THREE.Vector3(), p1 = new THREE.Vector3(), p2 = new THREE.Vector3(), v3 = new THREE.Vector3();
@@ -852,9 +852,9 @@ export function buildDinghy(opts, M) {
       floatW = turtleK > 0.02 ? smooth01(0.2, 0.9, turtleK) : 0;
       const low = !isPlayer && (ctx.quality.aiDetail === 'low' || (ctx.quality.aiDetail === 'lod120' && ctx.dist > 120) || beyondCrew(ctx.dist, ctx.quality, view.lod));
       if (low !== view.lod) { view.lod = low; lod.visible = low; boat.visible = !low; }
-      if (low) { lod.userData.pivot.rotation.y = b.boom || 0; for (const sl of sailors) sl.setLod(3); return; }
+      if (low) { lod.userData.setBoom(b.boom || 0); for (const sl of sailors) sl.setLod(3); return; }
       const t = ctx.t;
-      if (sailors.length) { const lv = ctx.quality.crew === false ? 3 : lodFor(ctx.dist || 0, ctx.quality, false), sh = !!(ctx.quality && ctx.quality.shadows); for (const sl of sailors) { sl.setLod(lv); sl.mesh.castShadow = sh; } }
+      if (sailors.length) { const lv = ctx.quality && ctx.quality.crew === false ? 3 : lodFor(ctx.dist || 0, ctx.quality, false), sh = !!(ctx.quality && ctx.quality.shadows); for (const sl of sailors) { sl.setLod(lv); sl.mesh.castShadow = sh; } }
       if (cockpit) {
         const sp = cockpit.pose(b, dt, hull); head.copy(sp.head); lastPose = sp;
         const st = updateRig(b, t, { sheet: sp.sheetHand });

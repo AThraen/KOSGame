@@ -344,7 +344,7 @@ export const dims = { length: 2.31, beam: 1.13 };
 const SWAMP_TINT = new THREE.Color(0x2f8fd0), layB = {};
 
 /** The low model for AI boats far away (and for every AI boat at the 'low' preset): the shared kit low model (pointed bow, mast, one sail). */
-function lowModel(color) { return kitLow({ L: 2.31, B: 1.13, color, sailH: 2.3, sailLen: 1.9, mastZ: -0.8, hullH: 0.3 }); }
+function lowModel(color) { return kitLow({ L: 2.31, B: 1.13, color, sailH: 2.3, sailLen: 1.9, mastZ: -0.8, hullH: 0.3, sprit: true }); }
 
 /** build(THREE, opts) -> BoatView. opts: { boat: the physics boat (colors.hull, sailNo), isPlayer, detail: 'full'|'low' }. */
 export function build(_THREE, opts) {
@@ -401,9 +401,9 @@ export function build(_THREE, opts) {
       view.slam = st.slam;
       const low = !isPlayer && (ctx.quality.aiDetail === 'low' || (ctx.quality.aiDetail === 'lod120' && ctx.dist > 120) || beyondCrew(ctx.dist, ctx.quality, view.lod));
       if (low !== view.lod) { view.lod = low; lod.visible = low; full.boat.visible = !low; }
-      if (low) { lod.userData.pivot.rotation.y = b.boom || 0; if (!isPlayer) sailor.setLod(3); return; } // 12 triangles: the boom angle is all it shows
+      if (low) { lod.userData.setBoom(b.boom || 0); if (!isPlayer) sailor.setLod(3); return; } // 12 triangles: the boom angle is all it shows
       const t = ctx.t;
-      if (!isPlayer) { const lv = ctx.quality.crew === false ? 3 : lodFor(ctx.dist || 0, ctx.quality, false); sailor.setLod(lv); sailor.mesh.castShadow = !!(ctx.quality && ctx.quality.shadows); }
+      if (!isPlayer) { const lv = ctx.quality && ctx.quality.crew === false ? 3 : lodFor(ctx.dist || 0, ctx.quality, false); sailor.setLod(lv); sailor.mesh.castShadow = !!(ctx.quality && ctx.quality.shadows); }
       const sp = body.pose(b, dt, st);
       if (cockpit) head.copy(sp.head);
       full.updateSail(sailState(b), t, { sheet: sp.sheetHand });

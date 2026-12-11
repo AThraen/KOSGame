@@ -519,7 +519,15 @@ function build(o, warn) {
   /** Tests and tools: an agent at a given place (no region, camera or cone rules); the model still needs its class to be loaded (index.js builds it on the next frame). */
   function spawnAgent(a) {
     const ag = BL.createAgent(Object.assign({ n: nextN++ }, a));
+    if (a && a.keep) ag.keep = true;
     addAgent(ag); return ag;
+  }
+  /** Tests and tools: an Optimist training group (a leader and nFollow followers, 1-2) through the same path as the automatic spawn; keep: the agents skip the cap shrink. */
+  function spawnGroup(a, nFollow) {
+    const grp = BL.createGroup(Object.assign({ n: nextN, classId: 'opti', region: 'bay' }, a), nFollow || 1);
+    nextN += grp.length;
+    for (const g of grp) { if (a && a.keep) g.keep = true; addAgent(g); }
+    return grp;
   }
   function countRoot(root, out) {
     if (!root) return;
@@ -588,5 +596,5 @@ function build(o, warn) {
     policy: pol,
     lodOf(id) { const c = clusters.find(q => q.id === id); return c ? c.applied : null; },
   };
-  return { group, update, setPreset, setNight, stats, info, dispose, agents: { list: AGL, vessels: VES }, spawnAgent, get disabled() { return disabled; } };
+  return { group, update, setPreset, setNight, stats, info, dispose, agents: { list: AGL, vessels: VES }, spawnAgent, spawnGroup, get disabled() { return disabled; } };
 }

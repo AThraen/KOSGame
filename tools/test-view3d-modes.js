@@ -298,7 +298,7 @@ async function partA() {
       vo.update(bo, 0.016, ctx({ isPlayer: false, quality: { aiDetail: 'low' } }));
       ok(vo.lod === true && vo.root.children.some(c => c.visible && c.userData.pivot), id + ' low detail: the low model is shown for AI at the low preset');
       let tris = 0; vo.root.children.find(c => c.userData.pivot).traverse(o => { if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
-      ok(tris < 40, id + ' low model: ' + tris + ' triangles (< 40)');
+      ok(tris < 60, id + " low model: " + tris + " triangles (< 60)");
       vo.setHull('#ff0000'); vo.setSailNo('DEN 99');
       vo.dispose(); other.dispose(); vc.dispose(); v.dispose();
       ok(true, id + ': setHull, setSailNo and dispose run');
