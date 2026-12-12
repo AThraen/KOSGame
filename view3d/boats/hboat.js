@@ -46,9 +46,43 @@ const M = {
     }
     const ring = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.01, 6, 12), mats.black); // bow fairlead
     ring.position.set(0, hull.sheerAt(0) + 0.02, hull.zAt(0) + 0.05); boat.add(ring);
+    // the club's H-boats (as in 2D): red topsides, white deck, 'KØS Sejlsport' in white along both sides. Every H-boat in the game is a club boat, so a profile boat colour does not repaint it.
+    mats.hull.color.set('#c8262e'); mats.deck.color.set('#f4f1ea');
+    livery(boat, hull);
     return null;
   },
 };
+
+// ---- the club livery: 'KØS Sejlsport' in white on the red topsides, a thin strip that follows the hull's side (both sides read bow-ward from outside)
+let liveryCanvas = null;
+function liveryImage() {
+  if (liveryCanvas || typeof document === 'undefined') return liveryCanvas;
+  const c = document.createElement('canvas'); c.width = 1024; c.height = 128;
+  const g = c.getContext('2d');
+  g.clearRect(0, 0, 1024, 128); g.fillStyle = '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = '900 92px ui-rounded, "Segoe UI", system-ui, sans-serif'; g.fillText('KØS Sejlsport', 512, 68);
+  return (liveryCanvas = c);
+}
+function livery(boat, hull) {
+  const img = liveryImage(); if (!img) return;
+  const f0 = 0.28, f1 = 0.68, y0 = 0.13, y1 = 0.57, N = 16, keelY = -0.36, sheerMid = hull.sheerAt(0.5);
+  for (const side of [1, -1]) {
+    const pos = [], uv = [], idx = [];
+    for (let i = 0; i <= N; i++) {
+      const u = i / N, f = side > 0 ? f1 + (f0 - f1) * u : f0 + (f1 - f0) * u, z = hull.zAt(f), h = hull.halfAt(f), sh = hull.sheerAt(f);
+      for (const [y, v] of [[y0, 0], [y1, 1]]) {
+        const x = h * (1 - 0.2 * Math.max(0, sh - y) / (sh - keelY)) + 0.012; // the chine pulls the side in towards the keel (loft chine 0.8)
+        pos.push(side * x, y + (sh - sheerMid) * 0.5, z); uv.push(u, v);
+      }
+      if (i < N) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx); geo.computeVertexNormals();
+    const tex = new THREE.CanvasTexture(img); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.4, side: THREE.DoubleSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
+    const m = new THREE.Mesh(geo, mat); m.name = 'hboat-livery'; m.renderOrder = 1; boat.add(m);
+  }
+}
 
 // ---- the wet look (Soslag, modes spec 9.8): setCrewMood('wet', w), w = the crew's wet meter 0..100. The kit's setCrewMood sends k = w / 100 to every crew sailor (sailor.setWet: their eight palette colours blend towards
 // the wet blue by up to 70 percent, quantised in 8 steps, never lighter than dry, setWet(0) restores the exact palette); this class adds the player's first-person body (its own materials) and darkens the cockpit
