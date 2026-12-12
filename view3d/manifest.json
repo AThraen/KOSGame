@@ -1,5 +1,5 @@
 {
- "v3": "8a18f2ca2736",
+ "v3": "73e7da565f9d",
  "files": [
   "CREDITS.md",
   "boatlife.js",
@@ -66,6 +66,7 @@
   "vendor/three.core.min.js",
   "vendor/three.module.min.js",
   "vendor/waternormals.jpg",
-  "waves.js"
+  "waves.js",
+  "windmark.js"
  ]
 }

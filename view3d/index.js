@@ -22,6 +22,7 @@ import { createCameras, fovFor, IDS } from './cameras.js';
 import { createMinimap } from './minimap.js';
 import { createHud } from './hud.js';
 import { createFlash } from './flash.js';
+import { createWindMark } from './windmark.js';
 
 // the data the scenery needs, fetched once per page (same-origin; the service worker's view3d cache serves it offline)
 let dataPromise = null;
@@ -78,7 +79,7 @@ export function create(host, feed, opts) {
   let preset = setPreset(opts.preset || 'med');
   const seaKey = w => (w.sea ? w.sea.windKey : w.base.dir + ':' + w.base.speed); // changes when the wind (or the mission's sea override) changes
   let renderer = null, scene = null, camera = null, ocean = null, sky = null, sun = null, hemi = null, waves = null;
-  let views = new Map(), marks = null, layerHost = null;
+  let views = new Map(), marks = null, layerHost = null, windMark = null;
   let agentViews = new Map(), agGen = 0, agQual = null, agQualFor = null, agLayersOn = false; // the boat scenery's agents (B4a): a private view map keyed by the agent, rendered through the same poseBoat / wake / spray / dispose paths
   const agLayer = { key: 'scenery-vessels', type: 'vessels', list: null }, agLayers = [], agFwd = new THREE.Vector3();
   let camId = IDS.includes(opts.camera) ? opts.camera : 'cockpit', cams = null, lookPtr = null, hud = null, minimap = null;
@@ -87,6 +88,11 @@ export function create(host, feed, opts) {
   const fogCol = new THREE.Color(), flash = createFlash(() => { try { return !!globalThis.KOS.Storage.settings().reducedMotion; } catch (e) { return false; } });
   let feedMe = null, lastT = 0, windKey = '', lastWall = 0, pending = null;
   let scenery = null, boatScenery = null, sceneryGen = 0, credit = null, poseOverride = null, sceneryReady = Promise.resolve(false);
+  // the wind arrow and the masthead windex (windmark.js); opts.windArrow() is the 2D setting (scene.showWindArrow: false hides the 2D arrow, so it hides this too)
+  const wc = { me: null, model: null, camera: null, cam: 'chase', waves: null, t: 0, dt: 0, wind: null, on: true };
+  const windOn = () => { try { return !opts.windArrow || opts.windArrow() !== false; } catch (e) { return true; } };
+  const windTr = k => { const K = globalThis.KOS; return K && K.t ? String(K.t(k)) : 'WIND'; };
+  const windFmt = v => { const K = globalThis.KOS; return K && K.U && K.U.windTxt ? K.U.windTxt(v) : Math.round(v) + ' kn'; };
   const parts = createParts(preset);
   const gov = opts.govern === false ? null : createGovernor({
     preset: preset.id,
@@ -145,6 +151,7 @@ export function create(host, feed, opts) {
     views = new Map();
     layerHost = createLayerHost({ THREE, scene, ctx: { quality: () => preset }, warn: globalThis.__KOS_V3D_TEST ? m => console.warn(m) : null });
     if (f.course) marks = createMarks3d(scene, f); // a race: marks, lines and committee boats straight from the course
+    windMark = createWindMark({ scene, tr: windTr, windTxt: windFmt });
     addScenery();
     resize();
   }
@@ -190,6 +197,7 @@ export function create(host, feed, opts) {
     agentViews = new Map(); agLayersOn = false;
     if (layerHost) { layerHost.dispose(); layerHost = null; }
     if (marks) { marks.dispose(); marks = null; }
+    if (windMark) { windMark.dispose(); windMark = null; }
     if (boatScenery) { parts.remove(boatScenery); boatScenery.dispose(); boatScenery = null; }
     if (scenery) { parts.remove(scenery); scenery.dispose(); scenery = null; }
     showCredit(false);
@@ -417,6 +425,7 @@ export function create(host, feed, opts) {
       cams.update(dt, { me, model: camModel, t, windDir: f.wind.dir != null ? f.wind.dir : f.wind.base.dir, course: f.course, phase: f.state && f.state.phase, focus: fc || null, frame: fcam && fcam.frame || null, force: fcam && fcam.force || null });
     }
     camera.updateMatrixWorld(true);
+    if (windMark) { wc.me = me; wc.model = mv && mv.model; wc.camera = camera; wc.cam = camNow; wc.waves = waves; wc.t = t; wc.dt = dt; wc.wind = f.wind; wc.on = windOn(); windMark.update(wc); }
     if (hud) hud.update(f, dt, camera);
     if (minimap) minimap.update(f, dt);
     centre.set(me.x, 0, me.y);
@@ -534,7 +543,7 @@ export function create(host, feed, opts) {
     get preset() { return preset.id; },
     get probing() { return !!probe; },
     debug: {
-      get renderer() { return renderer; }, get scenery() { return scenery; }, get boatScenery() { return boatScenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get views() { return views; }, get agentViews() { return agentViews; }, get layers() { return layerHost; }, get cam() { return cams; }, get hud() { return hud; }, get minimap() { return minimap; }, get waves() { return waves; }, get sky() { return { on: skyOn, dark: skyDark, flash: flash.level, bg: scene ? scene.backgroundIntensity : 1, sun: sun ? sun.intensity : 0, hemi: hemi ? hemi.intensity : 0, fog: scene ? scene.fog.color.getHex() : 0, fogDensity: scene ? scene.fog.density : 0, night: nightK, exposure: renderer.toneMappingExposure }; },
+      get renderer() { return renderer; }, get scenery() { return scenery; }, get boatScenery() { return boatScenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get wind() { return windMark && windMark.debug; }, get views() { return views; }, get agentViews() { return agentViews; }, get layers() { return layerHost; }, get cam() { return cams; }, get hud() { return hud; }, get minimap() { return minimap; }, get waves() { return waves; }, get sky() { return { on: skyOn, dark: skyDark, flash: flash.level, bg: scene ? scene.backgroundIntensity : 1, sun: sun ? sun.intensity : 0, hemi: hemi ? hemi.intensity : 0, fog: scene ? scene.fog.color.getHex() : 0, fogDensity: scene ? scene.fog.density : 0, night: nightK, exposure: renderer.toneMappingExposure }; },
       /** The night preset's parts (tests): stars / moon / lantern as the scene holds them. */
       get night() { const N = nightObjs; return { k: nightK, live: nightLive, stars: !!(N && N.stars.visible), starCount: N ? N.stars.geometry.attributes.position.count : 0, moonLight: !!(N && N.moon.visible), moonIntensity: N ? N.moon.intensity : 0, lantern: lantern ? { sprite: lantern.sprite.visible, light: !!(lantern.light && lantern.light.visible), vignette: !!(lantern.vig && lantern.vig.style.display !== 'none'), pos: lantern.sprite.position.clone() } : null, skyNight: !!(sky && sky.night) }; },
       // fixed camera pose for tests and reference shots: {x, y, eye, tx, ty, th, fov} in game metres (y south), or null to release it

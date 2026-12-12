@@ -365,7 +365,9 @@
       const probing = pl.probe && !(root.__KOS_V3D_TEST && !root.__KOS_V3D_PROBE);
       try {
         mine.view = m.create(mine.host, () => mine.inst.view3dFeed(), {
-          canvas, preset: pl.start, camera: V.cam(), preserveDrawingBuffer: !!root.__KOS_V3D_TEST, probe: probing,
+          canvas, preset: pl.start, camera: V.cam(),
+          windArrow: () => { const sc = mine.inst && mine.inst.scene; return !sc || sc.showWindArrow !== false; }, // the 2D setting: a mode that hides its wind arrow hides the 3D one
+          preserveDrawingBuffer: !!root.__KOS_V3D_TEST, probe: probing,
           onProbe: id => {
             if (cur !== mine || !mine.probing) return;
             mine.probing = false;

@@ -941,6 +941,7 @@ async function partB() {
           const at = S.where === 'harbour' ? (W.anchor('pier', 'mooringBuoys', []).find(p => !KOS.Sea.solidAt(p.x, p.y)) || W.venues.pier.spawn)
             : S.where === 'bay' ? (W.anchor('bay', 'schoolCentre', null) || W.anchor('bay', 'courseArea')) : (W.venues.sound.courseArea || W.anchor('sound', 'courseArea', null));
           const THREE = await import('/view3d/vendor/three.module.min.js'), bg0 = d.scene.background;
+          KOS.App.run.inst.scene.showWindArrow = false; // water only: no wind arrow either (it is placed against the camera)
           d.scenery.group.visible = false; if (d.boatScenery) d.boatScenery.group.visible = false;   // water only (B3: the 'harbour' look-out is the first mooring buoy, which now carries a boat)
           d.scene.background = new THREE.Color(0x6f95bf);
           const c = document.getElementById('view3d-canvas'), p = document.createElement('canvas'); p.width = 320; p.height = 180;
@@ -960,7 +961,7 @@ async function partB() {
             for (let i = 0; i < px.length; i += 4) { const l = px[i] * 0.3 + px[i + 1] * 0.59 + px[i + 2] * 0.11; s += l; s2 += l * l; k++; if (l > 125) b++; }
             sv += s2 / k - (s / k) * (s / k); bright += b / k; n++;
           }
-          d.scenery.group.visible = true; if (d.boatScenery) d.boatScenery.group.visible = true; d.scene.background = bg0; d.setPose(null);
+          d.scenery.group.visible = true; if (d.boatScenery) d.boatScenery.group.visible = true; d.scene.background = bg0; d.setPose(null); KOS.App.run.inst.scene.showWindArrow = true;
           return { name: S.name, hs, white, lumVar: sv / n, bright: bright / n, glErr };
         }, S));
       }
@@ -1697,6 +1698,82 @@ async function partB() {
     await m1b();
     await s10();
 
+    // ---- wind indicators (view3d/windmark.js): the arrow on the water, the "VIND x m/s" label and the masthead windex
+    {
+      const errs = [], reqs = [];
+      const ctx = await browser.newContext(DESK);
+      await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const page = await openPage(ctx, BASE + '#perf=3&v3dq=med', errs, reqs);
+      await sail(page);
+      await page.evaluate(() => KOS.View3D.set(true));
+      await waitActive(page, true);
+      await page.waitForFunction(() => window.__v3dView && __v3dView.debug.wind && __v3dView.debug.wind.state.shown, null, { timeout: 30000 });
+      await page.waitForTimeout(1500);
+      const rd = () => page.evaluate(() => {
+        const v = __v3dView, w = v.debug.wind, i = KOS.App.run.inst, b = i.boat, f = i.view3dFeed(), q = f.wind.at ? f.wind.at(b.x, b.y) : { dir: f.wind.dir, speed: f.wind.speed };
+        const deg = r => r * 180 / Math.PI, wrap = r => { while (r > Math.PI) r -= 2 * Math.PI; while (r < -Math.PI) r += 2 * Math.PI; return r; };
+        w.group.updateMatrixWorld(true); w.pivot.parent && w.pivot.parent.updateMatrixWorld(true);
+        const a0 = new w.arrow.position.constructor(0, 0, 0), a1 = new w.arrow.position.constructor(1, 0, 0);
+        w.arrow.localToWorld(a0); w.arrow.localToWorld(a1);
+        const arrowAz = Math.atan2(a1.z - a0.z, a1.x - a0.x), wantAz = Math.atan2(Math.cos(q.dir), -Math.sin(q.dir)); // world (x, z) downwind
+        const p0 = new w.arrow.position.constructor(0, 0, 0), p1 = new w.arrow.position.constructor(1, 0, 0);
+        w.vane.localToWorld(p0); w.vane.localToWorld(p1);
+        const vaneAz = Math.atan2(p1.z - p0.z, p1.x - p0.x), wantV = Math.atan2(-Math.cos(b.heading + b.awa), Math.sin(b.heading + b.awa));
+        const L = KOS.t('ui.hud.wind').toUpperCase() + ' ' + KOS.U.windTxt(w.state.speed);
+        return { arrowErr: Math.abs(deg(wrap(arrowAz - wantAz))), vaneErr: Math.abs(deg(wrap(vaneAz - wantV))), awa: deg(b.awa), heel: deg(Math.abs(b.heel || 0)), label: w.label, wantLabel: L, shown: w.state.shown, vaneVisible: w.pivot.visible, groupVisible: w.group.visible,
+          y: a0.y, dist: Math.hypot(a0.x - b.x, a0.z - b.y), len: w.state.len, opacity: w.arrow.material.opacity, speed: w.state.speed, parentIsBoat: !!w.pivot.parent };
+      });
+      let r = await rd();
+      ok(r.shown && r.groupVisible, 'wind arrow is in the scene near the boat (' + r.dist.toFixed(1) + ' m away, ' + r.y.toFixed(2) + ' m up)');
+      ok(r.arrowErr < 5, 'wind arrow points downwind within 5 degrees (' + r.arrowErr.toFixed(2) + ')');
+      ok(r.dist > 2 && r.dist < 40 && r.y > 0.1, 'arrow floats just above the water, a few metres from the boat, never on it');
+      ok(r.label === r.wantLabel && /\d/.test(r.label), 'label is the 2D pill text (' + r.label + ')');
+      ok(r.vaneVisible && r.parentIsBoat, 'the windex sits on the boat model');
+      ok(r.vaneErr < 8, 'windex points along the apparent wind within 8 degrees (' + r.vaneErr.toFixed(2) + ' at awa ' + r.awa.toFixed(0) + ', heel ' + r.heel.toFixed(0) + ')');
+      // the windex follows the apparent wind: change the heading a lot, the vane follows
+      const awa0 = r.awa;
+      await page.evaluate(() => { const b = KOS.App.run.inst.boat; b.heading += 1.2; });
+      await page.waitForTimeout(700);
+      r = await rd();
+      ok(Math.abs(r.awa - awa0) > 20 && r.vaneErr < 8, 'windex follows the apparent wind after a turn (awa ' + awa0.toFixed(0) + ' -> ' + r.awa.toFixed(0) + ', err ' + r.vaneErr.toFixed(2) + ')');
+      // wind speed: opacity and length scale gently; draw calls: at most 3 more than without
+      const calls = on => page.evaluate(async on => { // every draw call of one frame (the water mirror pass included)
+        KOS.App.run.inst.scene.showWindArrow = on;
+        await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(0.5);
+        const rr = __v3dView.debug.renderer; rr.info.autoReset = false; rr.info.reset(); KOS.View3D.frame(0.5); const n = rr.info.render.calls; rr.info.autoReset = true;
+        return n;
+      }, on);
+      const c1 = await calls(true), c0 = await calls(false);
+      r = await rd();
+      ok(c1 - c0 >= 1 && c1 - c0 <= 3, 'the wind indicators add at most 3 draw calls, mirror pass included (' + (c1 - c0) + ')');
+      ok(!r.groupVisible && !r.vaneVisible, 'absent when the 2D wind-arrow setting (scene.showWindArrow) hides it');
+      await page.evaluate(() => { KOS.App.run.inst.scene.showWindArrow = true; });
+      await page.waitForTimeout(300);
+      r = await rd();
+      ok(r.groupVisible && r.vaneVisible, 'back when the setting shows the arrow again');
+      // every preset and camera
+      for (const pr of ['high', 'med', 'low']) {
+        const got = await page.evaluate(async pr => { __v3dView.setQuality(pr); await new Promise(r => setTimeout(r, 400)); const w = __v3dView.debug.wind; return { shown: w.state.shown, vane: w.pivot.visible, calls: 0 }; }, pr);
+        ok(got.shown && got.vane, 'wind indicators draw at preset ' + pr);
+      }
+      for (const cam of ['cockpit', 'chase', 'tv']) {
+        await page.evaluate(c => KOS.View3D.setCam(c), cam); await page.waitForTimeout(500);
+        r = await rd();
+        ok(r.shown && r.arrowErr < 5, 'wind arrow in the ' + cam + ' camera still points downwind (' + r.arrowErr.toFixed(2) + ')');
+      }
+      // teardown: geometries, materials and the label texture are disposed, the objects leave the scene
+      const disp = await page.evaluate(async () => {
+        const w = __v3dView.debug.wind, seen = [], obj = [w.arrow.geometry, w.arrow.material, w.vane.geometry, w.vane.material, w.sprite.material, w.sprite.material.map];
+        obj.forEach((o, k) => o.addEventListener('dispose', () => seen.push(k)));
+        const scene = __v3dView.debug.scene, boatRoot = w.pivot.parent;
+        KOS.View3D.set(false);
+        await new Promise(r => setTimeout(r, 300));
+        return { seen: seen.sort().join(','), inScene: !!scene.getObjectByName('windmark'), onBoat: !!(boatRoot && boatRoot.getObjectByName('windex-pivot')) };
+      });
+      ok([...new Set(disp.seen.split(','))].join(',') === '0,1,2,3,4,5' && !disp.inScene && !disp.onBoat, 'wind indicators disposed on teardown (' + JSON.stringify(disp) + ')');
+      ok(errs.filter(e => /pageerror|console.error/.test(e)).length === 0, 'no page or console errors with the wind indicators (' + errs.join(' | ') + ')');
+      await ctx.close();
+    }
     // ---- 4. offline after the first open (service worker + warm-up manifest)
     {
       const errs = [], reqs = [];
