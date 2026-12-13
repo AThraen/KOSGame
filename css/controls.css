@@ -377,7 +377,7 @@
   right: calc(var(--kc-sl-right) + (var(--kc-sl-w) - var(--kc-rb)) / 2); bottom: calc(var(--kc-sl-bot) + var(--kc-sl) + 30px);
   max-height: calc(100% - var(--kc-sl-bot) - var(--kc-sl) - 30px - var(--kc-sl-top) - 96px); pointer-events: none;
 }
-.kc.kc-portrait.kc-tillermode.kc-sail .kc-rail > .kc-hike, .kc.kc-portrait.kc-tillermode.kc-sail .kc-rail > .kc-spi { position: relative; left: auto; right: auto; top: auto; bottom: auto; flex: none; }
+.kc.kc-portrait.kc-tillermode.kc-sail .kc-rail > .kc-hike, .kc.kc-portrait.kc-tillermode.kc-sail .kc-rail > .kc-spi { position: relative; left: auto; right: auto; top: auto; bottom: auto; flex: none; pointer-events: auto; }
 .kc.kc-portrait.kc-tillermode.kc-sail .kc-rail .kc-extras { display: contents; }
 .kc.kc-portrait.kc-tillermode.kc-sail .kc-rail .kc-extra { position: relative; flex: none; height: var(--kc-rb); width: var(--kc-rb); min-width: 0; padding: 0 4px; justify-content: center; pointer-events: auto; }
 .kc.kc-portrait.kc-tillermode.kc-sail .kc-rail .kc-extra b { display: none; }
