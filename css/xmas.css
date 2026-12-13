@@ -168,7 +168,7 @@
 
 /* ------------------------------------------------------------------ title: snowfall + "God jul fra KØS" (xmas-deco only;
    the flakes are only added without reduced motion / the battery saver, and only ever move with transform) */
-.xs-snow { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 0; }
+.xs-snow { position: absolute; inset: 0; overflow: hidden; overflow: clip; contain: paint; pointer-events: none; z-index: 0; }
 .xs-snow i { position: absolute; top: -12px; display: block; border-radius: 50%; background: #fff; opacity: .8; box-shadow: 0 0 4px rgba(255, 255, 255, .6); animation-name: xsFall; animation-timing-function: linear; animation-iteration-count: infinite; }
 @keyframes xsFall { from { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(var(--sway, 12px), 52vh, 0); } to { transform: translate3d(0, 106vh, 0); } }
 .xs-godjul { display: flex; align-items: center; justify-content: center; gap: 7px; margin-top: 6px; font-weight: 900; font-size: 1rem; letter-spacing: .03em; color: #ffe6a8; text-shadow: 0 2px 6px rgba(0, 0, 0, .55); }
