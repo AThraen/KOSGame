@@ -1,6 +1,6 @@
 // KØS SEJL 3D - windmark.js: the 3D wind indicators (the 2D view's wind arrow and "VIND 4 m/s" pill, plus a masthead windex).
 //   createWindMark({ scene, tr, windTxt }) -> { update(c), dispose(), debug }
-//     c = { me, model (the player's BoatView, or null), camera, cam ('cockpit'|'chase'|'tv'), waves, t, dt, wind (the feed's wind), on (false: the 2D setting hides the arrow) }
+//     c = { me, model (the player's BoatView, or null), camera, cam ('cockpit'|'chase'|'tv'), waves, t, dt, wind (the feed's wind), on (false: the 2D setting hides the arrow), layers (the feed's layers: the active ring and disc zones of the zones layer are kept clear of), next (the feed's next mark / target beacon {x, y} or null) }
 // 1. The arrow: a flat arrow floating just above the water on the windward side of the player's boat, pointing downwind (the true wind at the boat, refreshed 5 times a second),
 //    longer and more opaque with more wind, with a billboard pill "VIND x m/s" (the same text as the 2D pill: KOS.U.windTxt). It is placed against the CAMERA (ahead of the boat, to the
 //    windward side of the view, inside the picture on a portrait phone too) and eased towards that spot, so it follows the boat smoothly and never sits on it or behind the camera.
@@ -46,6 +46,31 @@ function windexGeometry() {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   return g;
+}
+
+// where the arrow stays clear of: an active zone (ring or disc of 2..25 m, the lesson's stop disc, a target ring) by its radius + KEEP, and the next-mark beacon by KEEP. Moves the point (x, z) outwards, along the line from
+// the zone's centre (or sideways when it sits on the centre), into _x, _z. No allocation.
+const KEEP = 6;
+let _x = 0, _z = 0;
+function pushOut(ex, ez, R, rx, rz) {
+  const dx = _x - ex, dz = _z - ez, d = Math.hypot(dx, dz);
+  if (d >= R) return;
+  if (d > 0.05) { const k = R / d; _x = ex + dx * k; _z = ez + dz * k; } else { _x = ex + rx * R; _z = ez + rz * R; }
+}
+function clearOfZones(c, x, z, rx, rz) {
+  _x = x; _z = z;
+  const ls = c.layers;
+  if (ls) for (let i = 0; i < ls.length; i++) {
+    const ly = ls[i]; if (!ly || ly.type !== 'zones') continue;
+    const l = ly.list; if (!l) continue;
+    for (let j = 0; j < l.length; j++) {
+      const e = l[j];
+      if (!e || e.active === false || (e.type !== 'ring' && e.type !== 'disc') || !(e.r >= 2 && e.r <= 25) || !isFinite(e.x) || !isFinite(e.y)) continue;
+      pushOut(e.x, e.y, e.r + KEEP, rx, rz);
+    }
+  }
+  const n = c.next;
+  if (n && isFinite(n.x) && isFinite(n.y)) pushOut(n.x, n.y, KEEP, rx, rz);
 }
 
 export function createWindMark({ scene, tr, windTxt }) {
@@ -144,6 +169,13 @@ export function createWindMark({ scene, tr, windTxt }) {
       const px = tx - bx, pz = tz - bz, al = px * dx + pz * dz, qx = px - al * dx, qz = pz - al * dz, ql = Math.hypot(qx, qz);
       const over = Math.abs(al) <= L / 2 ? 0 : Math.abs(al) - L / 2, d = Math.hypot(ql, over);
       if (d < clear) { const k = (clear - d) / (ql > 0.05 ? ql : 1); if (ql > 0.05) { tx += qx * k; tz += qz * k; } else { tx += rx * S.side * (clear - d); tz += rz * S.side * (clear - d); } }
+    }
+    // and clear of the lesson's target zone and the next-mark beacon (the stop disc sat under the arrow); once more after the boat rule, so the zone wins
+    clearOfZones(c, tx, tz, rx * S.side, rz * S.side); tx = _x; tz = _z;
+    {
+      const px = tx - bx, pz = tz - bz, al = px * dx + pz * dz, qx = px - al * dx, qz = pz - al * dz, ql = Math.hypot(qx, qz);
+      const over = Math.abs(al) <= L / 2 ? 0 : Math.abs(al) - L / 2, d = Math.hypot(ql, over);
+      if (d < clear && ql > 0.05) { const k = (clear - d) / ql; tx += qx * k; tz += qz * k; clearOfZones(c, tx, tz, rx * S.side, rz * S.side); tx = _x; tz = _z; }
     }
     if (!S.ready || Math.hypot(tx - S.x, tz - S.z) > 40) { S.x = tx; S.z = tz; } else { const k = 1 - Math.exp(-(dt || 0.016) * 3); S.x += (tx - S.x) * k; S.z += (tz - S.z) * k; }
     S.ready = true;

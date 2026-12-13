@@ -82,6 +82,9 @@ body.phone-ui .v3d-camchip.v3d-off { opacity: 0; visibility: hidden; }
 }
 .v3d-map.v3d-map-portrait { bottom: auto; top: calc(var(--safe-t, 0px) + 168px); }
 .v3d-map-big { z-index: 33; }
+/* a phone in portrait: the left edge, above the trim dial and the tiller (the coach and the goals chip own the top, the rail and the sheet the right edge); enlarged it is centred */
+body.phone-ui .v3d-map.v3d-map-portrait { top: auto; bottom: calc(var(--safe-b, 0px) + 206px); }
+body.phone-ui .v3d-map.v3d-map-portrait.v3d-map-big { bottom: calc(var(--safe-b, 0px) + 206px); }
 
 /* rowschool has no .kc controls (layout 'none'): its 3D button is a small round chip in the top-right corner of the play layer (modes spec 4.2). View3D.syncButton keeps the label (3D / 2D);
    portrait phones use the portrait-menu item instead, like every other mode */

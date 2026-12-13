@@ -1444,7 +1444,9 @@
     // The heading sector and the turn arrow go to the compass ribbon (hud.extra(), from zoneInfo / turnInfo): a fan round the boat is unreadable from a cockpit.
     const linesList = [], zonesList = [], peopleList = [];
     const eightEl = { kind: 'path', pts: null };
-    const zoneEl = { type: 'ring', x: 0, y: 0, r: 1, color: '#ffb547', dash: true, fill: false, pulse: true, active: true };
+    const zoneEl = { type: 'ring', x: 0, y: 0, r: 1, color: '#ffb547', dash: true, fill: false, pulse: true, active: true, label: null };
+    let stopRaw = null, stopLbl = ''; // the 3D zone's STOP pill: the 2D ring's centre text (school.fx.stop without its '!'), recomputed only when the language changes
+    const stopText = () => { const raw = t('school.fx.stop'); if (raw !== stopRaw) { stopRaw = raw; stopLbl = String(raw).replace('!', '').toUpperCase(); } return stopLbl; };
     const mobEl = { get x() { return S.dummy ? S.dummy.x : 0; }, get y() { return S.dummy ? S.dummy.y : 0; }, kind: 'mob', heading: 0, cap: 0xff7a3d, get ph() { return S.dummy ? S.dummy.ph : 0; } };
     const stepTarget = () => { const st = S.step; return st && st.target && S.phase === 'go' && S.wait <= 0 ? st.target() : null; };
     const layers3d = [
@@ -1455,8 +1457,8 @@
         const tg = stepTarget();
         if (tg && tg.r > 0) {
           zoneEl.x = tg.x; zoneEl.y = tg.y; zoneEl.r = tg.r;
-          if (tg.stop) { zoneEl.type = 'disc'; zoneEl.color = '#3ee08f'; zoneEl.dash = false; zoneEl.fill = 0.28; }
-          else { zoneEl.type = 'ring'; zoneEl.color = tg.ring === 'round' ? '#ffe066' : '#ffb547'; zoneEl.dash = true; zoneEl.fill = false; }
+          if (tg.stop) { zoneEl.type = 'disc'; zoneEl.color = '#3ee08f'; zoneEl.dash = false; zoneEl.fill = 0.28; zoneEl.label = stopText(); }
+          else { zoneEl.type = 'ring'; zoneEl.color = tg.ring === 'round' ? '#ffe066' : '#ffb547'; zoneEl.dash = true; zoneEl.fill = false; zoneEl.label = null; }
           zonesList.push(zoneEl);
         }
         return zonesList;

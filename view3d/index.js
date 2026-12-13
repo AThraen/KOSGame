@@ -35,6 +35,10 @@ function loadSceneryData() {
 }
 
 let mapOn = true; // the minimap's M toggle, kept for the rest of the session
+// the overview (the ••• menu's Overblik, the map button, key M: KOS.SailScene.view.overview): a top-down camera high over the player, the course, the marks and the zones; ov eases 0..1 both ways (per view)
+const OV = { cx: 0, cy: 0, x0: 0, x1: 0, y0: 0, y1: 0 };
+function ovPoint(x, y, r) { if (!isFinite(x) || !isFinite(y)) return; r = r > 0 && r < 80 ? r : 0; if (x - r < OV.x0) OV.x0 = x - r; if (x + r > OV.x1) OV.x1 = x + r; if (y - r < OV.y0) OV.y0 = y - r; if (y + r > OV.y1) OV.y1 = y + r; }
+let mapPhone = false; // the same on a phone, where it starts hidden (the ••• menu's Kort row shows it)
 const HAZE = 0xb7c9d6, STORM_FOG = 0x56606c;
 const STORM_COL = new THREE.Color(STORM_FOG), WHITE_COL = new THREE.Color(0xffffff);
 const clamp01 = v => (v < 0 ? 0 : v > 1 ? 1 : v);
@@ -79,7 +83,7 @@ export function create(host, feed, opts) {
   let preset = setPreset(opts.preset || 'med');
   const seaKey = w => (w.sea ? w.sea.windKey : w.base.dir + ':' + w.base.speed); // changes when the wind (or the mission's sea override) changes
   let renderer = null, scene = null, camera = null, ocean = null, sky = null, sun = null, hemi = null, waves = null;
-  let views = new Map(), marks = null, layerHost = null, windMark = null;
+  let ov = 0, ovCam = null, views = new Map(), marks = null, layerHost = null, windMark = null, phoneMap = false;
   let agentViews = new Map(), agGen = 0, agQual = null, agQualFor = null, agLayersOn = false; // the boat scenery's agents (B4a): a private view map keyed by the agent, rendered through the same poseBoat / wake / spray / dispose paths
   const agLayer = { key: 'scenery-vessels', type: 'vessels', list: null }, agLayers = [], agFwd = new THREE.Vector3();
   let camId = IDS.includes(opts.camera) ? opts.camera : 'cockpit', cams = null, lookPtr = null, hud = null, minimap = null;
@@ -149,7 +153,7 @@ export function create(host, feed, opts) {
     cams = createCameras({ camera, waves, isLand: (x, y) => { const W = globalThis.KOS && globalThis.KOS.World, v = feed().venue; return !!(W && W.isLand && v && W.isLand(v, x, y)); }, reduced: () => { try { return !!globalThis.KOS.Storage.settings().reducedMotion; } catch (e) { return false; } } });
     cams.setMode(camId);
     views = new Map();
-    layerHost = createLayerHost({ THREE, scene, ctx: { quality: () => preset }, warn: globalThis.__KOS_V3D_TEST ? m => console.warn(m) : null });
+    layerHost = createLayerHost({ THREE, scene, ctx: { quality: () => preset, camera: () => camera }, warn: globalThis.__KOS_V3D_TEST ? m => console.warn(m) : null });
     if (f.course) marks = createMarks3d(scene, f); // a race: marks, lines and committee boats straight from the course
     windMark = createWindMark({ scene, tr: windTr, windTxt: windFmt });
     addScenery();
@@ -424,8 +428,26 @@ export function create(host, feed, opts) {
     } else {
       cams.update(dt, { me, model: camModel, t, windDir: f.wind.dir != null ? f.wind.dir : f.wind.base.dir, course: f.course, phase: f.state && f.state.phase, focus: fc || null, frame: fcam && fcam.frame || null, force: fcam && fcam.force || null });
     }
+    { // the overview: eased in and out; the rig keeps running underneath, so turning it off returns to the camera the player had
+      const SS = globalThis.KOS && globalThis.KOS.SailScene, want = SS && SS.view && SS.view.overview && !poseOverride ? 1 : 0;
+      ov += (want - ov) * (1 - Math.exp(-(dt || 0.016) * 3.5)); if (Math.abs(ov - want) < 0.003) ov = want;
+      if (minimap) minimap.el.style.visibility = ov > 0.05 ? 'hidden' : '';
+      if (ov > 0) {
+        OV.x0 = OV.x1 = me.x; OV.y0 = OV.y1 = me.y;
+        if (f.course) { const c = f.course; if (c.marks) for (const m of c.marks) ovPoint(m.x, m.y, 0); for (const k of ['pin', 'com', 'fpin', 'fcom']) if (c[k]) ovPoint(c[k].x, c[k].y, 0); }
+        if (f.marks) for (const m of f.marks) if (m) ovPoint(m.x, m.y, 0);
+        if (f.layers) for (const ly of f.layers) { if (!ly || ly.type !== 'zones' || !ly.list) continue; for (const e of ly.list) if (e && e.active !== false && (e.type === 'ring' || e.type === 'disc')) ovPoint(e.x, e.y, e.r); }
+        const nx = f.hud && f.hud.nextMark ? f.hud.nextMark() : null; if (nx) ovPoint(nx.x, nx.y, 0);
+        OV.cx = (OV.x0 + OV.x1) / 2; OV.cy = (OV.y0 + OV.y1) / 2;
+        const half = Math.max(35, Math.max(OV.x1 - OV.x0, OV.y1 - OV.y0) / 2 + 12), H = Math.min(450, Math.max(40, half / (Math.tan(camera.fov * Math.PI / 360) * Math.min(1, camera.aspect || 1)) * 1.12));
+        if (!ovCam) ovCam = new THREE.Camera(); // a Camera, so lookAt points its -Z
+        ovCam.position.set(OV.cx, H, OV.cy); ovCam.up.set(0, 0, -1); ovCam.lookAt(OV.cx, 0, OV.cy); // straight down, north up
+        const e = ov * ov * (3 - 2 * ov);
+        camera.position.lerp(ovCam.position, e); camera.quaternion.slerp(ovCam.quaternion, e);
+      }
+    }
     camera.updateMatrixWorld(true);
-    if (windMark) { wc.me = me; wc.model = mv && mv.model; wc.camera = camera; wc.cam = camNow; wc.waves = waves; wc.t = t; wc.dt = dt; wc.wind = f.wind; wc.on = windOn(); windMark.update(wc); }
+    if (windMark) { wc.me = me; wc.model = mv && mv.model; wc.camera = camera; wc.cam = camNow; wc.waves = waves; wc.t = t; wc.dt = dt; wc.wind = f.wind; wc.on = windOn(); wc.layers = f.layers; wc.next = f.hud && f.hud.nextMark ? f.hud.nextMark() : null; windMark.update(wc); }
     if (hud) hud.update(f, dt, camera);
     if (minimap) minimap.update(f, dt);
     centre.set(me.x, 0, me.y);
@@ -514,9 +536,9 @@ export function create(host, feed, opts) {
   if (layer && typeof document !== 'undefined') { // the HUD additions and the minimap live in the mode's layer, above the canvas, below the controls
     const KOS_ = globalThis.KOS, tr = KOS_ && KOS_.t ? k => KOS_.t(k) : k => k, f0 = feed(), W = KOS_ && KOS_.World;
     hud = createHud({ layer, tr });
-    // no round map in 3D on a phone (it covered the coach and the boat; the 2D view has its own overview): the desktop keeps it (M)
-    const phone = document.body && document.body.classList.contains('phone-ui');
-    if (!phone) { minimap = createMinimap({ layer, World: W, venue: f0.venue || (W && W.venues[W.ids[0]]), course: f0.course, me: f0.me, tr }); minimap.show(mapOn); }
+    // the round map: the desktop shows it from the start (M); a phone starts without it (it would cover the coach and the boat) and the ••• menu's Kort row turns it on
+    phoneMap = !!(document.body && document.body.classList.contains('phone-ui'));
+    minimap = createMinimap({ layer, World: W, venue: f0.venue || (W && W.venues[W.ids[0]]), course: f0.course, me: f0.me, tr }); minimap.show(phoneMap ? mapPhone : mapOn);
   }
 
   function destroy() {
@@ -539,10 +561,13 @@ export function create(host, feed, opts) {
     /** The class ids the feed needs models for (see classesOf below). */
     classesOf,
     text(str, color, x, y) { const me = feedMe; if (hud && (x == null || !me || Math.hypot(x - me.x, y - me.y) < 25)) hud.text(str, color); },
-    toggleMap() { if (!minimap) return null; mapOn = minimap.toggle(); return mapOn; },
+    toggleMap() { if (!minimap) return null; const on = minimap.toggle(); if (phoneMap) mapPhone = on; else mapOn = on; return on; },
+    /** Is the minimap showing (a phone starts with it off). */
+    mapOn() { return minimap ? minimap.visible : phoneMap ? mapPhone : mapOn; },
     get preset() { return preset.id; },
     get probing() { return !!probe; },
     debug: {
+      get overview() { return ov; },
       get renderer() { return renderer; }, get scenery() { return scenery; }, get boatScenery() { return boatScenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get wind() { return windMark && windMark.debug; }, get views() { return views; }, get agentViews() { return agentViews; }, get layers() { return layerHost; }, get cam() { return cams; }, get hud() { return hud; }, get minimap() { return minimap; }, get waves() { return waves; }, get sky() { return { on: skyOn, dark: skyDark, flash: flash.level, bg: scene ? scene.backgroundIntensity : 1, sun: sun ? sun.intensity : 0, hemi: hemi ? hemi.intensity : 0, fog: scene ? scene.fog.color.getHex() : 0, fogDensity: scene ? scene.fog.density : 0, night: nightK, exposure: renderer.toneMappingExposure }; },
       /** The night preset's parts (tests): stars / moon / lantern as the scene holds them. */
       get night() { const N = nightObjs; return { k: nightK, live: nightLive, stars: !!(N && N.stars.visible), starCount: N ? N.stars.geometry.attributes.position.count : 0, moonLight: !!(N && N.moon.visible), moonIntensity: N ? N.moon.intensity : 0, lantern: lantern ? { sprite: lantern.sprite.visible, light: !!(lantern.light && lantern.light.visible), vignette: !!(lantern.vig && lantern.vig.style.display !== 'none'), pos: lantern.sprite.position.clone() } : null, skyNight: !!(sky && sky.night) }; },

@@ -223,7 +223,7 @@
   V.pending = () => !!(cur && (cur.boot || cur.chip || cur.probing));
   V.menuState = function (host, activity) {
     const why = V.reason(host, activity), is3d = !!(V.active || V.pending());
-    return { is3d, why, cams: is3d ? allowed(feedOf()) : [], cam: V.cam() };
+    return { is3d, why, cams: is3d ? allowed(feedOf()) : [], cam: V.cam(), map: is3d ? V.mapOn() : null };
   };
   // Visning in the ⋯ menu: a flat choice (Ovenfra / Skrå / Auto = settings.tilt off / on / auto) switches 3D off for this family and is remembered like any 3D choice
   V.leave3d = function () { if (cur && (V.active || V.pending())) V.set(false); else remember(false); };
@@ -299,6 +299,8 @@
   }
   // text for the player's float texts ("Mark 1 - 2nd", "Plane!") that the mode's floatText hands over while 3D is up (spec 11.2)
   V.text = function (str, color, x, y) { if (V.active && cur && cur.view && cur.view.text) { try { cur.view.text(str, color, x, y); } catch (e) { /* cosmetic */ } } };
+  // is the corner map showing (the ••• menu's Kort row); false until the view exists
+  V.mapOn = function () { if (cur && cur.view && cur.view.mapOn) { try { return !!cur.view.mapOn(); } catch (e) { /* cosmetic */ } } return false; };
   V.toggleMap = function () { if (V.active && cur && cur.view && cur.view.toggleMap) { try { return cur.view.toggleMap(); } catch (e) { /* cosmetic */ } } return null; };
 
   // ---------------------------------------------------------------- loading

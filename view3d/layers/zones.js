@@ -6,11 +6,18 @@
 //   color: '#rrggbb' or a number; fill: opacity of the fill 0..1 (disc default 0.3); pulse: the zone breathes (+-6 percent at 5 rad/s); grow: 0..1 scales the whole shape (a progress ring that fills up, no rebuild); active === false hides it.
 // The decals follow the waves vertex by vertex (the water is displaced), sit just above the surface and never write depth (polygonOffset, depthWrite false), so a boat is drawn over them.
 // A change in shape (r, w, h, dash, fill, points) rebuilds the geometry; a moved zone only rewrites vertex heights. Keyed by element identity (host.syncList).
+// Readable from a low camera (a phone's chase view): a ring or disc of r 2..90 m also gets a rim of chunky floats (one InstancedMesh per zone, 0.3-0.5 m above the water, riding the waves, unlit, fog:false,
+//   alternating the zone colour and a light tint; a dashed zone floats in pairs), and `label` (a string, e.g. the school's STOP) shows as a billboard pill over the centre. el.buoys === false opts a zone out.
+//   The floats and labels live in a second group (layer:zones-buoys), never in o.meshes, so the decal meshes stay exactly the rim and the fill.
 import * as THREE from '../vendor/three.module.min.js';
 import { syncList } from './host.js';
 import { removeFrom } from './common.js';
 
-const TAU = Math.PI * 2, LIFT = 0.1, RIM = 0.16, CELL = 40;
+const TAU = Math.PI * 2, LIFT = 0.1, RIM = 0.16, CELL = 40, BUOY_MIN_R = 2, BUOY_MAX_R = 90;
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const buoyOk = el => (el.type === 'ring' || el.type === 'disc') && el.r >= BUOY_MIN_R && el.r <= BUOY_MAX_R && el.buoys !== false;
+// the floats are rebuilt only when this changes (a ring that breathes in radius keeps its floats and moves them)
+const buoyKeyOf = el => (buoyOk(el) ? Math.round(el.r / 1.5) + '|' + !!el.dash + '|' + el.color : '');
 
 // a rim made of flat quads along 2-point segments [[x0,z0,x1,z1], ...] of width w; returns base xz pairs and indices
 function rimGeometry(segs, w) {
@@ -103,6 +110,12 @@ export function create(_THREE, ctx) {
   const state = { wm: new WeakMap(), live: [], gen: 0 };
   const matCache = new Map();
   const matOf = (col, op) => { const key = col + ':' + op; let m = matCache.get(key); if (!m) { m = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, side: THREE.DoubleSide, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }); matCache.set(key, m); } return m; };
+  const buoyGroup = new THREE.Group();
+  buoyGroup.name = 'layer:zones-buoys';
+  ctx.scene.add(buoyGroup);
+  const buoyGeo = new THREE.SphereGeometry(1, 8, 6);
+  const buoyMat = new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false, toneMapped: false });
+  const labelGeo = new THREE.PlaneGeometry(1, 1), labelCache = new Map(), white = new THREE.Color(0xffffff);
   const colorOf = c => new THREE.Color(c == null ? 0xffb547 : c).getHex();
 
   function meshOf(sh, mat, spin) {
@@ -122,13 +135,41 @@ export function create(_THREE, ctx) {
     if (sh.fill) o.meshes.push(meshOf(sh.fill, matOf(col, sh.fillOpacity), false));
     if (sh.rim) o.meshes.push(meshOf(sh.rim, matOf(col, 0.9), !!el.dash && (el.type === 'ring' || el.type === 'disc'))); // only a round rim crawls; a dashed box or outline stays put
   }
-  const make = el => { const o = { el, key: '', meshes: [] }; build(o); return o; };
-  const drop = o => { for (const m of o.meshes) { removeFrom(m); m.geometry.dispose(); } o.meshes.length = 0; };
+  function dropBuoy(o) { if (o.buoy) { removeFrom(o.buoy.mesh); o.buoy.mesh.dispose(); o.buoy = null; } }
+  function buildBuoy(o) {
+    dropBuoy(o);
+    const el = o.el; o.bkey = buoyKeyOf(el);
+    if (!o.bkey) return;
+    const r = el.r, rad = clamp(0.18 + 0.025 * r, 0.26, 0.5), N = Math.max(8, Math.round(TAU * r / (rad * 3.2) / 4) * 4), ang = [];
+    for (let i = 0; i < N; i++) if (!(el.dash && (i >> 1) & 1)) ang.push(i / N * TAU);
+    const mesh = new THREE.InstancedMesh(buoyGeo, buoyMat, ang.length), base = new THREE.Color(colorOf(el.color)), alt = base.clone().lerp(white, 0.55);
+    for (let j = 0; j < ang.length; j++) mesh.setColorAt(j, j & 1 ? alt : base);
+    mesh.instanceColor.needsUpdate = true;
+    mesh.frustumCulled = false; mesh.renderOrder = 7; mesh.name = 'zone-floats';
+    buoyGroup.add(mesh);
+    o.buoy = { mesh, ang: Float32Array.from(ang), rad, hy: rad * 0.85 };
+  }
+  function labelMat(text, col) {
+    const key = text + '|' + col; let rec = labelCache.get(key);
+    if (!rec) {
+      const cv = document.createElement('canvas'); cv.width = 320; cv.height = 112; const g = cv.getContext('2d');
+      g.fillStyle = 'rgba(13,19,33,0.78)'; g.beginPath(); g.roundRect ? g.roundRect(6, 8, 308, 96, 40) : g.rect(6, 8, 308, 96); g.fill();
+      g.lineWidth = 7; g.strokeStyle = '#' + new THREE.Color(col).getHexString(); g.stroke();
+      g.fillStyle = '#fff'; g.font = '900 58px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 160, 58);
+      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+      rec = { tex, mat: new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, fog: false, toneMapped: false }) };
+      labelCache.set(key, rec);
+    }
+    return rec.mat;
+  }
+  function dropLabel(o) { if (o.label) { removeFrom(o.label); o.label = null; } }
+  const make = el => { const o = { el, key: '', meshes: [], buoy: null, bkey: '', label: null, ltext: '', lcol: 0 }; build(o); buildBuoy(o); return o; };
+  const drop = o => { for (const m of o.meshes) { removeFrom(m); m.geometry.dispose(); } o.meshes.length = 0; dropBuoy(o); dropLabel(o); };
 
   return {
     group,
     update(layer, t, dt, waves) {
-      const list = layer.list || [];
+      const list = layer.list || [], cam = ctx.camera ? ctx.camera() : null;
       syncList(list, state, make, drop);
       for (const o of state.live) {
         const el = o.el;
@@ -146,10 +187,39 @@ export function create(_THREE, ctx) {
           }
           pos.needsUpdate = true;
         }
+        // the floats
+        if (buoyKeyOf(el) !== o.bkey) buildBuoy(o);
+        const bu = o.buoy;
+        if (bu) {
+          bu.mesh.visible = on;
+          if (on) {
+            const arr = bu.mesh.instanceMatrix.array, n = bu.ang.length, spin = el.dash ? -t * 0.25 : 0, sc = clamp(k, 0.3, 1), sx = bu.rad * sc, sy = bu.hy * sc * (el.pulse ? 1 + 0.15 * Math.sin(t * 5) : 1), rr = el.r * k;
+            for (let j = 0; j < n; j++) {
+              const a = bu.ang[j] + spin, wx = ox + Math.cos(a) * rr, wz = oy + Math.sin(a) * rr, i = j * 16;
+              arr[i] = sx; arr[i + 5] = sy; arr[i + 10] = sx; arr[i + 12] = wx; arr[i + 13] = waves.height(wx, wz, t) + sy * 0.5; arr[i + 14] = wz; arr[i + 15] = 1;
+            }
+            bu.mesh.instanceMatrix.needsUpdate = true;
+          }
+        }
+        // the label: a billboard pill over the centre
+        if (el.label && typeof document !== 'undefined') {
+          const col = colorOf(el.color);
+          if (!o.label) { o.label = new THREE.Mesh(labelGeo, labelMat(el.label, col)); o.label.renderOrder = 8; o.label.frustumCulled = false; o.label.name = 'zone-label'; buoyGroup.add(o.label); o.ltext = el.label; o.lcol = col; }
+          else if (o.ltext !== el.label || o.lcol !== col) { o.label.material = labelMat(el.label, col); o.ltext = el.label; o.lcol = col; }
+          const L = o.label; L.visible = on;
+          if (on) {
+            const lx = ox, lz = oy, ly = waves.height(lx, lz, t) + 3;
+            let w = 4;
+            if (cam) { w = clamp(Math.hypot(lx - cam.position.x, ly - cam.position.y, lz - cam.position.z) * 0.17, 3, 11); L.quaternion.copy(cam.quaternion); }
+            w = Math.min(w, Math.max(3, el.r * 1.6));
+            L.position.set(lx, ly + 0.08 * w * (el.pulse ? 0.5 + 0.5 * Math.sin(t * 5) : 0), lz); L.scale.set(w, w * 0.35, 1);
+          }
+        } else if (o.label) { o.label.visible = false; }
       }
     },
     get count() { return state.live.length; },
     get live() { return state.live; },
-    dispose() { for (const o of state.live) drop(o); state.live.length = 0; removeFrom(group); for (const m of matCache.values()) m.dispose(); matCache.clear(); },
+    buoyGroup,
+    dispose() { for (const o of state.live) drop(o); state.live.length = 0; removeFrom(group); removeFrom(buoyGroup); buoyGeo.dispose(); buoyMat.dispose(); labelGeo.dispose(); for (const r of labelCache.values()) { r.mat.dispose(); r.tex.dispose(); } labelCache.clear(); for (const m of matCache.values()) m.dispose(); matCache.clear(); },
   };
 }

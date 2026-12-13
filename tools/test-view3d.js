@@ -1688,7 +1688,7 @@ async function partB() {
       await pp.waitForTimeout(500);
       await pp.evaluate(() => KOS.View3D.set(true)); await waitActive(pp, true);
       await pp.evaluate(async () => { for (let i = 0; i < 4; i++) { await new Promise(r => requestAnimationFrame(r)); KOS.View3D.frame(0.5); } });
-      ok(await pp.evaluate(() => !document.querySelector('.v3d-map') && !!document.querySelector('.v3d-compass') && (__v3dView.debug.minimap || null) === null), 'portrait phone: no minimap in 3D (it covered the coach and the boat), the compass ribbon is up');
+      ok(await pp.evaluate(() => { const m = document.querySelector('.v3d-map'); return (!m || getComputedStyle(m).display === 'none') && !!document.querySelector('.v3d-compass') && !__v3dView.debug.minimap.visible; }), 'portrait phone: the minimap starts hidden in 3D (it covered the coach and the boat; the menu Kort row shows it), the compass ribbon is up');
       ok(pe.filter(e => /pageerror|console\.error/.test(e)).length === 0, 'portrait hud: no page errors (' + pe.join(' | ') + ')');
       await pctx.close();
     }

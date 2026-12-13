@@ -2,7 +2,7 @@
 //   createMinimap({ layer, World, venue, course, tr, onTap }) -> { update(f, dt), toggle(), show(on), enlarge(), resize(), dispose(), el, debug }
 // Placement (css/view3d.css): landscape = left edge, 125 px above the bottom (the steering pads and the tiller own the corner), portrait = top-left. North up. The water and land silhouette (venue.land, breakwaters, piers from KOS.World) is pre-rendered into an offscreen canvas for the
 // current window: feed.mapWindow if the mode gives one, else the course box + 20 m in a race, else 300 m around the player (re-rendered when the player leaves the middle).
-// On top, every frame: start and finish lines, marks, the next mark (ring + dotted line), laylines (the mode's L toggle), AI dots by hull
+// On top, every frame: start and finish lines, marks, the zones (rings and discs of the feed's zones layer: the school's stop disc and target rings, drawn at least 3 px wide), the next mark (ring + dotted line), laylines (the mode's L toggle), AI dots by hull
 // colour, the player arrow, a wind arrow and the N. Reads the feed only. The OSM credit is the view's (index.js), it covers this data too.
 const TAU = Math.PI * 2;
 const CACHE_PX = 512, ENLARGE_MS = 4000;
@@ -82,12 +82,14 @@ export function createMinimap({ layer, World, venue, course, me, tr, onTap }) {
     if (destroyed) return;
     const vw = Math.max(1, layer.clientWidth || (doc.defaultView && doc.defaultView.innerWidth) || 1), vh = Math.max(1, layer.clientHeight || (doc.defaultView && doc.defaultView.innerHeight) || 1);
     const short = Math.min(vw, vh);
-    size = Math.round(Math.max(88, Math.min(short * (big ? 0.6 : 0.22), big ? 520 : 200)));
+    const phone = !!(doc.body && doc.body.classList.contains('phone-ui')); // a phone's map is a little bigger (its 1/3 of the width reads on a 600 m window) and sits low on the left, clear of the rail, the sheet and the HUD
+    size = Math.round(Math.max(88, Math.min(short * (big ? 0.6 : phone ? 0.3 : 0.22), big ? 520 : phone ? 150 : 200)));
     dpr = Math.min((doc.defaultView && doc.defaultView.devicePixelRatio) || 1, 2);
     el.style.width = el.style.height = size + 'px';
     el.width = el.height = Math.round(size * dpr);
     el.classList.toggle('v3d-map-big', !!big);
     el.classList.toggle('v3d-map-portrait', vh > vw);
+    el.classList.toggle('v3d-map-phone', phone);
   }
 
   function enlarge() {
@@ -138,6 +140,17 @@ export function createMinimap({ layer, World, venue, course, me, tr, onTap }) {
       const yellow = m.kind === 'yellow' || m.kind === 'finish';
       g.fillStyle = yellow ? '#ffd21f' : '#ff6a13'; g.strokeStyle = '#fff'; g.lineWidth = 1 * u;
       g.beginPath(); g.arc(X(m.x), Y(m.y), 2.6 * u, 0, TAU); g.fill(); g.stroke();
+    }
+    // the feed's zones layer: target rings (dashed) and filled discs, at least a few pixels wide so a 9 m ring still shows on a 600 m map
+    if (f.layers) for (const ly of f.layers) {
+      if (!ly || ly.type !== 'zones' || !ly.list) continue;
+      for (const e of ly.list) {
+        if (!e || e.active === false || (e.type !== 'ring' && e.type !== 'disc') || !(e.r > 0) || !isFinite(e.x) || !isFinite(e.y) || e.r > win.half) continue;
+        const col = typeof e.color === 'number' ? '#' + e.color.toString(16).padStart(6, '0') : (e.color || '#ffb547'), rr = Math.max(3.2 * u, e.r * s) * (e.pulse ? 1 + 0.08 * Math.sin((f.t || 0) * 5) : 1);
+        g.beginPath(); g.arc(X(e.x), Y(e.y), rr, 0, TAU);
+        if (e.type === 'disc') { g.globalAlpha = 0.35; g.fillStyle = col; g.fill(); g.globalAlpha = 1; }
+        g.strokeStyle = col; g.lineWidth = 1.8 * u; if (e.dash) g.setLineDash([3 * u, 2.5 * u]); g.stroke(); g.setLineDash([]);
+      }
     }
     // the next mark: highlighted, with a dotted line from the player
     if (next) {

@@ -2,7 +2,9 @@
 //   selector: the choices map to settings.tilt / view3dBy / view3dCamBy, 3D greys out with a DA / EN reason, the choice is remembered, no cube button or toggle row on a phone
 //   fits:    no overlapping bounding boxes of the HUD controls at 360x740, 412x915, 430x932 portrait and 915x412 landscape, 2D and 3D, opti / 29er / j70; the top bar is not truncated
 //   camera:  the portrait chase camera puts the boat in the upper half of the screen, a landscape chase camera keeps it near the middle
-//   misc:    the camera chip hides after about 2 s on a phone, no minimap in 3D on a phone, the credit is one small line, Medium draws at a higher pixel ratio on a phone
+//   rail:    the right rail's HÆNG UD and SPI take real touches in 2D and 3D (hold the first, tap the second; elementFromPoint at their centres is the button) - the regression of the rail's pointer-events: none
+//   map:     the minimap is off in 3D on a phone until the ••• menu's Kort row turns it on (DA / EN), it sits clear of the rail, the sheet and the HUD, and the stop step's zone is drawn on it
+//   misc:    the camera chip hides after about 2 s on a phone, the minimap starts hidden in 3D on a phone, the credit is one small line, Medium draws at a higher pixel ratio on a phone
 // Headless Chrome over tools/serve.js, never a window.   node tools/test-view3d-phone.js
 const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
@@ -163,7 +165,7 @@ const ok = (c, msg) => { if (!c) { fails++; console.error('FAIL ' + msg); } else
           ok(!hud.bad.length && !hud.clipped, tag + ': top bar values not truncated (' + hud.n + ' items' + (hud.bad.length ? ', cut: ' + hud.bad : '') + ')');
           if (w < 600 && h > w) ok(hud.top <= 12, tag + ': top bar is one slim row at the very top (top ' + hud.top.toFixed(0) + ' px)');
           if (mode === '3d') {
-            ok(await page.evaluate(() => !document.querySelector('.v3d-map')), tag + ': no minimap in 3D on a phone');
+            ok(await page.evaluate(() => { const m = document.querySelector('.v3d-map'); return !m || getComputedStyle(m).display === 'none'; }), tag + ': the minimap starts hidden in 3D on a phone');
             const cr = rects.find(r => r.c === 'v3d-credit');
             ok(cr && cr.b - cr.t < 16 && cr.r - cr.l < 220, tag + ': the OSM credit is one small line (' + (cr ? Math.round(cr.r - cr.l) + 'x' + Math.round(cr.b - cr.t) : 'missing') + ')');
           } else ok(await page.evaluate(() => !document.querySelector('.v3d-credit') && !document.getElementById('view3d-canvas')), tag + ': 2D draws no 3D overlays');
@@ -187,6 +189,99 @@ const ok = (c, msg) => { if (!c) { fails++; console.error('FAIL ' + msg); } else
       const page = await open(ctx, URL3);
       await play(page, '29er', {});
       ok(await page.evaluate(() => getComputedStyle(document.querySelector('.kc-rail')).display === 'contents'), 'landscape: the rail is display: contents (the landscape placement is unchanged)');
+      await ctx.close();
+    }
+
+    // the rail takes touches: HÆNG UD (hold) and SPI (tap) of the H-boat at assist normal, in 2D and in 3D (af83c50: the rail had pointer-events: none)
+    console.log('-- rail buttons take touches');
+    for (const mode of ['2d', '3d']) {
+      const ctx = await phoneCtx(412, 915);
+      await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const page = await open(ctx, URL3);
+      await play(page, 'hboat', { assist: 'normal', view3dBy: { sail: false } });
+      if (mode === '3d') { await page.evaluate(() => KOS.View3D.set(true)); await wait3d(page); await page.evaluate(() => KOS.View3D.setCam('chase')); }
+      await page.waitForTimeout(1500);
+      const cdp = await ctx.newCDPSession(page);
+      const centre = sel => page.evaluate(s => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, sel);
+      const hit = sel => page.evaluate(s => { const e = document.querySelector(s); if (!e) return false; const r = e.getBoundingClientRect(), h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!h && (h === e || e.contains(h)); }, sel);
+      const st = () => page.evaluate(() => { const s = KOS.App.run.inst.ctrl.state; return { hike: s.hike, spi: s.spinnaker }; });
+      const hk = await centre('.kc-hike'), sp = await centre('.kc-spi');
+      ok(!!hk && !!sp, mode + ': the H-boat at assist normal has HÆNG UD and SPI buttons (hike ' + !!hk + ', spi ' + !!sp + ')');
+      if (hk && sp) {
+        ok(await hit('.kc-hike') && await hit('.kc-spi'), mode + ': elementFromPoint at the centre of HÆNG UD and SPI is the button itself (the rail does not swallow touches)');
+        const h0 = (await st()).hike;
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: hk.x, y: hk.y, id: 1 }] });
+        await page.waitForTimeout(450);
+        const h1 = (await st()).hike, on = await page.evaluate(() => document.querySelector('.kc-hike').classList.contains('kc-on'));
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        ok(h1 > h0 + 0.3 && on, mode + ': holding HÆNG UD raises state.hike (' + h0.toFixed(2) + ' -> ' + h1.toFixed(2) + ')');
+        await page.waitForTimeout(500);
+        const s0 = (await st()).spi;
+        await page.touchscreen.tap(sp.x, sp.y); await page.waitForTimeout(250);
+        const s1 = (await st()).spi;
+        await page.touchscreen.tap(sp.x, sp.y); await page.waitForTimeout(250);
+        const s2 = (await st()).spi;
+        ok(s1 === !s0 && s2 === s0, mode + ': tapping SPI toggles state.spinnaker (' + s0 + ' -> ' + s1 + ' -> ' + s2 + ')');
+      }
+      await ctx.close();
+    }
+
+    // the map on a phone: off by default, the ••• menu's Kort row turns it on, clear of everything, the stop zone on it
+    console.log('-- Kort (the minimap) on a phone');
+    for (const lang of ['da', 'en']) {
+      const ctx = await phoneCtx(412, 915);
+      await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const page = await open(ctx, URL3);
+      await play(page, 'opti', { view3dBy: { sail: true }, lang });
+      await page.evaluate(l => { KOS.I18n.setLang && KOS.I18n.setLang(l); }, lang);
+      await wait3d(page); await page.evaluate(() => KOS.View3D.setCam('chase'));
+      await page.waitForTimeout(6500);
+      const vis = () => page.evaluate(() => { const m = document.querySelector('.v3d-map'); return !!m && getComputedStyle(m).display !== 'none'; });
+      ok(!(await vis()), lang + ': the map starts hidden in 3D on a phone');
+      await openMenu(page);
+      const row = await page.evaluate(() => { const b = document.querySelector('.play-menu [data-pm="map"]'); return b ? { txt: b.textContent, on: b.classList.contains('on') } : null; });
+      ok(row && row.txt.startsWith(lang === 'da' ? 'Kort' : 'Map') && !row.on, lang + ': the menu has the ' + (lang === 'da' ? 'Kort' : 'Map') + ' row while 3D is on, state off (' + (row && row.txt) + ')');
+      await page.tap('.play-menu [data-pm="map"]'); await page.waitForTimeout(400);
+      ok(await vis() && await page.evaluate(() => KOS.View3D.mapOn()), lang + ': the Kort row shows the map');
+      if (lang === 'da') {
+        const r = await page.evaluate(() => {
+          const rect = s => { const e = document.querySelector(s); if (!e) return null; const cs = getComputedStyle(e); if (cs.display === 'none' || cs.visibility === 'hidden') return null; const b = e.getBoundingClientRect(); return b.width ? { l: b.left, t: b.top, r: b.right, b: b.bottom } : null; };
+          const m = rect('.v3d-map'), out = {};
+          for (const k of ['.kc-tiller', '.kc-sheet', '.kc-extra', '.kc-spi', '.kc-hike', '.hud', '.dots-btn', '.pc-chip', '.v3d-compass', '.v3d-trim']) { const o = rect(k); out[k] = !!(m && o && m.l < o.r - 1 && o.l < m.r - 1 && m.t < o.b - 1 && o.t < m.b - 1); }
+          return { m, out, w: innerWidth, h: innerHeight };
+        });
+        const bad = Object.keys(r.out).filter(k => r.out[k]);
+        ok(r.m && r.m.l >= 0 && r.m.b <= r.h && r.m.r <= r.w && !bad.length, 'the phone map is on screen and overlaps no rail, sheet, tiller or HUD element' + (bad.length ? ' [' + bad + ']' : ''));
+        // reopening shows On; a second tap hides it again, and the state is kept (the view is rebuilt on a camera change, not the choice)
+        await openMenu(page);
+        ok(await page.evaluate(() => document.querySelector('.play-menu [data-pm="map"]').classList.contains('on')), 'the Kort row shows On when the map is up');
+        await page.tap('.play-menu [data-pm="map"]'); await page.waitForTimeout(300);
+        ok(!(await vis()), 'tapping Kort again hides the map');
+      }
+      await ctx.close();
+    }
+
+    // Overblik in 3D: a top-down camera well above the boat, back to the player's camera when it is turned off
+    console.log('-- Overblik in 3D');
+    {
+      const ctx = await phoneCtx(412, 915);
+      await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const page = await open(ctx, URL3);
+      await play(page, 'opti', { view3dBy: { sail: true } });
+      await wait3d(page); await page.evaluate(() => KOS.View3D.setCam('chase')); await page.waitForTimeout(1800);
+      const cam = () => page.evaluate(() => { const d = window.__v3dView.debug, c = d.camera, b = KOS.App.run.inst.boat, dir = new c.position.constructor(0, 0, -1).applyQuaternion(c.quaternion); return { y: c.position.y, dy: dir.y, dist: Math.hypot(c.position.x - b.x, c.position.z - b.y), ov: d.overview }; });
+      const before = await cam();
+      await openMenu(page); await page.tap('.play-menu [data-pm="overview"]'); await page.waitForTimeout(2200);
+      const up = await cam();
+      ok(up.y > before.y + 25 && up.dy < -0.95 && up.ov > 0.95, 'overview on: the 3D camera is high above the boat and looks straight down (height ' + before.y.toFixed(1) + ' -> ' + up.y.toFixed(1) + ' m, look y ' + up.dy.toFixed(2) + ')');
+      ok(await page.evaluate(() => { const m = document.querySelector('.v3d-map'); return !m || getComputedStyle(m).visibility === 'hidden' || getComputedStyle(m).display === 'none'; }), 'overview on: the minimap is hidden');
+      await openMenu(page); await page.tap('.play-menu [data-pm="overview"]'); await page.waitForTimeout(2600);
+      const back = await cam();
+      ok(back.ov === 0 && Math.abs(back.y - before.y) < 1.5 && Math.abs(back.dist - before.dist) < 2 && back.dy > -0.6, 'overview off: back to the chase camera (height ' + back.y.toFixed(1) + ', distance ' + back.dist.toFixed(1) + ' m; was ' + before.y.toFixed(1) + ' / ' + before.dist.toFixed(1) + ')');
+      // a pinch / zoom key cancels it, as in 2D
+      await page.evaluate(() => { KOS.SailScene.view.overview = true; }); await page.waitForTimeout(1500);
+      await page.keyboard.press('Minus'); await page.waitForTimeout(2200);
+      ok((await cam()).ov === 0 && !(await page.evaluate(() => KOS.SailScene.view.overview)), 'zooming cancels the overview');
       await ctx.close();
     }
 

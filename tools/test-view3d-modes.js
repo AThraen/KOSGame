@@ -1055,6 +1055,43 @@ async function partA() {
       els.splice(0, 2); host.update(layers, 2.3, 0.016, sloped, {}); ok(ZL.count === 3 && ZL.group.children.length === 6, 'M5 zones layer: removed zones leave the scene');
       host.update([], 3, 0.016, sloped, {}); ok(host.size === 0 && !scene.children.some(c => c.name === 'layer:zones'), 'M5 zones layer: leaving the feed disposes it');
     }
+    // zones: floats (buoys) round a ring or disc so it reads from a low camera
+    {
+      const els = [
+        { type: 'ring', x: 10, y: 10, r: 9, color: '#ffb547', dash: true, pulse: true },
+        { type: 'disc', x: 40, y: 10, r: 8, color: '#3ee08f', fill: 0.28, label: 'STOP' },
+        { type: 'ring', x: 70, y: 10, r: 0.6, color: '#ffffff' },
+        { type: 'box', x: 90, y: 10, w: 8, h: 4, color: '#ffe066', fill: true },
+        { type: 'disc', x: 110, y: 10, r: 8, color: '#ff4d5e', buoys: false },
+      ];
+      const layers = [{ key: 'zf', type: 'zones', list: els }];
+      await settle(layers, 1, {});
+      const ZL = host.instances.get('zf').inst, bg = ZL.buoyGroup, fl = bg.children.filter(c => c.isInstancedMesh);
+      ok(fl.length === 2 && ZL.count === 5 && scene.children.includes(bg), 'zones floats: a ring and a disc (r 2 m or more) get one InstancedMesh each, a 0.6 m splash, a box and an opt-out disc get none (' + fl.length + ')');
+      ok(fl[1].count >= 24 && fl[0].count < fl[1].count * 1.3 && fl[0].count > 8 && fl[0].count < fl[1].count * 1.3 * 0.7 + 8, 'zones floats: a dashed ring floats in pairs (' + fl[0].count + ' floats on r 9, ' + fl[1].count + ' on the solid r 8 disc)');
+      const m = fl[1].material;
+      ok(m.fog === false && !m.transparent && m.depthWrite !== false && m.isMeshBasicMaterial, 'zones floats: an opaque, unlit, fog-free material (readable against the water reflections)');
+      // floats ride the waves, 0.3 - 0.5 m above them, on the circle of the zone
+      const arr = fl[1].instanceMatrix.array, z = els[1], t0 = 1;
+      let worstRing = 0, minUp = 9, maxUp = -9, rad = 0;
+      for (let j = 0; j < fl[1].count; j++) { const x = arr[j * 16 + 12], y = arr[j * 16 + 13], zz = arr[j * 16 + 14], sy = arr[j * 16 + 5]; worstRing = Math.max(worstRing, Math.abs(Math.hypot(x - z.x, zz - z.y) - z.r)); const up = y + sy - sloped.height(x, zz, t0); minUp = Math.min(minUp, up); maxUp = Math.max(maxUp, up); rad = arr[j * 16]; }
+      ok(worstRing < 1e-3 && minUp > 0.25 && maxUp < 0.62 && rad >= 0.26 && rad <= 0.5, 'zones floats: on the zone circle (error ' + worstRing.toExponential(1) + ' m), tops ' + minUp.toFixed(2) + ' - ' + maxUp.toFixed(2) + ' m above the water, ' + (rad * 2).toFixed(2) + ' m across');
+      ok(fl[1].instanceColor && fl[1].instanceColor.count === fl[1].count && new Set(Array.from(fl[1].instanceColor.array).map(v => v.toFixed(2))).size > 3, 'zones floats: alternate the zone colour and a light tint');
+      // a moved zone moves its floats; active false hides them
+      z.x = 55; host.update(layers, 1.1, 0.016, sloped, {});
+      let cx = 0; for (let j = 0; j < fl[1].count; j++) cx += arr[j * 16 + 12]; ok(near(cx / fl[1].count, 55, 0.3), 'zones floats: follow a moved zone');
+      z.active = false; host.update(layers, 1.2, 0.016, sloped, {}); ok(fl[1].visible === false && fl[0].visible === true, 'zones floats: active false hides them');
+      z.active = true;
+      // a breathing radius keeps the floats (no rebuild), a different size rebuilds them
+      const g0 = bg.children.filter(c => c.isInstancedMesh)[1]; z.r = 8.2; host.update(layers, 1.3, 0.016, sloped, {}); ok(bg.children.filter(c => c.isInstancedMesh)[1] === g0, 'zones floats: a small change of radius keeps the same floats');
+      z.r = 20; host.update(layers, 1.4, 0.016, sloped, {}); const g1 = bg.children.filter(c => c.isInstancedMesh).find(c => c.count > g0.count); ok(!!g1, 'zones floats: a much larger radius gets more floats (' + (g1 && g1.count) + ')');
+      // teardown: every InstancedMesh, the shared geometry and material are disposed and the group leaves the scene
+      let freed = 0; const ex = bg.children.filter(c => c.isInstancedMesh); for (const c of ex) c.addEventListener('dispose', () => freed++);
+      const gd = []; ex[0].geometry.addEventListener('dispose', () => gd.push('g')); ex[0].material.addEventListener('dispose', () => gd.push('m'));
+      host.update([], 3, 0.016, sloped, {});
+      ok(freed === ex.length && gd.join() === 'g,m' || gd.sort().join() === 'g,m' && freed === ex.length, 'zones floats: disposed on teardown (' + freed + ' of ' + ex.length + ' meshes, ' + gd + ')');
+      ok(!scene.children.includes(bg) && !scene.children.some(c => c.name === 'layer:zones-buoys'), 'zones floats: the float group leaves the scene');
+    }
     // host.syncList: an element that left the list and comes back (the school's one target ring) is drawn again
     {
       const el = { x: 1, y: 2 }, lst = [el], lay = [{ key: 't', type: 'test', list: lst }];
@@ -3810,6 +3847,35 @@ async function partB() {
         ok(r.start && r.n === 1 && r.kind === 'mob', 'M5 B: MOB: a people element of kind mob exists from the alarm on');
         ok(r.moved > 0.3 && r.follows && r.elX, 'M5 B: MOB: the figure moves with S.dummy (it drifted ' + r.moved.toFixed(2) + ' m, the figure is on it to 1e-9)');
         ok(r.ringAt && (r.ringType === 'ring' || r.ringType === 'disc'), 'M5 B: MOB: the target ring is centred on the dummy (' + r.ringType + ')');
+      }
+      // ---- school: the stop step shows a readable zone (floats + STOP label), the wind arrow keeps clear of it, and teardown frees it
+      {
+        await open('school.steer', 0);
+        const r = await pg.evaluate(async () => {
+          const i = KOS.App.run.inst, S = i.state, v = window.__v3dView, scene = v.debug.scene, L = v.debug.layers;
+          i.setAutopilot(true);
+          for (let k = 0; k < 60 * 400 && !(S.step && S.step.id === 'stop' && S.phase === 'go' && S.wait <= 0); k++) { i.update(KOS.DT); if (k % 60 === 0) KOS.View3D.frame(0.5); }
+          const out = { step: S.step && S.step.id };
+          for (let k = 0; k < 90; k++) { await new Promise(q => setTimeout(q, 40)); KOS.View3D.frame(0.5); }
+          const Z = L.instances.get('zones').inst, el = Z.live[0] && Z.live[0].el, bg = Z.buoyGroup, w = v.debug.wind.state;
+          out.type = el && el.type; out.r = el && el.r; out.label = el && el.label; out.want = KOS.t('school.fx.stop').replace('!', '').toUpperCase();
+          const fl = bg.children.filter(c => c.isInstancedMesh), lb = bg.children.find(c => c.name === 'zone-label');
+          out.floats = fl.length ? fl[0].count : 0; out.floatsVisible = fl.length && fl[0].visible; out.labelVisible = !!lb && lb.visible && !!lb.material.map;
+          out.rim = Z.live[0].meshes.length; // the decal: the fill and the rim
+          out.gap = Math.hypot(w.x - el.x, w.z - el.y) - el.r; out.shown = w.shown;
+          const seen = []; if (fl[0]) { fl[0].addEventListener('dispose', () => seen.push('floats')); lb.material.map.addEventListener('dispose', () => seen.push('tex')); lb.material.addEventListener('dispose', () => seen.push('mat')); }
+          // the draw calls of the zone: the decals (2) + floats (1) + label (1), mirror pass aside
+          out.groupInScene = scene.children.includes(bg);
+          KOS.View3D.set(false);
+          for (let k = 0; k < 20; k++) await new Promise(q => setTimeout(q, 50));
+          out.seen = seen.sort().join(','); out.after = scene.children.includes(bg) || !!scene.getObjectByName('layer:zones-buoys');
+          return out;
+        });
+        ok(r.step === 'stop' && r.type === 'disc' && r.floats >= 24 && r.floatsVisible, 'zones B: school stop step in 3D: the stop disc has a rim of floats (' + r.floats + ' floats, ' + r.type + ', r ' + r.r + ')');
+        ok(r.labelVisible && r.label === r.want && r.want.length >= 3 && !r.want.includes('!'), 'zones B: the stop disc carries a visible billboard label "' + r.label + '" (school.fx.stop without the "!")');
+        ok(r.rim === 2, 'zones B: the decal under the floats is kept: fill and rim (' + r.rim + ' meshes)');
+        ok(r.shown && r.gap >= 5.4, 'zones B: the wind arrow keeps at least 6 m from the stop disc\'s edge (' + r.gap.toFixed(1) + ' m)');
+        ok(r.seen === 'floats,mat,tex' && r.after === false, 'zones B: floats, label material and texture are disposed and the group leaves the scene on teardown (' + r.seen + ')');
       }
       // ---- school: the eight guide is a dotted polyline built by eightPath(); the heading sector and the turn go to the compass ribbon (hud.extra)
       {
