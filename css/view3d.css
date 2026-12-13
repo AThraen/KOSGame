@@ -51,8 +51,12 @@ body.phone-ui .v3d-camchip.v3d-off { opacity: 0; visibility: hidden; }
   border-radius: 8px; border: 1px solid rgba(255, 255, 255, .22); pointer-events: none;
 }
 @media (orientation: portrait) { .v3d-compass { top: calc(var(--safe-t, 0px) + 128px); } }
-/* phone portrait: the ribbon sits right under the slim HUD (not over the horizon) and the goals chip moves down under it */
-@media (orientation: portrait) { body.phone-ui.mode-sea .v3d-compass { top: calc(var(--safe-t, 0px) + 54px); } body.phone-ui.mode-sea[data-v3d="on"] { --pc-top: calc(var(--safe-t) + 92px); } }
+/* phone portrait: the goals chip (left) and the ribbon (right) share one row right under the slim HUD; hud.js sizes the ribbon to the space left */
+@media (orientation: portrait) {
+  body.phone-ui.mode-sea .v3d-compass { top: calc(var(--safe-t, 0px) + 60px); left: auto; right: calc(var(--safe-r, 0px) + 10px); transform: none; }
+  body.phone-ui.mode-sea[data-v3d="on"] { --pc-top: calc(var(--safe-t) + 58px); }
+  body.phone-ui.mode-sea[data-v3d="on"] .pc-chip { max-width: 148px; }
+}
 .v3d-trim { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--safe-b, 0px) + 48px); pointer-events: none; }
 .v3d-arrow { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
 .v3d-arrow-tip {

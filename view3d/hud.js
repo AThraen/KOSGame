@@ -30,7 +30,8 @@ export function createHud({ layer, tr }) {
   function resize() {
     if (destroyed) return;
     const lw = layer.clientWidth || 360;
-    W = Math.round(Math.max(200, Math.min(340, lw * 0.62))); H = 30;
+    const phoneRow = !!(doc.body && doc.body.classList.contains('phone-ui') && doc.body.classList.contains('mode-sea')) && (layer.clientHeight || 0) > lw; // phone portrait: the ribbon shares its row with the goals chip (css/view3d.css)
+    W = phoneRow ? Math.round(Math.max(170, Math.min(340, lw - 168))) : Math.round(Math.max(200, Math.min(340, lw * 0.62))); H = 30;
     dpr = Math.min((doc.defaultView && doc.defaultView.devicePixelRatio) || 1, 2);
     ribbon.style.width = W + 'px'; ribbon.style.height = H + 'px';
     ribbon.width = Math.round(W * dpr); ribbon.height = Math.round(H * dpr);
