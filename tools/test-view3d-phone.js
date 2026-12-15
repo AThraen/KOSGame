@@ -5,6 +5,7 @@
 //   rail:    the right rail's HÆNG UD and SPI take real touches in 2D and 3D (hold the first, tap the second; elementFromPoint at their centres is the button) - the regression of the rail's pointer-events: none
 //   map:     the minimap is off in 3D on a phone until the ••• menu's Kort row turns it on (DA / EN), it sits clear of the rail, the sheet and the HUD, and the stop step's zone is drawn on it
 //   landscape: in landscape the rail is one column left of the sheet, HÆNG UD bottom-aligned; the top-right corner and the middle box are free; the trim dial sits right of the tiller; the ribbon is under the HUD
+//   coach:   school lesson 1's stop step in 3D at 412x915 and 915x412: the STOP pill is drawn while no bubble is on it, fades out under a coach bubble and fades back in when the bubble is gone
 //   misc:    the camera chip hides after about 2 s on a phone, the minimap starts hidden in 3D on a phone, the credit is one small line, Medium draws at a higher pixel ratio on a phone
 // Headless Chrome over tools/serve.js, never a window.   node tools/test-view3d-phone.js
 const path = require('path');
@@ -403,6 +404,57 @@ const ok = (c, msg) => { if (!c) { fails++; console.error('FAIL ' + msg); } else
       await play(dp, 'opti', { view3dBy: { sail: true } }); await wait3d(dp);
       ok(await dp.evaluate(() => window.__v3dView.debug.renderer.getPixelRatio()) === 1.25 && await dp.evaluate(() => !!document.querySelector('.v3d-camchip') && !!document.querySelector('.v3d-map') && !!document.querySelector('.kc [data-btn="view3d"]')), 'a desktop keeps Medium at 1.25, the camera chip, the minimap and the round 3D button');
       await d.close();
+    }
+    // ------------------------------------------------------------------ coach bubble and the STOP label
+    console.log('-- coach bubble and the STOP label (school lesson 1, stop step, 3D)');
+    for (const [w, h] of [[412, 915], [915, 412]]) {
+      const ctx = await phoneCtx(w, h);
+      await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const page = await open(ctx, URL3);
+      await page.evaluate(() => {
+        KOS.Storage.saveProfile({ name: 'Ida', age: '10-12', sailNo: '1' });
+        KOS.Storage.saveSettings({ sound: false, unlockAll: true, assist: 'easy', view3dCam: null, view3dCamBy: {} });
+        const a = KOS.Activities.get('school.steer'); if (a.mode === 'school') { a.params.cx = 200; a.params.cy = -500; }
+        KOS.App.play('school.steer', { force: true }); const i = KOS.App.run.inst; i.skipIntro && i.skipIntro(); i.setAutopilot(true);
+      });
+      await page.evaluate(() => KOS.View3D.set(true));
+      await wait3d(page);
+      const stop = await page.evaluate(async () => {
+        const i = KOS.App.run.inst, S = i.state;
+        for (let k = 0; k < 60 * 400 && !(S.step && S.step.id === 'stop' && S.phase === 'go' && S.wait <= 0); k++) { i.update(KOS.DT); if (k % 60 === 0) KOS.View3D.frame(0.5); }
+        return S.step && S.step.id;
+      });
+      const frames = (n) => page.evaluate(async n => { for (let k = 0; k < n; k++) { await new Promise(q => setTimeout(q, 40)); KOS.View3D.frame(0.5); } }, n);
+      const lab = () => page.evaluate(() => { const bg = window.__v3dView.debug.layers.instances.get('zones').inst.buoyGroup, L = bg.children.find(c => c.name === 'zone-label'); return L ? { visible: L.visible, opacity: L.material.opacity } : null; });
+      const tag = w + 'x' + h;
+      ok(stop === 'stop', tag + ': the school stop step is up in 3D');
+      await frames(12);
+      // the pill's box on the screen (its corners projected by the camera, in CSS px) against the real coach box: a pill under a bubble is faded out
+      const under = () => page.evaluate(() => {
+        const cam = window.__v3dView.debug.camera, bg = window.__v3dView.debug.layers.instances.get('zones').inst.buoyGroup, L = bg.children.find(c => c.name === 'zone-label');
+        const c = [...document.querySelectorAll('.coach.in')].find(e => getComputedStyle(e).visibility !== 'hidden' && +getComputedStyle(e).opacity > 0.05); if (!L || !c || !L.visible) return { coach: !!c, overlap: false, opacity: L ? L.material.opacity : null };
+        cam.updateMatrixWorld(); const M = L.matrixWorld.elements, V = cam.matrixWorldInverse.elements, P = cam.projectionMatrix.elements, cv = document.querySelector('canvas').getBoundingClientRect();
+        const mul = (m, v) => [0, 1, 2, 3].map(r => m[r] * v[0] + m[4 + r] * v[1] + m[8 + r] * v[2] + m[12 + r] * v[3]);
+        let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+        for (const [sx, sy] of [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]]) {
+          const p = mul(M, [sx, sy, 0, 1]), q = mul(P, mul(V, p)), x = cv.left + (q[0] / q[3] + 1) / 2 * cv.width, y = cv.top + (1 - q[1] / q[3]) / 2 * cv.height;
+          x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+        }
+        const r = c.getBoundingClientRect(), m = 6; // a 6 px margin: the pill bobs (pulse) and the bubble box is read at 4 Hz
+        return { coach: true, overlap: x0 < r.right + m && x1 > r.left - m && y0 < r.bottom + m && y1 > r.top - m, opacity: L.material.opacity };
+      });
+      const u = await under();
+      ok(u.coach && !(u.overlap && u.opacity > 0.5), tag + ': no visible STOP pill sits under the coach bubble (bubble over it: ' + u.overlap + ', opacity ' + u.opacity + ')');
+      // a bubble on top of the pill (a full-screen stand-in for the coach, drawn with the coach's own classes): the pill fades out
+      await page.evaluate(() => { const d = document.createElement('div'); d.id = 'kt-cover'; d.className = 'coach in'; d.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;transform:none;pointer-events:none;'; document.body.appendChild(d); });
+      let over = null;
+      for (let k = 0; k < 60 && !(over && over.opacity < 0.05); k++) { await frames(1); over = await lab(); }
+      ok(over && over.opacity < 0.05, tag + ': the STOP pill fades out under a coach bubble (opacity ' + (over && over.opacity) + ')');
+      await page.evaluate(() => document.getElementById('kt-cover').remove());
+      let back = null;
+      for (let k = 0; k < 60 && !(back && back.opacity > 0.95); k++) { await frames(1); back = await lab(); }
+      ok(back && back.opacity > 0.95, tag + ': the STOP pill fades back in when the bubble is gone (opacity ' + (back && back.opacity) + ')');
+      await ctx.close();
     }
     ok(!errs.length, 'no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   } finally {
