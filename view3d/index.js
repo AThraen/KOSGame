@@ -171,10 +171,10 @@ export function create(host, feed, opts) {
       if (nightK > 0.3) { sceneryNight = true; scenery.setNight(nightK); } else sceneryNight = false;
       scene.add(scenery.group);
       parts.add(scenery);
-      // boat scenery (marina, spec 2026-12-09): after the scenery; opts.boatScenery === false or #v3dboats=0 switches it off (tests and diagnosing); #v3dtraffic=1 turns the sailing agents on (opt-in again: the first build of each agent class costs 11 to 38 ms headless, over the spawn caps of spec 11; see the B5 review)
+      // boat scenery (marina, spec 2026-12-09): after the scenery; opts.boatScenery === false or #v3dboats=0 switches it off (tests and diagnosing); #v3dtraffic=0 keeps the moored and club boats but no sailing agents (traffic is on by default again: the agents' models are merged, boats/agentmerge.js, and a class is warmed in idle time)
       const boatsOff = opts.boatScenery === false || (typeof location !== 'undefined' && /[#&?]v3dboats=0/.test(location.href));
       if (!boatsOff) {
-        boatScenery = createBoatScenery({ traffic: typeof location !== 'undefined' && /[#&?]v3dtraffic=1/.test(location.href), THREE, World: W, venue: f.venue || W.venues[W.ids[0]], baked: d.baked, clubInfo: scenery.info.club, preset, quality: { PRESETS }, registry: { make: makeBoat, preload: preloadClasses, has: hasClass }, onWarn: m => { if (typeof console !== 'undefined') console.warn('[view3d] ' + m); } });
+        boatScenery = createBoatScenery({ traffic: !(typeof location !== 'undefined' && /[#&?]v3dtraffic=0/.test(location.href)), THREE, World: W, venue: f.venue || W.venues[W.ids[0]], baked: d.baked, clubInfo: scenery.info.club, preset, quality: { PRESETS }, registry: { make: makeBoat, preload: preloadClasses, has: hasClass, warm: warmLater }, onWarn: m => { if (typeof console !== 'undefined') console.warn('[view3d] ' + m); } });
         if (nightK > 0.3) boatScenery.setNight(nightK);
         scene.add(boatScenery.group); parts.add(boatScenery);
       }
@@ -199,7 +199,7 @@ export function create(host, feed, opts) {
     sceneryGen++;
     for (const v of views.values()) disposeView(v);
     for (const v of agentViews.values()) disposeView(v);
-    agentViews = new Map(); agLayersOn = false; agWarmed = new Set();
+    agentViews = new Map(); agLayersOn = false; agWarmed = new Set(); agWarming = new Set();
     for (const k of Object.keys(agPool.by)) for (const m of agPool.by[k]) m.dispose();   // the pooled models of freed agents (B4b)
     agPool = BL.createModelPool();
     if (layerHost) { layerHost.dispose(); layerHost = null; }
@@ -238,7 +238,7 @@ export function create(host, feed, opts) {
       if (pooled) v = { model: pooled, wake: null, spray: null, poolKey: pk, posed: false };
       else {
         const t0 = perfNow();
-        v = { model: makeBoat(b, { isPlayer: isMe, index: index !== undefined ? index : map.size, sailor: isMe ? { profile: guardedProfile } : null }), wake: null, spray: null, poolKey: pk, posed: false };
+        v = { model: makeBoat(b, { isPlayer: isMe, index: index !== undefined ? index : map.size, sailor: isMe ? { profile: guardedProfile } : null, agent: map !== views && !isMe }), wake: null, spray: null, poolKey: pk, posed: false };
         if (map !== views) { const ms = perfNow() - t0; agSpawnMs = Math.max(agSpawnMs, ms); agBuilds.push(b.classId + ':' + ms.toFixed(1)); if (agBuilds.length > 60) agBuilds.shift(); }
         if (renderer.shadowMap.enabled) v.model.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
         if (map !== views) { const mh = v.model.info && v.model.info.mats && v.model.info.mats.hull; if (mh) mh.roughness = 0.6; } // a lit club hull (red, navy) is not a glossy slab: matte enough that the sun does not wash it out to pink
@@ -277,7 +277,7 @@ export function create(host, feed, opts) {
     return agQual;
   }
   const agOpt = { q: null, wake: false }, AG_HYST = 0.1;
-  let agPool = BL.createModelPool(), agSpawnMs = 0, agBuilds = [], agWarmMs = 0, agWarmed = new Set();   // agBuilds: the last 60 agent model builds (class:ms), for the spawn-cost tests
+  let agPool = BL.createModelPool(), agSpawnMs = 0, agBuilds = [], agWarmMs = 0, agWarmed = new Set(), agWarming = new Set();   // agBuilds: the last 60 agent model builds (class:ms), for the spawn-cost tests
   const perfNow = () => (typeof performance !== 'undefined' ? performance.now() : 0);
   const poolKey = b => b.classId + '|' + (b.colors && b.colors.hull) + '|' + b.sailNo;
   function freeAgentView(v) {   // the wake and spray go; the model waits in the pool (cap 2 per key) or is disposed
@@ -290,8 +290,16 @@ export function create(host, feed, opts) {
   // So the first agent of a class (per scene) only warms it this frame: two throwaway builds, timed apart (agentWarmMs, the cost of loading the class, like its module); it gets its model the next frame.
   function warmClass(b) {
     const t0 = perfNow();
-    for (let k = 0; k < 2; k++) makeBoat(b, { isPlayer: false, index: 0, sailor: null }).dispose();
+    for (let k = 0; k < 2; k++) makeBoat(b, { isPlayer: false, index: 0, sailor: null, agent: true }).dispose();
     agWarmMs = Math.max(agWarmMs, perfNow() - t0);
+  }
+  // The scenery asks for the warm-up as soon as a class is loaded (registry.warm): done in idle time (requestIdleCallback, at the latest after 1.2 s) with a synthetic boat, so the first agent of the class finds it warm.
+  function warmLater(id) {
+    if (agWarmed.has(id) || agWarming.has(id)) return;
+    const K = globalThis.KOS, cls = K && K.Boats && K.Boats.get(id); if (!cls) return;
+    agWarming.add(id);
+    const mine = agWarming, run = () => { if (destroyed || mine !== agWarming || !mine.delete(id) || agWarmed.has(id)) return; agWarmed.add(id); warmClass({ cls, classId: id, colors: {}, sailNo: 'DEN 1' }); };
+    if (typeof requestIdleCallback === 'function') requestIdleCallback(run, { timeout: 1200 }); else setTimeout(run, 60);
   }
   function syncAgents(dt, t, cx, cz) {
     const bs = boatScenery;
@@ -307,7 +315,7 @@ export function create(host, feed, opts) {
       if (a.ghost) { if (v) { v.gen = gen; hideView(v); } continue; }
       const dist = Math.hypot(a.b.x - cx, a.b.y - cz);
       if (dist > hideR) { if (v) { v.gen = gen; hideView(v); } continue; }
-      if (!v && !agWarmed.has(a.b.classId)) { agWarmed.add(a.b.classId); warmClass(a.b); continue; }
+      if (!v && !agWarmed.has(a.b.classId)) { if (!agWarming.has(a.b.classId)) { agWarmed.add(a.b.classId); warmClass(a.b); } continue; }   // a class the scenery warmed in idle time (warmLater) is waited for, not built cold
       v = boatView(a.b, false, agentViews, a, a.seed & 0xffff); v.gen = gen; a.view = v.model;
       const far = dist > l2 * (1 + AG_HYST);
       if (far && v.posed && ((frame + i) & 3) !== 0) continue;   // 15 Hz beyond lod2: the pose waits for this agent's frame

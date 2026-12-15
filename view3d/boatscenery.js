@@ -461,12 +461,15 @@ function build(o, warn) {
     for (let j = 0; j < AGL.length; j++) if (AGL[j].leader === a) { AGL[j].leader = null; AGL[j].wn = 0; }
     a.view = null;
   }
+  /** The registry's optional `warm(id)`: the first build of a class is the slow one, so it is done as soon as the class is here (in idle time, see index.js), before the first agent of it is due. */
+  function warm(id) { if (registry.warm) { try { registry.warm(id); } catch (e) { /* only an optimisation */ } } }
   /** A class is usable when it is loaded (vessels have no model file here). One class is requested at a time; a class that stays unloaded after its request is dropped for the session. */
   function loaded(id) {
-    if (BL.VESSELS[id] || registry.has(id)) return true;
+    if (BL.VESSELS[id]) return true;
+    if (registry.has(id)) { warm(id); return true; }
     if (!preloading && !badClass.has(id)) {
       let p; try { p = registry.preload([id]); } catch (e) { p = null; }
-      preloading = Promise.resolve(p).then(() => {}, () => {}).then(() => { preloading = null; if (!registry.has(id)) badClass.add(id); });
+      preloading = Promise.resolve(p).then(() => {}, () => {}).then(() => { preloading = null; if (!registry.has(id)) badClass.add(id); else warm(id); });
     }
     return false;
   }
