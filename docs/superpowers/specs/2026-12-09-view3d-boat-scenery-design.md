@@ -353,6 +353,22 @@ Each shot gets a metrics line (calls, triangles) printed like the club shots. Sh
 
 Design only (this commit). Measured numbers of section 11 go here after B6.
 
+**B5 (budgets, shots, docs; measured at 2026-12-15 on `boat-traffic`, headless Chrome, `?world=true`, traffic on by default).** Measured with `tools/view3d-r4-shots.js` (draw calls and triangles of the boat scenery alone = the scene drawn with the scenery group and the agents' models hidden minus shown) and the suite's own cost lines. Agent draw calls are in the count, as section 11 note (b) says.
+
+| preset (cap) | marina and club, no agents (worst pose) | with agents (worst pose measured) | CPU per frame, median 300 frames (cap) | spawn of one agent, slowest (cap) |
+|---|---|---|---|---|
+| high (60 calls, 130 000 tris) | 34 calls, 86 104 tris (B2b pose set); 32 calls / 77 898 tris at `marina-water` | 132 calls, 14 305 tris (`bay-traffic`: 4 agents, 2 crewed) | 0.517 ms (0.6) | 37.8 ms (4); FAIL |
+| med (34 calls, 55 000 tris) | 32 calls, 34 948 tris (`marina-water`); 36 812 tris worst (`marina-over`) | 130 calls, 12 388 tris (`bay-traffic`: 3 agents) | 0.122 ms (0.35) | 30.8 ms (3); FAIL |
+| low (14 calls, 11 000 tris) | 7 calls, 2 848 tris worst | 12 calls, 240 tris (`slipway-boats`: 2 agents) | 0.001 ms (0.12) | 17.1 ms (2); FAIL |
+
+Result against the caps: **not met** for draw calls at high (132 against 60) and med (130 against 34), and for the spawn cost at all three presets (the first build of a class's model is 11 to 38 ms headless; the cap is 2 to 4 ms). The triangles, the CPU per frame and the marina-only draw calls are within their caps. The draw calls are the agents: a crewed agent costs about 20 to 25 calls (hull, rig, sailor, nav lights, wake), a crewless one about 8 to 12. The caps were not moved to fit the measurement; the decision (raise the caps to the measured worst case, or merge the agent meshes per model to cut the calls) is open, see the status notes of the step report.
+
+Size: the round's new JS is 195 051 bytes raw (`boatscenery.js` 43 671, `boatlife.js` 43 598, `boatpolicy.js` 16 077, `moorings.js` 33 071, `boats/static.js` 55 885, `boats/lowmodel.js` 3 749), above the 160 KB note of section 11; `view3d/` is 2.98 MiB, under 3.25 MiB.
+
+Shots (1280 x 720, `high`, `docs/superpowers/specs/view3d-shots/r4-*-high.jpg`): all eight of section 15 are present and were looked at at full size. Floating hulls, boats through pontoons, sails and crews were checked. Remaining visible points: the crewed Optimist of `r4-bay-traffic` is small and the Sound H-boat of `r4-sound-traffic` is seen from astern; the red RIB in `r4-club-jetty-ribs` sits next to a lamp post; the slipway's afloat dinghy floats at the quay edge. None of these was changed in B5.
+
+Tests: `node tools/run-tests.js view3d` PASS; `precache` PASS; `i18n` PASS; `view3dmodes` FAIL on the three spawn-cost assertions of B4b only (3 checks failed, every other check ok, one run). A new browser check (R4 B5 traffic flag) shows `#v3dtraffic=0` gives no agent and keeps the moored and club boats.
+
 ## 18. Steps (one builder each, strictly in this order; all edit `quality.js` / the two test files, so no parallel builders)
 
 The review split the three large steps: B1 -> B1a/B1b/B1c, B2 -> B2a/B2b, B4 -> B4a/B4b. The full plan with the exact commands is `docs/superpowers/plans/2026-12-09-view3d-boat-scenery-plan.md`; this list is the summary.
