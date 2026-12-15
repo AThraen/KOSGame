@@ -14,6 +14,7 @@
 // Boat-local frame: origin mid-hull on the waterline, -Z = bow, +X = starboard, +Y = up.
 import * as THREE from '../vendor/three.module.min.js';
 import { lowModel } from './lowmodel.js';
+import { clothGrain } from './grain.js';
 import { stretch, hullPose, sailState, createCockpitBody, createBodyPoser, shoulderHand } from '../rig.js';
 import { createSailor, looksFor, poseAnchors, newAnchors, newTargets, newPoseState, helmHike, railSit, crewSide, crossing, trapeze, bowHoist, floating, waveCoupling, lodFor, beyondCrew } from '../sailors/index.js';
 
@@ -149,10 +150,7 @@ export function numberTexture(text, trim, back, o) {
   const nat = sm ? sm[1].toUpperCase() : 'DEN', num = sm ? sm[2] : raw;
   const c = document.createElement('canvas'); c.width = 512; c.height = 512;
   const g = c.getContext('2d');
-  g.fillStyle = o.cloth || '#f7f7f2'; g.fillRect(0, 0, 512, 512);
-  const img = g.getImageData(0, 0, 512, 512);
-  for (let i = 0; i < img.data.length; i += 4) { const n = (Math.random() - 0.5) * 10; img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n; }
-  g.putImageData(img, 0, 0);
+  g.drawImage(clothGrain(o.cloth || '#f7f7f2'), 0, 0);   // the cloth and its grain: built once per colour (per-pixel noise on every sail cost ~10 ms a sail, the agent spawn hitch of B4b)
   g.strokeStyle = 'rgba(150,150,140,0.55)'; g.lineWidth = 2.5;
   for (let k = 1; k < 7; k++) { const y = 512 - k * 72; g.beginPath(); g.moveTo(0, y + 18); g.lineTo(512, y - 10); g.stroke(); }
   g.fillStyle = 'rgba(200,200,190,0.9)'; g.fillRect(0, 0, 10, 512);
