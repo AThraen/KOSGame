@@ -383,3 +383,9 @@
 .kc.kc-portrait.kc-tillermode.kc-sail .kc-rail .kc-extra b { display: none; }
 .kc.kc-portrait.kc-tillermode.kc-sail .kc-rail .kc-board { padding: 3px 4px 4px; }
 .kc.kc-portrait.kc-tillermode.kc-sail .kc-rail .kc-board .kc-bd-txt b { display: block; }
+
+/* smart rail (phones, two-thumb layout; js: smartTick): a button that is not needed right now keeps its FIXED slot (visibility, not display),
+   fades out in 200 ms and takes no taps. The ✓ button leaves the rail altogether (it is a row in the ••• menu) until all goals are met. */
+.kc-tillermode.kc-phone .kc-smart-off { visibility: hidden; pointer-events: none; opacity: 0; transition: opacity .2s ease, visibility .2s; }
+.kc-tillermode.kc-phone .kc-extra[data-btn="done"].kc-smart-off { display: none; }
+@media (prefers-reduced-motion: reduce) { .kc-tillermode.kc-phone .kc-smart-off { transition: none; } }
