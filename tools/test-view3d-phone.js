@@ -4,6 +4,7 @@
 //   camera:  the portrait chase camera puts the boat in the upper half of the screen, a landscape chase camera keeps it near the middle
 //   rail:    the right rail's HÆNG UD and SPI take real touches in 2D and 3D (hold the first, tap the second; elementFromPoint at their centres is the button) - the regression of the rail's pointer-events: none
 //   map:     the minimap is off in 3D on a phone until the ••• menu's Kort row turns it on (DA / EN), it sits clear of the rail, the sheet and the HUD, and the stop step's zone is drawn on it
+//   landscape: in landscape the rail is one column left of the sheet, HÆNG UD bottom-aligned; the top-right corner and the middle box are free; the trim dial sits right of the tiller; the ribbon is under the HUD
 //   misc:    the camera chip hides after about 2 s on a phone, the minimap starts hidden in 3D on a phone, the credit is one small line, Medium draws at a higher pixel ratio on a phone
 // Headless Chrome over tools/serve.js, never a window.   node tools/test-view3d-phone.js
 const path = require('path');
@@ -188,12 +189,69 @@ const ok = (c, msg) => { if (!c) { fails++; console.error('FAIL ' + msg); } else
       ok(top.right > r.w - 90 && cx(top) > r.w * 0.8, 'the rail sits at the right edge, above the sheet column');
       await ctx.close();
     }
-    {
-      const ctx = await phoneCtx(915, 412);
-      const page = await open(ctx, URL3);
-      await play(page, '29er', {});
-      ok(await page.evaluate(() => getComputedStyle(document.querySelector('.kc-rail')).display === 'contents'), 'landscape: the rail is display: contents (the landscape placement is unchanged)');
-      await ctx.close();
+    // landscape (section D): the rail is one column left of the sheet, bottom-aligned (HÆNG UD nearest the thumb); the trim dial sits right of the
+    // tiller, centred on it; the top-right corner and the middle box (36-64 % wide, 25-90 % high) are free of our controls; a real touch works there
+    console.log('-- landscape: rail column, trim dial, free middle');
+    for (const [w, h] of [[915, 412], [740, 360]]) {
+      for (const mode of ['2d', '3d']) {
+        const ctx = await phoneCtx(w, h);
+        await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+        const page = await open(ctx, URL3);
+        await play(page, '29er', { assist: 'normal', view3dBy: { sail: false } });
+        if (mode === '3d') { await page.evaluate(() => KOS.View3D.set(true)); await wait3d(page); await page.evaluate(() => KOS.View3D.setCam('chase')); }
+        await page.waitForTimeout(6500);
+        const tag = w + 'x' + h + ' ' + mode + ' 29er';
+        const L = await page.evaluate(() => {
+          const sel = '.kc-tiller,.kc-sheet,.kc-jib,.kc-hike,.kc-spi,.kc-extra,.kc-pause,.hud,.dots-btn,.pc-chip,.v3d-compass,.v3d-trim,.v3d-map,.kc-rail';
+          const names = ['kc-tiller', 'kc-sheet', 'kc-jib', 'kc-hike', 'kc-spi', 'kc-extra', 'kc-pause', 'hud', 'dots-btn', 'pc-chip', 'v3d-compass', 'v3d-trim', 'v3d-map', 'kc-rail'];
+          const vis = e => { const cs = getComputedStyle(e); return cs.display !== 'none' && cs.visibility !== 'hidden' && +cs.opacity > 0.05 && e.getBoundingClientRect().width > 0; };
+          const items = [...document.querySelectorAll(sel)].filter(vis).map(e => { const r = e.getBoundingClientRect(); return { c: names.find(k => e.classList.contains(k)), l: r.left, t: r.top, r: r.right, b: r.bottom, cx: (r.left + r.right) / 2, cy: (r.top + r.bottom) / 2 }; });
+          const one = s => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, cy: (r.top + r.bottom) / 2 }; };
+          const rail = document.querySelector('.kc-rail');
+          return { items, w: innerWidth, h: innerHeight, rail: rail && getComputedStyle(rail).display, tiller: one('.kc-tiller'), sheet: one('.kc-sheet'), trim: one('.v3d-trim'),
+            hike: one('.kc-hike'), spi: one('.kc-spi'), hud: one('.hud') };
+        });
+        const { w: W, h: H } = L;
+        ok(L.rail === 'flex', tag + ': landscape rail is one flex column (' + L.rail + ')');
+        const bad = [];
+        const items = L.items;
+        for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+          const a = items[i], b = items[j];
+          if (a.c === 'kc-rail' || b.c === 'kc-rail') continue;
+          if (a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1) bad.push(a.c + '/' + b.c);
+        }
+        ok(!bad.length, tag + ': no overlapping controls' + (bad.length ? ' [' + bad.join(', ') + ']' : ''));
+        // the rail: HÆNG UD is the bottom-most rail button, left of the sheet; SPI and the extras stack above it
+        const hk = L.hike, sp = L.spi, sh = L.sheet;
+        if (hk && sh) ok(hk.r <= sh.l + 1 && Math.abs(hk.b - sh.b) < 3 && (!sp || hk.cy > sp.cy), tag + ': HÆNG UD is bottom-aligned, left of the sheet, under SPI (hike bottom ' + hk.b.toFixed(0) + ', sheet bottom ' + sh.b.toFixed(0) + ')');
+        const ex = items.filter(i => i.c === 'kc-extra');
+        if (hk && sh && ex.length) ok(ex.every(e => e.b <= (sp || hk).t + 1 && e.r <= sh.l + 1), tag + ': extras stand above SPI in the same column, left of the sheet');
+        // the top-right quarter holds none of our controls (race standings / nav chart belong there only in those modes)
+        ok(!items.some(i => i.r > W * 0.7 && i.t < H * 0.3 && !['hud', 'v3d-compass'].includes(i.c)), tag + ': nothing of ours in the top-right corner');
+        // the middle box: 36-64 % of the width, 25-90 % of the height, free of our controls. The compass ribbon is exempt: it is specified to sit right under the HUD (its 30 px reach into the top band is the cost of that)
+        const mid = items.filter(i => i.c !== 'v3d-compass' && i.r > W * 0.36 && i.l < W * 0.64 && i.b > H * 0.25 && i.t < H * 0.9);
+        ok(!mid.length, tag + ': the middle box is free' + (mid.length ? ' [' + mid.map(m => m.c + '@' + m.l.toFixed(0) + ',' + m.t.toFixed(0)).join(' ') + ']' : ''));
+        // the ribbon sits under the HUD (its bottom edge is the HUD's bottom edge or lower)
+        const cp = items.find(i => i.c === 'v3d-compass');
+        if (mode === '3d' && cp && L.hud) ok(cp.t >= L.hud.b - 1, tag + ': the compass ribbon sits under the HUD (HUD bottom ' + L.hud.b.toFixed(0) + ', ribbon top ' + cp.t.toFixed(0) + ')');
+        // the trim dial: right of the tiller pill, centred on it, the tiller's left third
+        const tl = L.tiller, tr = L.trim;
+        if (mode === '3d') ok(!!tl && !!tr && tr.l >= tl.r - 2 && tr.l - tl.r < 24 && Math.abs(tr.cy - tl.cy) < 3 && tr.r < W * 0.36, tag + ': the trim dial sits right of the tiller, centred on it (dial left ' + (tr ? tr.l.toFixed(0) : '?') + ', tiller right ' + (tl ? tl.r.toFixed(0) : '?') + ')');
+        // a real touch on the rail works in landscape: hold HÆNG UD (it is a smart-rail button, so teach it on first)
+        if (mode === '2d' && hk) {
+          await page.evaluate(() => KOS.App.run.inst.ctrl.highlight('hike', true)); await page.waitForTimeout(400);
+          const c = await page.evaluate(() => { const r = document.querySelector('.kc-hike').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, hit: (() => { const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && e.closest('.kc-hike') === document.querySelector('.kc-hike'); })() }; });
+          ok(c.hit, tag + ': elementFromPoint at the centre of HÆNG UD is the button (the rail takes touches in landscape)');
+          const cdp = await ctx.newCDPSession(page);
+          const h0 = await page.evaluate(() => KOS.App.run.inst.ctrl.state.hike);
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: c.x, y: c.y, id: 1 }] });
+          await page.waitForTimeout(450);
+          const h1 = await page.evaluate(() => KOS.App.run.inst.ctrl.state.hike);
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+          ok(h1 > h0 + 0.3, tag + ': holding HÆNG UD in landscape raises state.hike (' + h0.toFixed(2) + ' -> ' + h1.toFixed(2) + ')');
+        }
+        await ctx.close();
+      }
     }
 
     // the rail takes touches: HÆNG UD (hold) and SPI (tap) of the H-boat at assist normal, in 2D and in 3D (af83c50: the rail had pointer-events: none)
