@@ -722,7 +722,7 @@
         "x0": -310,
         "y0": -230,
         "x1": 210,
-        "y1": 130
+        "y1": 420
       },
       "pad": 150,
       "spawn": {
@@ -1347,6 +1347,9 @@
   },
   "marinaPiersWhy": "the five main pontoon systems of Svanemoellehavnen keep the legacy ids M1-M5 (structure contract, hub grid): M1 = the long north-west spine, M2/M3 = the two arms (named M2/M3 in OSM), M4/M5 = the two comb pontoons named 02/01 in OSM. Every other marina pier keeps its P<osm id>.",
   "anchorNotes": {
+    "rib.coach": "true map coach-boat line start (tools/true-walk.js, 2026-12-15): the legacy (-225,-470) is land on the true coast. (60,-470) is open water more than 200 m from shore; the 105 m line runs upwind (wind 250) to about (-39,-434), also deep water. The rest of anchors.rib is the legacy block copied unchanged (the overrides replace a top-level anchors key whole).",
+    "nav.sound": "true map Sound lessons (tools/true-walk.js, 2026-12-15): the legacy placeholders (x 3300-3900) lay outside the true sound venue (x 1000-3000), so cardinal, compass and depth started in no venue. All their points moved 1700 m west (same shape, same legs), into open water of the Sound.",
+    "pier.bounds": "pier venue y1 130 -> 420: the marina berth of dock.zest.box (pontoon M5, face M5-L s 61.6, near (83,316)) and its run-up start lie south of the old box; without this the pontoon was filtered out of the venue and the start was outside every venue.",
     "xmas.hide": "true map hub elves (tools/true-walk.js, 2026-12-15). rib (Pagaj-Per): (330,-230) -> (270,-120); at the old point the Sejlreden pin covered the elf at 390x844, 412x915, 1280x800 and 1440x900. race (Vimpel-Vilma): (4137,-1469) -> (2045,-1330), 150 m from poi.race (1900,-1500); the old point was 2.2 km out in the Sound, past the right edge of the landscape view. sea (Bølge-Bertil): (1010,-1558) -> (1985,-1030), in the Sound; the old point was above the top bar in the landscape view. At 1280x800 all ten hub elves are now on screen, tappable and apart from each other. On the phone view (412x915) only the club and rib elves lie in the default framing: the others sit 100-600 m outside it, and no point within 160 m of their spot is clear there (open question for Allan: widen the portrait framing or accept the pan).",
     "bay.freeSpawn": "true map free-sail start (tools/true-walk.js, 2026-12-15): (-46,-64) was 1.6 m deep, which is less than the J70 draft 1.45 + 0.3 m; (-28,-84) is 2.8 m deep, 93 m from the shore, 27 m from the old point, same heading 300. freeSpawn is read only by sail.js free sailing.",
     "pier.mooringBuoys": "[0] Optimist buoy: ~25 m off the tips of the jetties A and C, ~14 m from the island breakwater. [1] H-boat buoy: H-boats normally lie on a mooring buoy inshore in the bay, ~28 m from the RIB jetty tip and >= 50 m from the shore, clear of every jetty. Both are provisional: depth in the club basin is the step-2 placeholder (1.6 m everywhere); step 5 re-authors depth and must keep >= 2.0 m at [1].",
@@ -1356,6 +1359,214 @@
     "hub.true": "true map hub pins (bug fix 2026-12-08): areaOff.pier / rules and events.xmas re-authored so no two pins overlap at 1440x900, 1280x720, 390x844 and 320x568 (the legacy offsets assumed the legacy poi layout; pier and school are only ~80 m apart on the true map). events.xmas = open water mid-bay (80,-400) between the Bugten pin and the school/RIB pins, clear of every pin, the top bar and the zoom column. The other hub tables (boats, deco, gulls, roads, xdeco...) are still the legacy placeholders."
   },
   "anchors": {
+    "rib": {
+      "park": {
+        "x": 52.6,
+        "y": -30.2,
+        "h": -15,
+        "len": 7.2,
+        "wid": 3.4
+      },
+      "home": {
+        "x": -84,
+        "y": -8,
+        "r": 13
+      },
+      "slow": [
+        [
+          -118,
+          12
+        ],
+        [
+          -92,
+          -66
+        ],
+        [
+          -10,
+          -84
+        ],
+        [
+          90,
+          -74
+        ],
+        [
+          118,
+          -40
+        ],
+        [
+          60,
+          0
+        ],
+        [
+          -40,
+          60
+        ],
+        [
+          -98,
+          62
+        ]
+      ],
+      "box": {
+        "x0": -300,
+        "y0": -300,
+        "x1": 300,
+        "y1": 300
+      },
+      "jettyRoot": {
+        "x": -31,
+        "y": 45
+      },
+      "route": [
+        {
+          "x": -78,
+          "y": -72
+        },
+        {
+          "x": -100,
+          "y": -135
+        },
+        {
+          "x": 22,
+          "y": -64
+        },
+        {
+          "x": 140,
+          "y": -90
+        },
+        {
+          "x": 180,
+          "y": -175
+        },
+        {
+          "x": -60,
+          "y": -40
+        }
+      ],
+      "rings": {
+        "s1": {
+          "x": 15,
+          "y": -52
+        },
+        "s3": {
+          "x": -88,
+          "y": -92
+        },
+        "s5": {
+          "x": -175,
+          "y": -330
+        },
+        "s2": {
+          "x": -265,
+          "y": -250
+        },
+        "s6": {
+          "x": -30,
+          "y": -68
+        }
+      },
+      "spots": {
+        "tow": [
+          [
+            -220,
+            -300
+          ],
+          [
+            -262,
+            -342
+          ],
+          [
+            -305,
+            -305
+          ],
+          [
+            -250,
+            -392
+          ],
+          [
+            -322,
+            -372
+          ],
+          [
+            -200,
+            -362
+          ]
+        ],
+        "rescue": [
+          {
+            "x": -230,
+            "y": -290
+          },
+          {
+            "x": -140,
+            "y": -470
+          },
+          {
+            "x": -320,
+            "y": -520
+          }
+        ],
+        "gear": [
+          {
+            "t": 0,
+            "x": -470,
+            "y": -215
+          },
+          {
+            "t": 18,
+            "x": -455,
+            "y": -70
+          },
+          {
+            "t": 36,
+            "x": -490,
+            "y": -295
+          },
+          {
+            "t": 54,
+            "x": -400,
+            "y": -150
+          }
+        ],
+        "storm": [
+          [
+            -170,
+            -170
+          ],
+          [
+            -250,
+            -215
+          ],
+          [
+            -130,
+            -250
+          ],
+          [
+            -290,
+            -150
+          ],
+          [
+            -200,
+            -300
+          ],
+          [
+            -90,
+            -200
+          ]
+        ]
+      },
+      "rescueTarget": {
+        "x": -60,
+        "y": -120,
+        "r": 10
+      },
+      "coach": {
+        "start": {
+          "x": 60,
+          "y": -470
+        },
+        "line": 105
+      }
+    },
     "xmas": {
       "hide": {
         "jetty": [-360, 120],
@@ -1550,40 +1761,40 @@
       "sound": {
         "cardinal": {
           "spawn": {
-            "x": 3480,
+            "x": 1780,
             "y": -1440,
             "heading": -10
           },
           "finish": {
-            "x": 3920,
+            "x": 2220,
             "y": -1990
           },
           "marks": [
             {
               "k": "W",
-              "x": 3480,
+              "x": 1780,
               "y": -1560
             },
             {
               "k": "N",
-              "x": 3590,
+              "x": 1890,
               "y": -1660
             },
             {
               "k": "E",
-              "x": 3700,
+              "x": 2000,
               "y": -1790
             },
             {
               "k": "S",
-              "x": 3830,
+              "x": 2130,
               "y": -1900
             }
           ]
         },
         "compass": {
           "spawn": {
-            "x": 3500,
+            "x": 1800,
             "y": -1500,
             "heading": 0
           },
@@ -1608,40 +1819,40 @@
         },
         "depth": {
           "spawn": {
-            "x": 3450,
+            "x": 1750,
             "y": -1420,
             "heading": 10
           },
           "route": [
             {
-              "x": 3450,
+              "x": 1750,
               "y": -1420
             },
             {
-              "x": 3470,
+              "x": 1770,
               "y": -1565
             },
             {
-              "x": 3595,
+              "x": 1895,
               "y": -1655
             },
             {
-              "x": 3560,
+              "x": 1860,
               "y": -1785
             },
             {
-              "x": 3690,
+              "x": 1990,
               "y": -1905
             }
           ],
           "blobBox": {
-            "x": 3320,
+            "x": 1620,
             "y": -2010,
             "w": 520,
             "h": 650
           },
           "sandBox": {
-            "x": 3360,
+            "x": 1660,
             "y": -1960,
             "w": 440,
             "h": 560

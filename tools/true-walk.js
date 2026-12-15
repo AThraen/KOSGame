@@ -186,7 +186,7 @@ async function actPass(page, label, date, done) {
         if (!src || typeof src !== 'object') continue;
         for (const k of Object.keys(src)) {
           let arr; try { arr = src[k]; } catch (e) { continue; }
-          if (!Array.isArray(arr)) continue;
+          if (!Array.isArray(arr) || k === '_ls' || k === 'fog') continue; // _ls: nav light sources (harbour lights stand on mole heads), fog: drifting decoration, neither is a target
           arr.slice(0, 80).forEach((p, i) => {
             if (p && typeof p === 'object' && isFinite(p.x) && isFinite(p.y)) {
               const v = venueAt(p.x, p.y);
