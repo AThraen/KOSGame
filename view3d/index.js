@@ -14,6 +14,7 @@ import { PRESETS, setPreset, createGovernor, createParts, createProbe } from './
 import { Waves, createOcean, createSky, sunDirection, NIGHT_SUN_EL } from './ocean.js';
 import { createScenery } from './scenery.js';
 import { createBoatScenery } from './boatscenery.js';
+import * as BL from './boatlife.js';
 import { make as makeBoat, preload as preloadClasses, has as hasClass } from './boats/registry.js';
 import { createLayerHost } from './layers/host.js';
 import { createMarks3d } from './marks3d.js';
@@ -199,6 +200,8 @@ export function create(host, feed, opts) {
     for (const v of views.values()) disposeView(v);
     for (const v of agentViews.values()) disposeView(v);
     agentViews = new Map(); agLayersOn = false;
+    for (const k of Object.keys(agPool.by)) for (const m of agPool.by[k]) m.dispose();   // the pooled models of freed agents (B4b)
+    agPool = BL.createModelPool();
     if (layerHost) { layerHost.dispose(); layerHost = null; }
     if (marks) { marks.dispose(); marks = null; }
     if (windMark) { windMark.dispose(); windMark = null; }
@@ -231,9 +234,15 @@ export function create(host, feed, opts) {
     map = map || views; key = key || b;
     let v = map.get(key);
     if (!v) {
-      v = { model: makeBoat(b, { isPlayer: isMe, index: index !== undefined ? index : map.size, sailor: isMe ? { profile: guardedProfile } : null }), wake: null, spray: null };
-      if (renderer.shadowMap.enabled) v.model.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-      if (map !== views) { const mh = v.model.info && v.model.info.mats && v.model.info.mats.hull; if (mh) mh.roughness = 0.6; } // a lit club hull (red, navy) is not a glossy slab: matte enough that the sun does not wash it out to pink
+      const pk = map !== views && !isMe ? poolKey(b) : null, pooled = pk ? BL.poolTake(agPool, pk) : null;   // a freed agent's model of the same look (B4b pool)
+      if (pooled) v = { model: pooled, wake: null, spray: null, poolKey: pk, posed: false };
+      else {
+        const t0 = perfNow();
+        v = { model: makeBoat(b, { isPlayer: isMe, index: index !== undefined ? index : map.size, sailor: isMe ? { profile: guardedProfile } : null }), wake: null, spray: null, poolKey: pk, posed: false };
+        if (map !== views) { const ms = perfNow() - t0; agSpawnMs = Math.max(agSpawnMs, ms); agBuilds.push(b.classId + ':' + ms.toFixed(1)); if (agBuilds.length > 60) agBuilds.shift(); }
+        if (renderer.shadowMap.enabled) v.model.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+        if (map !== views) { const mh = v.model.info && v.model.info.mats && v.model.info.mats.hull; if (mh) mh.roughness = 0.6; } // a lit club hull (red, navy) is not a glossy slab: matte enough that the sun does not wash it out to pink
+      }
       scene.add(v.model.root);
       map.set(key, v);
     }
@@ -259,29 +268,45 @@ export function create(host, feed, opts) {
     if (v.wake) v.wake.update(dt, t, { x: b.x, z: b.y, heading: b.heading, speed: sp, sternX: b.x - fx * len / 2, sternZ: b.y - fy * len / 2, size: 1 + 0.6 * planeK, wash: thr > 0.02 ? Math.min(1, 0.3 + thr) : 0 });
     if (v.spray) v.spray.update(dt, { white: waves.sample(b.x + fx * len / 2, b.y + fy * len / 2, seaOut).white, bowX: b.x + fx * len / 2, bowY: m.pose.heave + (rib ? 0.3 : 0.15), bowZ: b.y + fy * len / 2, fwdX: fx, fwdZ: fy, rx: -fy, rz: fx, speed: sp, slam: Math.min(1, m.slam), spread: rib ? 0.62 : 0.4, back: rib ? 0.9 : 0 });
   }
-  // the scenery's agents (boat scenery B4a): sailing agents get a model through the private view map, motor / fish agents go to the vessels layer (agentLayers). Crewless first version: the full hull and rig (quality.crew false hides the sailors; the low model only beyond the sailor lod2 distance or at the low preset)
-  // the crews and their LOD come in B4b. Wake and spray near the camera only.
+  // the scenery's agents (boat scenery B4a, B4b): sailing agents get a model through the private view map, motor / fish agents go to the vessels layer (agentLayers).
+  // Crews (B4b, spec 10.4 / 11): the nearest `agents.crewed` agents within the preset's lod2 carry their crew (quality = the preset: lodFor gives the crew LOD); the others are drawn crewless (agQual, crew false).
+  // Wakes: the nearest `agents.wakes` within 160 m (high) / 100 m (med); none at low. Beyond lod2 + 10 % an agent is posed at 15 Hz (every 4th frame, staggered); beyond 0.7 x the despawn range it is hidden.
+  // A freed agent's model goes to a pool per (class, hull, sail number), two each (BL.POOL_CAP); the rest are disposed.
   function agentQuality() {
     if (agQualFor !== preset) { agQualFor = preset; agQual = Object.assign({}, preset, { crew: false }); }
     return agQual;
   }
-  const agOpt = { q: null, wake: false };
+  const agOpt = { q: null, wake: false }, AG_HYST = 0.1;
+  let agPool = BL.createModelPool(), agSpawnMs = 0, agBuilds = [];   // agBuilds: the last 60 agent model builds (class:ms), for the spawn-cost tests
+  const perfNow = () => (typeof performance !== 'undefined' ? performance.now() : 0);
+  const poolKey = b => b.classId + '|' + (b.colors && b.colors.hull) + '|' + b.sailNo;
+  function freeAgentView(v) {   // the wake and spray go; the model waits in the pool (cap 2 per key) or is disposed
+    if (v.wake) { v.wake.dispose(); v.wake = null; }
+    if (v.spray) { v.spray.dispose(); v.spray = null; }
+    scene.remove(v.model.root); v.model.root.visible = false;
+    const over = BL.poolPut(agPool, v.poolKey, v.model); if (over) over.dispose();
+  }
   function syncAgents(dt, t, cx, cz) {
     const bs = boatScenery;
     if (!bs || bs.disabled) { if (agentViews.size) { for (const v of agentViews.values()) { disposeView(v); scene.remove(v.model.root); } agentViews.clear(); } return; }
-    const L = bs.agents.list, gen = ++agGen, wl = preset.id === 'high' ? 160 : preset.id === 'med' ? 100 : 0;
+    const L = bs.agents.list, gen = ++agGen, pr = preset, ba = pr.boats.agents, l2 = ba.lod2, wl = pr.id === 'high' ? 160 : pr.id === 'med' ? 100 : 0, hideR = BL.DESPAWN_R[pr.id] * 0.7;
     agOpt.q = agentQuality();
+    BL.pickNearest(L, cx, cz, 'crewOn', ba.crewed, l2 * (1 - AG_HYST), l2 * (1 + AG_HYST));
+    BL.pickNearest(L, cx, cz, 'wakeOn', ba.wakes, wl * (1 - AG_HYST), wl * (1 + AG_HYST));
     for (let i = 0; i < L.length; i++) {
       const a = L[i];
       if (a.kind !== 'sail') continue;
       let v = agentViews.get(a);
       if (a.ghost) { if (v) { v.gen = gen; hideView(v); } continue; }
       const dist = Math.hypot(a.b.x - cx, a.b.y - cz);
+      if (dist > hideR) { if (v) { v.gen = gen; hideView(v); } continue; }
       v = boatView(a.b, false, agentViews, a, a.seed & 0xffff); v.gen = gen; a.view = v.model;
-      agOpt.wake = wl > 0 && dist < (v.wake ? wl * 1.1 : wl);
-      poseBoat(a.b, v, dt, t, dist, agOpt);
+      const far = dist > l2 * (1 + AG_HYST);
+      if (far && v.posed && ((frame + i) & 3) !== 0) continue;   // 15 Hz beyond lod2: the pose waits for this agent's frame
+      agOpt.q = a.crewOn ? pr : agQual; agOpt.wake = a.wakeOn;
+      poseBoat(a.b, v, far ? dt * 4 : dt, t, dist, agOpt); v.posed = true;
     }
-    for (const [a, v] of agentViews) if (v.gen !== gen) { disposeView(v); scene.remove(v.model.root); agentViews.delete(a); if (a.view === v.model) a.view = null; }
+    for (const [a, v] of agentViews) if (v.gen !== gen) { freeAgentView(v); agentViews.delete(a); if (a.view === v.model) a.view = null; }
   }
   // the vessel agents as one more vessels layer of the layer host (a private list: the part's live array), added once the first one exists
   function agentLayers(ls) {
@@ -569,7 +594,7 @@ export function create(host, feed, opts) {
     get probing() { return !!probe; },
     debug: {
       get overview() { return ov; },
-      get renderer() { return renderer; }, get scenery() { return scenery; }, get boatScenery() { return boatScenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get wind() { return windMark && windMark.debug; }, get views() { return views; }, get agentViews() { return agentViews; }, get layers() { return layerHost; }, get cam() { return cams; }, get hud() { return hud; }, get minimap() { return minimap; }, get waves() { return waves; }, get sky() { return { on: skyOn, dark: skyDark, flash: flash.level, bg: scene ? scene.backgroundIntensity : 1, sun: sun ? sun.intensity : 0, hemi: hemi ? hemi.intensity : 0, fog: scene ? scene.fog.color.getHex() : 0, fogDensity: scene ? scene.fog.density : 0, night: nightK, exposure: renderer.toneMappingExposure }; },
+      get renderer() { return renderer; }, get scenery() { return scenery; }, get boatScenery() { return boatScenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get wind() { return windMark && windMark.debug; }, get views() { return views; }, get agentViews() { return agentViews; }, get agentSpawnMs() { return agSpawnMs; }, get agentBuilds() { return agBuilds.slice(); }, get agentPooled() { let n = 0; for (const k of Object.keys(agPool.by)) n += agPool.by[k].length; return n; }, get layers() { return layerHost; }, get cam() { return cams; }, get hud() { return hud; }, get minimap() { return minimap; }, get waves() { return waves; }, get sky() { return { on: skyOn, dark: skyDark, flash: flash.level, bg: scene ? scene.backgroundIntensity : 1, sun: sun ? sun.intensity : 0, hemi: hemi ? hemi.intensity : 0, fog: scene ? scene.fog.color.getHex() : 0, fogDensity: scene ? scene.fog.density : 0, night: nightK, exposure: renderer.toneMappingExposure }; },
       /** The night preset's parts (tests): stars / moon / lantern as the scene holds them. */
       get night() { const N = nightObjs; return { k: nightK, live: nightLive, stars: !!(N && N.stars.visible), starCount: N ? N.stars.geometry.attributes.position.count : 0, moonLight: !!(N && N.moon.visible), moonIntensity: N ? N.moon.intensity : 0, lantern: lantern ? { sprite: lantern.sprite.visible, light: !!(lantern.light && lantern.light.visible), vignette: !!(lantern.vig && lantern.vig.style.display !== 'none'), pos: lantern.sprite.position.clone() } : null, skyNight: !!(sky && sky.night) }; },
       // fixed camera pose for tests and reference shots: {x, y, eye, tx, ty, th, fov} in game metres (y south), or null to release it

@@ -3483,6 +3483,27 @@ async function partA() {
     }
     // 8. no registry (node tests, the legacy map): no agents at all
     { const bs = mk('high', null), me = mkMe(-40, -150, 0); step(bs, camBay, feedOf('sail', me), 300); ok(bs.info.agents === 0 && bs.agents.list.length === 0 && bs.stats().agents === 0, 'R4 B4a agents: without a registry the part has no agents'); bs.dispose(); }
+    // 9. R4 B4b (pure): the crews and wakes go to the nearest K sailing agents within enter m, a kept one stays to stay m (no pop at the edge); ghosts and vessels never; the model pool keeps 2 per key
+    {
+      const mkA = (id, x, y, kind) => { const a = BL.createAgent({ classId: 'opti', region: 'bay', n: id, x, y, heading: 0 }); if (kind) a.kind = kind; return a; };
+      const list = [mkA(1, 0, 0), mkA(2, 10, 0), mkA(3, 0, 20), mkA(4, 0, 60), mkA(5, 5, 5), mkA(6, 0, 3), mkA(7, 0, 0, 'vessel')];
+      list[5].ghost = true;
+      const on = () => list.filter(a => a.crewOn).map(a => a.n).sort((p, q) => p - q).join(',');
+      const n3 = BL.pickNearest(list, 0, 0, 'crewOn', 3, 96, 110);
+      ok(n3 === 3 && on() === '1,2,5', 'R4 B4b crews: the nearest 3 sailing agents within 96 m get the crew (' + on() + '; a ghost and a vessel never)');
+      list[1].b.x = 90; list[4].b.x = 0; list[4].b.y = 130;   // agent 2 drifts to 90 m (inside the stay radius 110: kept), agent 5 goes to 130 m (beyond it: drops); 3 (20 m) takes its place
+      BL.pickNearest(list, 0, 0, 'crewOn', 3, 96, 110);
+      ok(on() === '1,2,3', 'R4 B4b crews: a crew stays on until the stay radius, and the nearest one in enter takes the free place (' + on() + ')');
+      const zero = BL.pickNearest(list, 0, 0, 'crewOn', 0, 96, 110);
+      ok(zero === 0 && !list.some(a => a.crewOn), 'R4 B4b crews: at low (K 0) nobody has a crew');
+      const w = [mkA(8, 0, 0), mkA(9, 0, 120)]; BL.pickNearest(w, 0, 0, 'wakeOn', 4, 90, 99);
+      ok(w[0].wakeOn && !w[1].wakeOn, 'R4 B4b wakes: beyond the wake distance no agent has a wake, inside it the nearest do');
+      const pool = BL.createModelPool(2), mdl = [{ n: 1 }, { n: 2 }, { n: 3 }];
+      const over = [BL.poolPut(pool, 'k', mdl[0]), BL.poolPut(pool, 'k', mdl[1]), BL.poolPut(pool, 'k', mdl[2])];
+      ok(over[0] === null && over[1] === null && over[2] === mdl[2] && BL.poolCount(pool, 'k') === 2 && BL.poolTake(pool, 'k') === mdl[1], 'R4 B4b pool: two models per look are kept, the third goes back to be disposed');
+      const src = read('view3d/index.js');
+      ok(/BL\.pickNearest\(L, cx, cz, 'crewOn'/.test(src) && /BL\.pickNearest\(L, cx, cz, 'wakeOn'/.test(src) && /BL\.poolPut\(agPool/.test(src) && /BL\.poolTake\(agPool/.test(src) && /pr\.boats\.agents/.test(src), 'R4 B4b view: index.js picks the crews and wakes with boatlife.pickNearest and pools the freed models with the boatlife pool');
+    }
     globalThis.KOS = prevK4;
   }
 
@@ -6179,13 +6200,36 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
       d.setPose({ x: C.x, y: C.y + 30, eye: 2.4, tx: C.x, ty: C.y - 50, th: 0, fov: 62 });
       bs.spawnAgent({ classId: 'opti', region: 'bay', x: C.x - 12, y: C.y - 10, heading: 0.5 }); bs.spawnAgent({ classId: 'zest', region: 'bay', x: C.x + 15, y: C.y - 14, heading: 2.0 });
       await fr(40);
-      const read = () => bs.info.agentList.filter(a => a.kind === 'sail' && !a.ghost && a.view).map(a => { const sg = a.view.info && (a.view.info.sailor || (a.view.info.sailors && a.view.info.sailors[0])); return { cls: a.cls, lod: !!a.view.lod, sailorShown: !!(sg && sg.group && sg.group.visible), dist: Math.hypot(a.b.x - d.camera.position.x, a.b.y - d.camera.position.z) }; });
+      const read = () => bs.info.agentList.filter(a => a.kind === 'sail' && !a.ghost && a.view).map(a => { const sg = a.view.info && (a.view.info.sailor || (a.view.info.sailors && a.view.info.sailors[0])); return { cls: a.cls, lod: !!a.view.lod, crew: a.crewOn, sailorShown: !!(sg && sg.group && sg.group.visible), dist: Math.hypot(a.b.x - d.camera.position.x, a.b.y - d.camera.position.z) }; });
       const near = read();
       d.setPose({ x: C.x, y: C.y + 400, eye: 2.4, tx: C.x, ty: C.y, th: 0, fov: 62 }); await fr(40);
       return { near, far: read() };
     });
-    ok(r.near.length >= 1 && r.near.every(a => a.dist < 120 && !a.sailorShown && (q === 'low' ? a.lod : !a.lod)), 'R4 B4a review (' + q + '): agents close to the camera show ' + (q === 'low' ? 'the low model' : 'the full hull and rig') + ' and no sailor (' + JSON.stringify(r.near) + ')');
+    // B4b: the nearest agents.crewed (3 at high) within lod2 carry their crew; a crewless one shows the hull and rig without a sailor (low: the low model, no crew)
+    ok(r.near.length >= 1 && r.near.every(a => a.dist < 120 && (q === 'low' ? a.lod && !a.sailorShown : !a.lod && a.sailorShown === !!a.crew)), 'R4 B4a review (' + q + '): agents close to the camera show ' + (q === 'low' ? 'the low model and no sailor' : 'the full hull and rig, with the crew only where the crew rule gives one') + ' (' + JSON.stringify(r.near) + ')');
     if (q === 'high') ok(r.far.length >= 1 && r.far.every(a => a.dist > 200 ? a.lod : true), 'R4 B4a review (high): beyond the agent lod2 distance the low model takes over (' + JSON.stringify(r.far) + ')');
+    await ctx.close();
+  }
+  // ---- 15. R4 B4b: crews (at most 3 / 1 / 0 crewed, the nearest, the ones drawn with a sailor), wakes (4 / 3 / 0), the pool of freed models (2 per look), spawn cost
+  for (const q of ['high', 'med', 'low']) {
+    const { ctx, pg } = await open(BASE + '&v3dq=' + q, 'sail.free.opti');
+    const r = await pg.evaluate(async () => {
+      const d = window.__v3dView.debug, bs = d.boatScenery, C = { x: 80, y: -380 };
+      const reg = await import('/view3d/boats/registry.js'); await reg.preload(['opti', 'zest', 'feva', 'ilca', 'hboat']);
+      const fr = async n => { for (let k = 0; k < n; k++) { await new Promise(q => requestAnimationFrame(q)); } };
+      d.setPose({ x: C.x, y: C.y + 30, eye: 2.4, tx: C.x, ty: C.y - 50, th: 0, fov: 62 });
+      [['opti', -12, -10], ['zest', 15, -14], ['feva', -30, -40], ['ilca', 40, -50], ['hboat', 5, -90], ['opti', -60, -20]].forEach(([c, dx, dy], k) => bs.spawnAgent({ classId: c, region: 'bay', x: C.x + dx, y: C.y + dy, heading: 0.5 + k * 0.7, keep: true }));
+      await fr(60);
+      const L = bs.info.agentList.filter(a => a.kind === 'sail' && !a.ghost && a.view);
+      const shown = L.filter(a => { const sg = a.view.info && (a.view.info.sailor || (a.view.info.sailors && a.view.info.sailors[0])); return !!(sg && sg.group && sg.group.visible); });
+      return { n: L.length, crewOn: L.filter(a => a.crewOn).length, sailorsShown: shown.length, sailorsOnNotShown: L.filter(a => a.crewOn && !shown.includes(a)).length, wakes: L.filter(a => a.wakeOn).length, wakesDrawn: L.filter(a => a.view.wake).length,
+        spawnMs: d.agentSpawnMs, pooled: d.agentPooled, cls: L.map(a => a.cls) };
+    });
+    const K = { high: 3, med: 1, low: 0 }[q], W = { high: 4, med: 3, low: 0 }[q];
+    console.log('R4 B4b ' + q + ': ' + JSON.stringify(r));
+    ok(r.crewOn <= K && r.sailorsShown <= K && r.sailorsOnNotShown === 0 && (q !== 'high' || r.crewOn === Math.min(K, r.n)), 'R4 B4b crews (' + q + '): at most ' + K + ' crewed agent' + (K === 1 ? '' : 's') + ' drawn with a sailor (' + r.crewOn + ' crewed, ' + r.sailorsShown + ' with a sailor of ' + r.n + ' agents)');
+    ok(r.wakes <= W && r.wakesDrawn <= W && (q !== 'low' || r.wakesDrawn === 0), 'R4 B4b wakes (' + q + '): at most ' + W + ' wakes (' + r.wakesDrawn + ' drawn)');
+    ok(r.spawnMs <= { high: 4, med: 3, low: 2 }[q], 'R4 B4b spawn (' + q + '): the slowest agent model build took ' + r.spawnMs.toFixed(2) + ' ms (cap ' + { high: 4, med: 3, low: 2 }[q] + ' ms, spec 11)');
     await ctx.close();
   }
   {

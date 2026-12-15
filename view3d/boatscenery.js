@@ -17,7 +17,7 @@
 // cone, despawn rules, ONE class preloaded at a time through registry.preload: a class that is not loaded is never spawned, so the generic model is never shown) and steps them every frame; it draws nothing of them itself.
 // `agents.list` (every live Agent) and `agents.vessels` (the motor / fish agents' `b` as vessels-layer elements) are read by view3d/index.js, which builds the models with registry.make (a private view map keyed by the agent, sharing
 // boatView / wake / spray / dispose with the feed's boats) and renders the vessels through layers/vessels.js. An agent is never in feed.boats or KOS.Boats, emits no KOS.Events, touches no KOS.Rules / Track / Storage.
-// The first version is crewless: index.js renders the agents with quality.crew false (the models hide their sailors; the low model only beyond the sailor lod2 distance or at the low preset); the crews and their LOD come in B4b.
+// Step B4b: index.js draws the crews (the nearest agents.crewed agents within lod2 by boatlife.pickNearest, lodFor / beyondCrew as for the feed's boats), the wakes (agents.wakes), the 15 Hz pose beyond lod2 and the model pool; the part only supplies the agents and their flags.
 import { slotsFromBaked, placeMoorings, staticExclusions, applyExclusions, hiddenByExclusions, hashStr, mulberry32 } from './moorings.js';
 import { createPolicy, policyFor, createKeepClear, collectKeepClear, hideStatics, trafficBlocked } from './boatpolicy.js';
 import * as BL from './boatlife.js';

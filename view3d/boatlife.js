@@ -124,6 +124,7 @@ export function createAgent(o) {
     // private (plain numbers; the record never grows after creation)
     rs, minDepth: MIN_DEPTH[cls.id] || 2.5, ghostT: 0, inactiveT: 0, discT: 0, manT: 99, avoidSide: 0, avoidH: 0, avoidDec: 0, landSide: 1, hD: 0, holdH: 0, holdT: 0, fT: 0, farT: 0, fhPrev: 0,
     legX: 0, legY: 0, stuckX: 0, stuckY: 0, vcruise: 0, wander: 0, group: o.group || 0, leader: null, fBack: 0, fSide: 0, ghostWhy: '',
+    crewOn: false, wakeOn: false,   // set by pickNearest each frame (B4b): the crew is drawn, the wake is drawn
   };
   if (vessel) a.vcruise = cls.kn[0] + (cls.kn[1] - cls.kn[0]) * rnd(a);
   a.wander = rnd(a) * TAU;
@@ -605,3 +606,24 @@ export function poolPut(pool, key, model) {
   l.push(model); return null;
 }
 export function poolCount(pool, key) { const l = pool.by[key]; return l ? l.length : 0; }
+
+// ----------------------------------------------------------------------------- who gets a crew / a wake this frame (B4b, spec 10.4, 11): the nearest K sailing agents within `enter` m;
+// a kept one stays while it is within `stay` m (hysteresis: no pop at the edge). Sets a[key] (boolean). Allocation-free; vessels and ghosts never get one.
+export function pickNearest(list, cx, cy, key, K, enter, stay) {
+  let on = 0;
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i];
+    const keep = a[key] && a.kind === 'sail' && !a.ghost && on < K && Math.hypot(a.b.x - cx, a.b.y - cy) <= stay;
+    a[key] = keep; if (keep) on++;
+  }
+  while (on < K) {
+    let best = null, bd = enter;
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i]; if (a[key] || a.kind !== 'sail' || a.ghost) continue;
+      const d = Math.hypot(a.b.x - cx, a.b.y - cy); if (d <= bd) { bd = d; best = a; }
+    }
+    if (!best) break;
+    best[key] = true; on++;
+  }
+  return on;
+}
