@@ -6051,7 +6051,6 @@ const R4A_MODES = [
   ['rowschool.r10', 'rowschool'], ['school.steer', 'school'], ['nav.buoys', 'nav'], ['soslag.duel1', 'soslag'],
 ];
 async function partR4Agents(browser, srv, BASE, shotDir) {
-  BASE = BASE + (BASE.includes('#') ? '&' : '#') + 'v3dtraffic=1'; // traffic is off by default until the follow-up issue (crews) lands
   const errs = [], reqs = [];
   const open = async (url, actId, o) => {
     o = o || {};
@@ -6240,6 +6239,11 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
     ok(pg && ['tera.js', 'ilca.js', 'feva.js', 'skiff29.js', 'hboat.js', 'j70.js'].every(o => !mine.includes(o)), 'R4 B4a review: a school mode with traffic off requests no class file but its own on the default page (' + mine.join(',') + ')');
     await ctx.close();
   }
+  // ---- 12b. R4 B5: traffic is on by default (the sail block above has no flag); #v3dtraffic=0 keeps the moored and club boats and no sailing agent
+  { const { ctx, pg } = await open(BASE + '&v3dtraffic=0', 'sail.free.opti');
+    const r = await pg.evaluate(async () => { const d = window.__v3dView.debug, bs = d.boatScenery; let mx = 0; const t0 = performance.now(); while (performance.now() - t0 < 6000) { await new Promise(q => requestAnimationFrame(q)); mx = Math.max(mx, bs.stats().agents); } return { mx, cap: bs.info.agentCap, drawn: bs.stats().drawn }; });
+    ok(r.mx === 0 && r.cap === 0 && r.drawn > 0, 'R4 B5 traffic flag: #v3dtraffic=0 gives no sailing agent (' + r.mx + ' at most, cap ' + r.cap + ') and keeps the moored and club boats (' + r.drawn + ' drawn)');
+    await ctx.close(); }
   ok(errs.length === 0, 'R4 B4a: no page errors or view3d / boatscenery warnings' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   ok(reqs.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')), 'R4 B4a: no cross-origin request (the lazy class files are same-origin)');
 }

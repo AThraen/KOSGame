@@ -171,10 +171,10 @@ export function create(host, feed, opts) {
       if (nightK > 0.3) { sceneryNight = true; scenery.setNight(nightK); } else sceneryNight = false;
       scene.add(scenery.group);
       parts.add(scenery);
-      // boat scenery (marina, spec 2026-12-09): after the scenery; opts.boatScenery === false or #v3dboats=0 switches it off (tests and diagnosing)
+      // boat scenery (marina, spec 2026-12-09): after the scenery; opts.boatScenery === false or #v3dboats=0 switches it off (tests and diagnosing); #v3dtraffic=0 keeps the moored and club boats but no sailing agents (traffic is on by default, B5)
       const boatsOff = opts.boatScenery === false || (typeof location !== 'undefined' && /[#&?]v3dboats=0/.test(location.href));
       if (!boatsOff) {
-        boatScenery = createBoatScenery({ traffic: typeof location !== 'undefined' && /[#&?]v3dtraffic=1/.test(location.href), THREE, World: W, venue: f.venue || W.venues[W.ids[0]], baked: d.baked, clubInfo: scenery.info.club, preset, quality: { PRESETS }, registry: { make: makeBoat, preload: preloadClasses, has: hasClass }, onWarn: m => { if (typeof console !== 'undefined') console.warn('[view3d] ' + m); } });
+        boatScenery = createBoatScenery({ traffic: !(typeof location !== 'undefined' && /[#&?]v3dtraffic=0/.test(location.href)), THREE, World: W, venue: f.venue || W.venues[W.ids[0]], baked: d.baked, clubInfo: scenery.info.club, preset, quality: { PRESETS }, registry: { make: makeBoat, preload: preloadClasses, has: hasClass }, onWarn: m => { if (typeof console !== 'undefined') console.warn('[view3d] ' + m); } });
         if (nightK > 0.3) boatScenery.setNight(nightK);
         scene.add(boatScenery.group); parts.add(boatScenery);
       }
