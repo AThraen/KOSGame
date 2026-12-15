@@ -278,13 +278,13 @@ function trueHarbourChecks(W, KOS, T) {
   const leg = {}, tru = {};
   W.use('legacy'); leg.g = canon(W.anchors); for (const id of W.ids) leg[id] = canon([W.get(id).anchors, W.get(id).tune]);
   W.use('true'); tru.g = canon(W.anchors); for (const id of W.ids) tru[id] = canon([W.get(id).anchors, W.get(id).tune]);
-  // authored for the true map since the placeholders: pier.mooringBuoys / dockPlan (steps 4, 6), bay.courseArea / playArea / schoolCentre and the global nav table (sea-start fixes, see section 3e)
-  const SKIP = { pier: ['mooringBuoys', 'dockPlan'], bay: ['courseArea', 'playArea', 'schoolCentre'] };
+  // authored for the true map since the placeholders: pier.mooringBuoys / dockPlan (steps 4, 6), bay.courseArea / playArea / schoolCentre / freeSpawn and the global nav table (sea-start fixes, see section 3e) and the hub elf spots xmas.hide
+  const SKIP = { pier: ['mooringBuoys', 'dockPlan'], bay: ['courseArea', 'playArea', 'schoolCentre', 'freeSpawn'] };
   const noAuth = (id) => { const a = Object.assign({}, W.get(id).anchors); for (const k of SKIP[id] || []) delete a[k]; return canon([a, W.get(id).tune]); };
-  const noNav = () => { const a = JSON.parse(JSON.stringify(W.anchors)); delete a.nav; delete a.hub.areaOff.pier; delete a.hub.areaOff.rules; delete a.hub.events.xmas; return canon(a); }; // + the hub pins re-authored for the true map (pier / rules offsets, events.xmas)
+  const noNav = () => { const a = JSON.parse(JSON.stringify(W.anchors)); delete a.nav; delete a.hub.areaOff.pier; delete a.hub.areaOff.rules; delete a.hub.events.xmas; delete a.xmas; return canon(a); }; // + the hub pins re-authored for the true map (pier / rules offsets, events.xmas) and the hub elf spots (xmas.hide)
   const truNoB = {}; for (const id of W.ids) truNoB[id] = SKIP[id] ? noAuth(id) : tru[id]; const truG = noNav();
   W.use('legacy'); const legNoB = {}; for (const id of W.ids) legNoB[id] = SKIP[id] ? noAuth(id) : leg[id]; const legG = noNav();
-  ok(legG === truG && W.ids.every(id => legNoB[id] === truNoB[id]), 'true variant carries the legacy anchors/tune as placeholders (until the true values are authored; step 4 re-authored pier.mooringBuoys, step 6 pier.dockPlan, the sea-start fixes bay.courseArea/playArea/schoolCentre, nav and the hub pier / rules / xmas pins)');
+  ok(legG === truG && W.ids.every(id => legNoB[id] === truNoB[id]), 'true variant carries the legacy anchors/tune as placeholders (until the true values are authored; step 4 re-authored pier.mooringBuoys, step 6 pier.dockPlan, the sea-start fixes bay.courseArea/playArea/schoolCentre/freeSpawn, nav, the hub pier / rules / xmas pins and the xmas.hide elf spots)');
   W.use('true'); ok(canon(W.get('pier').anchors.mooringBuoys) !== canon([{ x: -30, y: -50 }, { x: -60, y: -40 }]), 'true mooring buoys differ from the legacy ones'); W.use('legacy');
   W.use('legacy');
 }
