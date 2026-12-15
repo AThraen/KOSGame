@@ -81,6 +81,7 @@ export const VESSELS = {
 };
 const DINGHY_HULLS = ['#ffffff', '#f6c400', '#e3262e', '#1a5fb4', '#2ec27e', '#f57900'];   // club palette for the Optimists (the training boats are bright)
 /** The hulls of the other sailing agents (Zest, Feva, ILCA, H-boat, J70): mostly white, some navy, dark green and a deep red (no lighter than #7a1e22), as on the Sound. */
+const AGENT_SAIL_NOS = 4;   // the agents' sail numbers are one of four (see createAgent): a small set, so pooled models of one look can be reused
 const CLUB_HULLS = ['#f4f4ef', '#f4f4ef', '#ecebe4', '#f4f4ef', '#ecebe4', '#f0efe8', '#1f3550', '#23443a', '#7a1e22', '#1f3550'];
 
 // ----------------------------------------------------------------------------- the agent record
@@ -106,7 +107,7 @@ export function createAgent(o) {
     boom: 0, sheet: 0.5, trim: 1, luffing: false, stalled: false, inIrons: false, hike: 0,
     spinnaker: false, spiCollapsed: false, capsized: false, capsizeT: 0, capsizeSide: 0, planing: false,
     wake: [], distanceSailed: 0, tacks: 0, gybes: 0, t: 0,
-    sailNo: 'DEN ' + (100 + seed % 900), name: cls.name,
+    sailNo: 'DEN ' + (101 + 11 * (seed % AGENT_SAIL_NOS)), name: cls.name,   // four sail numbers per look: the sail number is baked into the sail texture, so the model pool (class, hull, sail number) only hits when the numbers repeat (B5 review)
     colors: Object.assign({}, cls.colors, hull ? { hull } : {}),
     isPlayer: false, crewNames: [],
     rudder: 0, throttle: 0, power: 0, targetKn: 0, seaF: 1, seaHs: 0,

@@ -6080,7 +6080,7 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
   // ---- 12. per mode
   const seenSail = { agents: 0, vessels: 0 };
   for (const [id, fam] of R4A_MODES) {
-    const { ctx, pg } = await open(BASE, id);
+    const { ctx, pg } = await open(BASE + '&v3dtraffic=1', id);
     const want = R4A_TABLE[fam], traffic = !!want[5];
     // sample for a few seconds of real frames; the dock scenes also look at the marina every sample
     const r = await pg.evaluate(async ([id, traffic, fam]) => {
@@ -6127,7 +6127,7 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
 
   // ---- the draw budget with agents, and the Sound with its vessels, in one session at ?world=true
   {
-    const { ctx, pg } = await open(BASE, 'sail.free.opti');
+    const { ctx, pg } = await open(BASE + '&v3dtraffic=1', 'sail.free.opti');
     const r = await pg.evaluate(async () => {
       const d = window.__v3dView.debug, bs = d.boatScenery;
       d.setPose({ x: -40, y: -180, eye: 6, tx: -40, ty: -420, th: 1, fov: 70 });
@@ -6180,7 +6180,7 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
       await ctx.close();
       return r;
     };
-    const A = await run(BASE), B = await run(BASE + '&v3dboats=0');
+    const A = await run(BASE + '&v3dtraffic=1'), B = await run(BASE + '&v3dboats=0');
     ok(A.part && !B.part && A.maxAg >= 1, 'R4 B4a leakage: the on run has the part and agents (' + A.maxAg + ' at most), the off run has no part');
     ok(JSON.stringify(A.series) === JSON.stringify(B.series) && A.series.length === 600, 'R4 B4a leakage: the sim\'s boat.x / boat.y / heading series is identical with the part on and off over 600 frames');
     ok(JSON.stringify(A.lens) === JSON.stringify(B.lens) && A.feedBoats === B.feedBoats && A.boatsList === B.boatsList, 'R4 B4a leakage: KOS.Boats and feed.boats lengths are identical on and off (' + A.boatsList + ' classes, ' + A.feedBoats + ' feed boat(s))');
@@ -6191,7 +6191,7 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
   }
   // ---- 14. review fixes: the agents are the full hull and rig without a crew (the low model only far away or at the low preset); the lazy files of the default page; a ghosted vessel leaves the layer
   for (const q of ['high', 'low']) {
-    const { ctx, pg } = await open(BASE + '&v3dq=' + q, 'sail.free.opti');
+    const { ctx, pg } = await open(BASE + '&v3dtraffic=1&v3dq=' + q, 'sail.free.opti');
     const r = await pg.evaluate(async () => {
       const d = window.__v3dView.debug, bs = d.boatScenery, C = { x: 80, y: -380 };
       const reg = await import('/view3d/boats/registry.js'); await reg.preload(['opti', 'zest', 'feva']);
@@ -6211,7 +6211,7 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
   }
   // ---- 15. R4 B4b: crews (at most 3 / 1 / 0 crewed, the nearest, the ones drawn with a sailor), wakes (4 / 3 / 0), the pool of freed models (2 per look), spawn cost
   for (const q of ['high', 'med', 'low']) {
-    const { ctx, pg } = await open(BASE + '&v3dq=' + q, 'sail.free.opti');
+    const { ctx, pg } = await open(BASE + '&v3dtraffic=1&v3dq=' + q, 'sail.free.opti');
     const r = await pg.evaluate(async () => {
       const d = window.__v3dView.debug, bs = d.boatScenery, C = { x: 80, y: -380 };
       const reg = await import('/view3d/boats/registry.js'); await reg.preload(['opti', 'zest', 'feva', 'ilca', 'hboat']);
@@ -6239,10 +6239,14 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
     ok(pg && ['tera.js', 'ilca.js', 'feva.js', 'skiff29.js', 'hboat.js', 'j70.js'].every(o => !mine.includes(o)), 'R4 B4a review: a school mode with traffic off requests no class file but its own on the default page (' + mine.join(',') + ')');
     await ctx.close();
   }
-  // ---- 12b. R4 B5: traffic is on by default (the sail block above has no flag); #v3dtraffic=0 keeps the moored and club boats and no sailing agent
-  { const { ctx, pg } = await open(BASE + '&v3dtraffic=0', 'sail.free.opti');
+  // ---- 12b. R4 B5 (reverted to opt-in after the B5 review: the spawn caps are not met): traffic is off by default, so the moored and club boats show and no sailing agent; #v3dtraffic=1 turns the agents on
+  { const { ctx, pg } = await open(BASE, 'sail.free.opti');
     const r = await pg.evaluate(async () => { const d = window.__v3dView.debug, bs = d.boatScenery; let mx = 0; const t0 = performance.now(); while (performance.now() - t0 < 6000) { await new Promise(q => requestAnimationFrame(q)); mx = Math.max(mx, bs.stats().agents); } return { mx, cap: bs.info.agentCap, drawn: bs.stats().drawn }; });
-    ok(r.mx === 0 && r.cap === 0 && r.drawn > 0, 'R4 B5 traffic flag: #v3dtraffic=0 gives no sailing agent (' + r.mx + ' at most, cap ' + r.cap + ') and keeps the moored and club boats (' + r.drawn + ' drawn)');
+    ok(r.mx === 0 && r.cap === 0 && r.drawn > 0, 'R4 B5 traffic flag: traffic is off by default: no sailing agent (' + r.mx + ' at most, cap ' + r.cap + ') and the moored and club boats are drawn (' + r.drawn + ')');
+    await ctx.close(); }
+  { const { ctx, pg } = await open(BASE + '&v3dtraffic=1', 'sail.free.opti');
+    const r = await pg.evaluate(async () => { const d = window.__v3dView.debug, bs = d.boatScenery; let mx = 0; const t0 = performance.now(); while (performance.now() - t0 < 6000) { await new Promise(q => requestAnimationFrame(q)); mx = Math.max(mx, bs.stats().agents); } return { mx, cap: bs.info.agentCap }; });
+    ok(r.mx > 0 && r.cap > 0, 'R4 B5 traffic flag: #v3dtraffic=1 turns the sailing agents on (' + r.mx + ' at most, cap ' + r.cap + ')');
     await ctx.close(); }
   ok(errs.length === 0, 'R4 B4a: no page errors or view3d / boatscenery warnings' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   ok(reqs.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')), 'R4 B4a: no cross-origin request (the lazy class files are same-origin)');
