@@ -541,13 +541,13 @@
     return l.origin + l.pathname + '#join=' + code;
   }
   // ---- map guard: a race is sailed on one map. The host's client puts its KOS.World.variant in the race config (cfg.world). A room
-  // without the field comes from an older client and counts as legacy. A joiner on the other map is held before the race and gets
+  // without the field comes from a server that does not know it yet (or an older client): nothing to compare, so nobody is held. A joiner on the other map is held before the race and gets
   // a button that reloads the same invite link with the matching ?world=.
-  const worldOf = cfg => (cfg && cfg.world === 'true' ? 'true' : 'legacy');
+  const worldOf = cfg => (cfg && (cfg.world === 'true' || cfg.world === 'legacy') ? cfg.world : null);
   // true when the room is on another map than this page: leaves the seat and shows the message (the caller stops)
   function worldHold(code, room) {
     const mine = KOS.World && KOS.World.variant || 'legacy', race = worldOf(room && room.cfg);
-    if (!room || !room.cfg || race === mine) return false;
+    if (!race || race === mine) return false;
     L.worldCode = code; L.worldWant = race;
     reset();
     L.busy = ''; L.rejoin = false; L.rj = null;
