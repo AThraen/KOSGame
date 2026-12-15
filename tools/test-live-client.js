@@ -50,7 +50,7 @@ async function main() {
     // the profile exists BEFORE the page loads (a returning player); opts.noProfile = a brand-new phone
     if (name !== null && !opts.noProfile) await page.addInitScript(n => { try { if (!localStorage.getItem('kos.profile')) localStorage.setItem('kos.profile', JSON.stringify({ name: n, sailNo: '7', avatar: null })); } catch (e) { /* ignore */ } }, name || 'Tester');
     const ov = opts.noOverride ? '' : 'mp=' + encodeURIComponent(opts.ws || WS) + '&mpstatus=' + encodeURIComponent(STATUS_URL);
-    await page.goto(web.url + '#' + [hash, ov].filter(Boolean).join('&'));
+    await page.goto(web.url + (opts.world ? '?world=' + opts.world : '') + '#' + [hash, ov].filter(Boolean).join('&')); // opts.world: the map of this page (?world=)
     await page.waitForFunction(() => window.KOS && KOS.modesReady, null, { timeout: 30000 });
     if (name !== null && !opts.noProfile) await page.evaluate(n => { KOS.Storage.saveProfile({ name: n, sailNo: '7', avatar: null }); KOS.Storage.saveSettings({ sound: false, reducedMotion: true }); }, name || 'Tester');
     return { ctx, page };
@@ -207,6 +207,49 @@ async function main() {
   ok(Math.max.apply(null, ns) - Math.min.apply(null, ns) <= 1, 'the shared start clock agrees within a second (' + ns.map(x => x.toFixed(1)).join(',') + ')');
   const errs = host.page.errs.concat(c1.page.errs, c2.page.errs);
   ok(errs.length === 0, 'no errors on any page (' + errs.join(' | ') + ')');
+  // map guard (lobby.js worldHold): a race is sailed on one map. The server keeps only the fields it knows, so this room carries no cfg.world
+  // and counts as legacy (an older client): a joiner on the true map is held before the race, in DA and EN, and the button reloads the same
+  // invite link with ?world=legacy. Same-map races are checked with the field once the server forwards cfg.world (see the report).
+  console.log('-- map guard: a joiner on the other map is held, and the button reloads the same invite link on the race map');
+  // its own room (section 4's race has started by now): a legacy host on this page, the joiner on ?world=true
+  const mh = await newPage('area=race', 'Vært Kort');
+  await mh.page.waitForSelector('.live-card', { timeout: 8000 });
+  await mh.page.click('.live-card');
+  await waitView(mh.page, 'entry');
+  await clickAct(mh.page, 'host');
+  await waitView(mh.page, 'setup');
+  await clickAct(mh.page, 'create');
+  await waitView(mh.page, 'room');
+  const mhHash = (await mh.page.evaluate(() => document.getElementById('live-link').textContent)).split('#')[1];
+  const mgTxt = p => p.evaluate(() => document.getElementById('screen-live').innerText);
+  // a Danish joiner: held, told both maps, the button says what it does
+  const mgDa = await newPage(mhHash, 'Ulla', { world: 'true' });
+  await waitView(mgDa.page, 'join'); // a link prefills the code; the joiner taps the join button
+  await clickAct(mgDa.page, 'join');
+  await waitView(mgDa.page, 'msg');
+  ok(/stiliserede kort/.test(await mgTxt(mgDa.page)) && /1:1-kort/.test(await mgTxt(mgDa.page)), 'da: the held joiner is told which map the race is on and which map she has');
+  ok(await mgDa.page.evaluate(() => { const b = document.querySelector('#screen-live [data-act="worldgo"]'); return !!b && /Skift kort og deltag/.test(b.textContent); }), 'da: the button says "Skift kort og deltag"');
+  const mgCode = await mgDa.page.evaluate(() => KOS.Lobby.state.worldCode);
+  ok(/^[ACDEFGHJKMNPRTUVWXY34679]{4}$/.test(mgCode || ''), 'the held page keeps the race code (' + mgCode + ')');
+  ok(mgDa.page.errs.length === 0, 'no page errors while held (' + mgDa.page.errs.slice(0, 2).join(' | ') + ')');
+  await mgDa.ctx.close();
+  // an English joiner: the same message in English, then the button reloads the same invite link on the race map and she joins
+  const mgEn = await newPage(mhHash, 'Ulla', { world: 'true' });
+  await mgEn.page.evaluate(() => { KOS.Storage.saveSettings({ lang: 'en' }); KOS.I18n.setLang('en'); });
+  await waitView(mgEn.page, 'join');
+  await clickAct(mgEn.page, 'join');
+  await waitView(mgEn.page, 'msg');
+  const enTxt = await mgTxt(mgEn.page);
+  ok(/stylised map/.test(enTxt) && /1:1 map/.test(enTxt) && /Switch map and join/.test(enTxt), 'en: the same message and button in English');
+  const enCode = await mgEn.page.evaluate(() => KOS.Lobby.state.worldCode);
+  await Promise.all([mgEn.page.waitForURL(u => /[?&]world=legacy(?![a-z])/.test(u.search) && u.hash.indexOf('#join=' + enCode) === 0, { timeout: 15000 }), mgEn.page.click('#screen-live [data-act="worldgo"]')]);
+  await waitView(mgEn.page, 'join', 15000); // the reloaded page shows the same invite code; the joiner taps join again
+  ok(await mgEn.page.evaluate(() => KOS.World.variant === 'legacy' && document.getElementById('live-code').value === KOS.Lobby.state.code), 'after the reload the page runs the race map with the same invite code');
+  await clickAct(mgEn.page, 'join');
+  await waitView(mgEn.page, 'room', 20000);
+  ok(await mgEn.page.evaluate(() => KOS.World.variant === 'legacy'), 'the joiner is in the room on the race map');
+  ok(mgEn.page.errs.length === 0, 'no page errors after the reload (' + mgEn.page.errs.slice(0, 2).join(' | ') + ')');
+  await mgEn.ctx.close(); await mh.ctx.close();
   await host.ctx.close(); await c1.ctx.close(); await c2.ctx.close();
 
   // ---------------------------------------------------------------- 5. "Kun vært"

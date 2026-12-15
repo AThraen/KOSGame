@@ -14,6 +14,7 @@
 
   // ------------------------------------------------------------------ strings
   KOS.I18n.add('da', { live: {
+    world: { legacy: 'det stiliserede kort', true: 'det 1:1-kort', mis: 'Løbet sejles på {race}, og dit kort er {mine}. Skift kort for at være med.', go: 'Skift kort og deltag' },
     playAi: 'Sejl mod computeren', retry: 'Prøv igen', hostUnavailable: 'Kan ikke nå løbsserveren. Tjek at serveren kører.',
     closed: 'Der er travlt lige nu – prøv igen om lidt.', noCode: 'Den kode findes ikke. Tjek bogstaverne.', full: 'Løbet er fuldt.',
     started: 'Løbet er allerede startet.', kicked: 'Værten har fjernet dig fra løbet.', hostLeft: 'Værten har forladt løbet.',
@@ -46,6 +47,7 @@
     watch: { start: 'Start', follow: 'Følg føreren', overview: 'Overblik', startsIn: 'Starter om', leader: 'Fører', finish: 'Mål', col: { pos: 'Nr.', sailor: 'Sejler', gap: 'Efter', kn: 'kn', mark: 'Næste', dist: 'Afst.', pen: 'Straf' } },
   } });
   KOS.I18n.add('en', { live: {
+    world: { legacy: 'the stylised map', true: 'the 1:1 map', mis: 'The race is sailed on {race}, and your map is {mine}. Switch map to take part.', go: 'Switch map and join' },
     playAi: 'Race the computer', retry: 'Try again', hostUnavailable: 'Cannot reach the race server. Check that the server is running.',
     closed: 'It is busy right now – try again in a little while.', noCode: 'That code does not exist. Check the letters.', full: 'The race is full.',
     started: 'The race has already started.', kicked: 'The host removed you from the race.', hostLeft: 'The host left the race.',
@@ -390,7 +392,7 @@
       if (!ok) return;
       return connectNow().then(sess => {
         wire(sess);
-        return sess.create(Object.assign({}, L.cfg), L.hostRole).then(room => { L.room = room; L.busy = ''; lt('host', L.hostRole === 'watch' ? 'host-only' : 'host+sail'); setView('room'); });
+        return sess.create(Object.assign({}, L.cfg, { world: KOS.World.variant }), L.hostRole).then(room => { L.room = room; L.busy = ''; lt('host', L.hostRole === 'watch' ? 'host-only' : 'host+sail'); setView('room'); });
       });
     }).catch(e => {
       L.busy = '';
@@ -412,7 +414,7 @@
       if (!ok) return;
       return connectNow().then(sess => {
         wire(sess);
-        return sess.join(code, secret).then(room => { L.room = room; L.busy = ''; lt('join', L.via || 'code'); setView('room'); });
+        return sess.join(code, secret).then(room => { if (worldHold(code, room)) return; L.room = room; L.busy = ''; lt('join', L.via || 'code'); setView('room'); });
       });
     }).catch(e => {
       L.busy = '';
@@ -440,6 +442,7 @@
       return connectNow().then(sess => {
         wire(sess);
         const joined = room => {
+          if (worldHold(code, room)) return;
           L.room = room; L.busy = ''; L.rejoin = false; L.rj = null;
           if ((sess.phase === 'countdown' || sess.phase === 'racing') && sess.grid) launchRace(sess); // else the 'start' that follows launches it
           else if (sess.phase !== 'results') setView('room'); // results: the 'res' that follows shows the official table
@@ -537,6 +540,28 @@
     const l = root.location;
     return l.origin + l.pathname + '#join=' + code;
   }
+  // ---- map guard: a race is sailed on one map. The host's client puts its KOS.World.variant in the race config (cfg.world). A room
+  // without the field comes from an older client and counts as legacy. A joiner on the other map is held before the race and gets
+  // a button that reloads the same invite link with the matching ?world=.
+  const worldOf = cfg => (cfg && cfg.world === 'true' ? 'true' : 'legacy');
+  // true when the room is on another map than this page: leaves the seat and shows the message (the caller stops)
+  function worldHold(code, room) {
+    const mine = KOS.World && KOS.World.variant || 'legacy', race = worldOf(room && room.cfg);
+    if (!room || !room.cfg || race === mine) return false;
+    L.worldCode = code; L.worldWant = race;
+    reset();
+    L.busy = ''; L.rejoin = false; L.rj = null;
+    trainerMsg(t('live.world.mis', { race: t('live.world.' + race), mine: t('live.world.' + mine) }), ['worldgo', 'back']);
+    return true;
+  }
+  // reload the same invite link (…#join=CODE) on the race's map; other hash settings of this page (the server override in a test) are kept
+  function goWorld() {
+    const keep = (root.location.hash || '').replace(/^#/, '').split('&').filter(p => p && p.indexOf('join=') !== 0);
+    const u = new URL(linkFor(L.worldCode), root.location.href);
+    u.search = '?world=' + L.worldWant;
+    if (keep.length) u.hash = u.hash + '&' + keep.join('&');
+    root.location.href = u.href;
+  }
 
   function viewEntry() {
     const closed = L.status && L.status.mode === 'closed', mineN = mySched().length, held = heldSeat();
@@ -557,7 +582,8 @@
       ai: '<button type="button" class="btn btn-glass" data-act="ai">' + kit().ico('sail') + esc(t('live.playAi')) + '</button>',
       update: '<button type="button" class="btn btn-primary" data-act="update">' + kit().ico('sparkle') + '<span>' + esc(t('live.old.btn')) + '</span></button>',
       back: '<button type="button" class="btn btn-primary" data-act="entry">' + esc(t('common.ok')) + '</button>',
-      trynow: '<button type="button" class="btn btn-primary" data-act="trynow">' + kit().ico('retry') + '<span>' + esc(t('live.tryNow')) + '</span></button>' };
+      trynow: '<button type="button" class="btn btn-primary" data-act="trynow">' + kit().ico('retry') + '<span>' + esc(t('live.tryNow')) + '</span></button>',
+      worldgo: '<button type="button" class="btn btn-primary btn-big" data-act="worldgo">' + kit().ico('retry') + '<span>' + esc(t('live.world.go')) + '</span></button>' };
     return shell(t('live.title'), trainerHtml(L.msgText) + '<div class="live-actions">' + L.msgActions.map(a => btn[a] || '').join('') + '</div>');
   }
   // ---- the race settings, shared by the host form and the plan form: the few that matter on top (boat, waters, course + laps), the
@@ -972,7 +998,7 @@
     L.busy = t('live.connecting'); p.err = ''; paint();
     guard().then(ok => {
       if (!ok) { L.busy = ''; return; }
-      return connectNow().then(sess => sess.schedule(cfg, p.title, at).then(r => {
+      return connectNow().then(sess => sess.schedule(Object.assign({}, cfg, { world: KOS.World.variant }), p.title, at).then(r => {
         try { sess.close(); } catch (x) { /* ignore */ }
         const c = r.cfg || cfg;
         addSched({ code: r.code, secret: r.secret, title: r.title, startAt: r.startAt, opensAt: r.opensAt, boat: c.boat, course: c.course, wind: c.windKn, maxP: c.maxP, vis: c.vis, url: wsUrl() });
@@ -1135,6 +1161,7 @@
       update: () => doUpdate(),
       retry: () => recheckThen(() => { reset(); setView('entry'); }),
       ai: () => { kit().sfx('click'); reset(); aiRace(); },
+      worldgo: () => { kit().sfx('click'); goWorld(); },
       entry: () => toEntry(),
       toroom: () => { L.results = null; L.resLate = false; setView(L.room ? 'room' : 'entry'); },
       // live-rules spec B/C: the open list, scheduling, my scheduled races, the wait card
