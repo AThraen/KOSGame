@@ -7,6 +7,7 @@ import * as THREE from '../vendor/three.module.min.js';
 import * as opti from './opti.js';
 import * as generic from './generic.js';
 import { attachNavLights } from './navlights.js';
+import { mergeAgent } from './agentmerge.js';
 
 const defs = new Map();
 const files = new Map();    // classId -> module file (relative to this directory) for lazy classes
@@ -31,11 +32,12 @@ export function preload(ids) {
   }
   return Promise.all(jobs).then(() => undefined);
 }
-/** Build a model for a physics boat (its class id is b.cls.id). Synchronous: the generic model stands in for a class that is not loaded (a preload is requested). */
+/** Build a model for a physics boat (its class id is b.cls.id). Synchronous: the generic model stands in for a class that is not loaded (a preload is requested). opts.agent (the scenery's sailing agents, never the player or a rival): the parts are merged into a few meshes (agentmerge.js). */
 export function make(b, opts) {
   const id = b.cls && b.cls.id;
   if (id && !defs.has(id) && files.has(id)) preload([id]);
-  return attachNavLights(THREE, get(id).build(THREE, Object.assign({ boat: b }, opts)), b); // + setNight(n): the navigation lights (M8a)
+  const view = get(id).build(THREE, Object.assign({ boat: b }, opts));
+  return attachNavLights(THREE, opts && opts.agent ? mergeAgent(THREE, view) : view, b); // + setNight(n): the navigation lights (M8a)
 }
 
 register('generic', generic);
