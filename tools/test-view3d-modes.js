@@ -1366,10 +1366,21 @@ async function partA() {
     {
       const root = new THREE.Group(), view = { root };
       NL.attachNavLights(THREE, view, { cls: { id: 'hboat', length: 8.28, beam: 2.18, keel: true } });
-      const g = view.navLights; let lights = 0, meshes = 0, sprites = 0, clouds = 0, cloudPts = 0; g.traverse(x => { if (x.isLight) lights++; if (x.isMesh) meshes++; if (x.isSprite) sprites++; if (x.isPoints) { clouds++; cloudPts = x.geometry.getAttribute('position').count; } });
+      const g = view.navLights; let lights = 0, meshes = 0, sprites = 0, clouds = 0, cores = [], glows = []; g.traverse(x => { if (x.isLight) lights++; if (x.isMesh) { meshes++; cores.push(x.name); } if (x.isSprite) { sprites++; glows.push(x.scale.x); } if (x.isPoints) clouds++; });
       view.setNight(0); const a0 = g.visible; view.setNight(0.3); const a1 = g.visible; view.setNight(0.31); const a2 = g.visible; view.setNight(1); const a3 = g.visible; view.setNight(0); const a4 = g.visible;
-      ok(!a0 && !a1 && a2 && a3 && !a4 && lights === 0 && meshes === 0 && sprites === 0 && clouds === 1 && cloudPts === 4 && root.children.length === 1, 'M8a nav lights: the group shows above night 0.3 only; four lamps in one point cloud (one draw call), no mesh, no sprite, no PointLight');
+      ok(!a0 && !a1 && a2 && a3 && !a4 && lights === 0 && clouds === 0 && root.children.length === 1, 'M8a nav lights: the group shows above night 0.3 only; no point cloud and no PointLight for the player\'s boat or a rival');
+      ok(meshes === 4 && sprites === 4 && cores.join() === 'navlight-r,navlight-g,navlight-w,navlight-w' && glows.length === 4 && Math.abs(glows[3] / glows[0] - 1.2) < 1e-9, 'M8a nav lights: the player\'s boat and the rivals keep a bright core and a glow sprite per lamp (4 cores, 4 sprites, masthead sprite 1.2x the side lights)');
       const again = NL.attachNavLights(THREE, view, {}); ok(again === view && root.children.length === 1, 'M8a nav lights: attaching twice adds nothing');
+    }
+    {
+      // agents: all four lamps in ONE point cloud (one draw call), the point size matches the sprite size at the typical fov, the masthead is 1.2x
+      const root = new THREE.Group(), view = { root };
+      NL.attachNavLights(THREE, view, { cls: { id: 'hboat', length: 8.28, beam: 2.18, keel: true } }, { agent: true });
+      const g = view.navLights; let meshes = 0, sprites = 0, clouds = 0, cloudPts = 0, sizes = [], mat = null; g.traverse(x => { if (x.isMesh) meshes++; if (x.isSprite) sprites++; if (x.isPoints) { clouds++; cloudPts = x.geometry.getAttribute('position').count; sizes = Array.from(x.geometry.getAttribute('aSize').array); mat = x.material; } });
+      ok(meshes === 0 && sprites === 0 && clouds === 1 && cloudPts === 4 && root.children.length === 1, 'M8a nav lights (agent): four lamps in one point cloud (one draw call), no mesh, no sprite');
+      ok(Math.abs(sizes[0] - 1.5 * NL.POINT_PER_METRE) < 1e-5 && Math.abs(sizes[3] / sizes[0] - 1.2) < 1e-5 && Math.abs(NL.POINT_PER_METRE - 1 / Math.tan(38 * Math.PI / 180)) < 1e-12, 'M8a nav lights (agent): each point has its own size (side lights ' + sizes[0].toFixed(3) + ', masthead ' + sizes[3].toFixed(3) + ' = 1.2x; a sprite of s m at 76 degrees is s / tan(38 degrees) points)');
+      const PS = THREE.ShaderLib.points.vertexShader, patched = NL.pointSizeShader(PS), shim = { vertexShader: PS }; mat.onBeforeCompile(shim);
+      ok(/attribute float aSize;/.test(patched) && /gl_PointSize = aSize;/.test(patched) && !/gl_PointSize = size;/.test(patched) && shim.vertexShader === patched, 'M8a nav lights (agent): the point material reads the per-point size in the built-in points shader');
     }
   }
 
@@ -4817,7 +4828,8 @@ async function partB() {
         let water = null; sc.traverse(o => { if (!water && o.material && o.material.uniforms && o.material.uniforms.sunDirection) water = o; });
         const sprites = { glow: 0, all: 0 }; if (v.debug.scenery) v.debug.scenery.group.traverse(o => { if (o.isSprite && o.visible && /-glow$/.test(o.name)) sprites.glow++; });
         let win = 0; if (v.debug.scenery) v.debug.scenery.group.traverse(o => { if (o.isMesh && o.material && o.material.emissiveMap) win++; });
-        const boats = []; for (const [bb, vw] of v.debug.views) boats.push({ me: bb === i.boat, lit: !!(vw.model.navLights && vw.model.navLights.visible), has: !!vw.model.navLights });
+        const lampInfo = g => { const o = { cores: 0, glows: [], points: 0 }; if (g) g.traverse(x => { if (x.isPoints) o.points++; if (x.isMesh && /^navlight-[rgw]$/.test(x.name)) o.cores++; if (x.isSprite && /^navglow-/.test(x.name)) o.glows.push(x.scale.x); }); return o; };
+        const boats = []; for (const [bb, vw] of v.debug.views) boats.push({ me: bb === i.boat, lit: !!(vw.model.navLights && vw.model.navLights.visible), has: !!vw.model.navLights, lamps: lampInfo(vw.model.navLights) });
         return { preset: v.preset, calls: r.calls, tris: r.triangles, mean: m, sky: v.debug.sky, night: v.debug.night, pls, moonY: water ? water.material.uniforms.sunDirection.value.y : null, glow: sprites.glow, winLit: win, boats };
       }, [preset, n, lantern]);
       const lum = s => (s.mean[0] + s.mean[1] + s.mean[2]) / 3;
@@ -4834,6 +4846,10 @@ async function partB() {
       await pg.evaluate(() => { KOS.View3D.setCam('chase'); });
       const NC = await shot('high', 1, null);
       ok(NC.boats.every(x => x.lit), 'M8a B: night, chase camera: the player\'s boat shows its lights too');
+      // the player's boat keeps the look it always had (a bright core and a glow sprite per lamp, the masthead sprite 1.2x); the agents are the one point cloud, the rivals the cores
+      const me = NC.boats.find(x => x.me), mine = me && me.lamps;
+      ok(!!mine && mine.points === 0 && mine.cores >= 3 && mine.glows.length === mine.cores && (mine.cores === 3 || (mine.cores === 4 && Math.abs(mine.glows[3] / mine.glows[0] - 1.2) < 1e-6)), 'M8a B: night, chase camera: the player\'s boat has ' + (mine ? mine.cores : 0) + ' bright cores with ' + (mine ? mine.glows.length : 0) + ' glow sprites and no point cloud (' + (mine ? mine.glows.map(x => x.toFixed(2)).join('/') : '-') + ' m)');
+      ok(NC.boats.filter(x => x.has && !x.me).every(x => x.lamps.points === 1 ? x.lamps.cores === 0 && x.lamps.glows.length === 0 : x.lamps.points === 0 && x.lamps.cores >= 3 && x.lamps.glows.length === x.lamps.cores), 'M8a B: night: every agent is one point cloud, every rival keeps its cores and sprites (' + NC.boats.filter(x => x.has && !x.me).map(x => x.lamps.points ? 'cloud' : 'cores ' + x.lamps.cores).join(', ') + ')');
       await pg.evaluate(() => { KOS.View3D.setCam('cockpit'); });
       const NL = await shot('high', 1, { r: 24, color: 0xffa74a });
       ok(NL.night.lantern && NL.night.lantern.light && NL.night.lantern.sprite && !NL.night.lantern.vignette && NL.pls.filter(n => n === 'lantern').length === 1 && lum(NL) > lum(N), 'M8a B: high with a lantern: one lantern PointLight, a glow sprite, no vignette; the frame gets brighter (' + lum(N).toFixed(1) + ' -> ' + lum(NL).toFixed(1) + ')');
