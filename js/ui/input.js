@@ -758,6 +758,49 @@
     try { if (KOS.Physics && KOS.Physics.controls) return KOS.Physics.controls(); } catch (e) {}
     return { rudder: 0, sheet: 0.5, hike: 0, spinnaker: false, throttle: 0, autoTrim: true, autoHike: false };
   }
+  // ---------------------------------------------------------------- smart rail (phone two-thumb layout: only what matters right now)
+  // smartRail(prev, s) -> {spi, hike, board, done, since}: which smart buttons show. Pure: no DOM, no Date, call it at most 4 times a second.
+  //   prev  = the value returned last time (null at the start); pass it back unchanged
+  //   s     = {t (seconds), twaDeg (true wind angle, degrees), tws (true wind, m/s), heelDeg, depth (water, m), boardDepth (draught
+  //           with the board fully down, m), boardIdx (0 = board down, 1 = half, 2 = up), spiUp, spiKind ('sym'|'asym'),
+  //           hiking, hasSpi, hasHike, hasBoard, hasDone, doneWanted (all goals met), held {spi, hike, board, done}, taught {…}}
+  //   Missing numbers (null, undefined, NaN) mean SHOW. held = a finger is on it (never hides). taught = a lesson, the coach
+  //   or the intro points at it (shown while so and 4 s after; the caller tracks that). A shown button stays 4 s at least.
+  const SMART = { minShow: 4,
+    spiTwa: 100, spiTwaAsym: 80, spiMargin: 12,                      // SPI / GEN: |twa| >= 100 (sym) / 80 (asym); off again 12 deg lower
+    hikeWind: 5, hikeWindOff: 4, hikeHeel: 8, hikeHeelOff: 5,       // HÆNG UD: wind >= 5 m/s or |heel| >= 8; off below 4 m/s AND 5 deg
+    boardMargin: 0.8, boardMarginOff: 1.2, boardTwa: 120, boardTwaOff: 108 }; // SVÆRD: shallow (draught + 0.8 m) or |twa| >= 120; margin 0.4 m / 12 deg
+  function smartRail(prev, s) {
+    s = s || {};
+    const isNum = v => typeof v === 'number' && isFinite(v);
+    const t = isNum(s.t) ? s.t : 0;
+    const held = s.held || {}, taught = s.taught || {}, pv = prev || {}, ps = pv.since || {};
+    const twa = isNum(s.twaDeg) ? Math.abs(s.twaDeg) : null;
+    const wind = isNum(s.tws) ? s.tws : null, heel = isNum(s.heelDeg) ? Math.abs(s.heelDeg) : null;
+    const depth = isNum(s.depth) ? s.depth : null, draught = isNum(s.boardDepth) ? s.boardDepth : null;
+    const noTwa = twa == null, noWind = wind == null || heel == null, noDepth = depth == null || draught == null;
+    const spiT = s.spiKind === 'asym' ? SMART.spiTwaAsym : SMART.spiTwa;
+    const notDown = (s.boardIdx | 0) > 0;
+    const rule = {
+      spi: { has: !!s.hasSpi, on: !!s.spiUp || noTwa || twa >= spiT, keep: !!s.spiUp || noTwa || twa >= spiT - SMART.spiMargin },
+      hike: { has: !!s.hasHike, on: !!s.hiking || noWind || wind >= SMART.hikeWind || heel >= SMART.hikeHeel,
+        keep: !!s.hiking || noWind || wind >= SMART.hikeWindOff || heel >= SMART.hikeHeelOff },
+      board: { has: !!s.hasBoard, on: notDown || noDepth || noTwa || depth < draught + SMART.boardMargin || twa >= SMART.boardTwa,
+        keep: notDown || noDepth || noTwa || depth < draught + SMART.boardMarginOff || twa >= SMART.boardTwaOff },
+      done: { has: !!s.hasDone, on: !!s.doneWanted, keep: !!s.doneWanted },
+    };
+    const out = { spi: false, hike: false, board: false, done: false, since: { spi: null, hike: null, board: null, done: null } };
+    for (const k of Object.keys(rule)) {
+      const r = rule[k], was = !!pv[k];
+      if (!r.has) continue;
+      let show = !!held[k] || !!taught[k] || (was ? r.keep : r.on);
+      if (!show && was && t - (ps[k] == null ? t : ps[k]) < SMART.minShow) show = true; // a shown button stays at least 4 s
+      out[k] = show;
+      out.since[k] = show ? (was && ps[k] != null ? ps[k] : t) : null;
+    }
+    return out;
+  }
+
   function toControls(state, boat, prev, dt) {
     const c = prev ? Object.assign({}, prev) : defaults();
     dt = dt || KOS.DT || 1 / 60;
@@ -788,5 +831,5 @@
     return c;
   }
 
-  KOS.Input = { attach, toControls, haptic, icons: ICON, isTouchDevice, isPhone, resolveControls, sideR, nudgeBias, nudgeDecay, NUDGE_MAX, get active() { return active; } };
+  KOS.Input = { attach, toControls, smartRail, haptic, icons: ICON, isTouchDevice, isPhone, resolveControls, sideR, nudgeBias, nudgeDecay, NUDGE_MAX, get active() { return active; } };
 })(typeof window !== 'undefined' ? window : globalThis);
