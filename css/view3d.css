@@ -125,3 +125,9 @@ body.phone-ui[data-v3d="on"]:has(.pc-panel.pc-open) .v3d-compass { opacity: 0; }
 @media (orientation: portrait) and (max-width: 520px) {
   body.phone-ui .v3d-trim { left: calc(var(--safe-l, 0px) + 14px); transform: none; bottom: calc(var(--safe-b, 0px) + 122px); }
 }
+/* landscape phones with the tiller (controls.css: --kc-tl-w clamp(160px, 21vw, 200px), --kc-tl-h clamp(78px, 24vh, 92px)): the dial sits directly right of
+   the tiller pill, centred on it (64 px dial), so the bottom centre of the screen stays free */
+body.phone-ui:has(.kc-landscape.kc-tillermode) .v3d-trim {
+  left: calc(var(--safe-l, 0px) + 14px + clamp(160px, 21vw, 200px) + 10px); transform: none;
+  bottom: calc(var(--safe-b, 0px) + 14px + clamp(78px, 24vh, 92px) / 2 - 32px);
+}
