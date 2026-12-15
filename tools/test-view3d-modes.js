@@ -1366,9 +1366,9 @@ async function partA() {
     {
       const root = new THREE.Group(), view = { root };
       NL.attachNavLights(THREE, view, { cls: { id: 'hboat', length: 8.28, beam: 2.18, keel: true } });
-      const g = view.navLights; let lights = 0, meshes = 0, sprites = 0; g.traverse(x => { if (x.isLight) lights++; if (x.isMesh) meshes++; if (x.isSprite) sprites++; });
+      const g = view.navLights; let lights = 0, meshes = 0, sprites = 0, clouds = 0, cloudPts = 0; g.traverse(x => { if (x.isLight) lights++; if (x.isMesh) meshes++; if (x.isSprite) sprites++; if (x.isPoints) { clouds++; cloudPts = x.geometry.getAttribute('position').count; } });
       view.setNight(0); const a0 = g.visible; view.setNight(0.3); const a1 = g.visible; view.setNight(0.31); const a2 = g.visible; view.setNight(1); const a3 = g.visible; view.setNight(0); const a4 = g.visible;
-      ok(!a0 && !a1 && a2 && a3 && !a4 && lights === 0 && meshes === 4 && sprites === 4 && root.children.length === 1, 'M8a nav lights: the group shows above night 0.3 only; four lamps and four glow sprites, no PointLight');
+      ok(!a0 && !a1 && a2 && a3 && !a4 && lights === 0 && meshes === 0 && sprites === 0 && clouds === 1 && cloudPts === 4 && root.children.length === 1, 'M8a nav lights: the group shows above night 0.3 only; four lamps in one point cloud (one draw call), no mesh, no sprite, no PointLight');
       const again = NL.attachNavLights(THREE, view, {}); ok(again === view && root.children.length === 1, 'M8a nav lights: attaching twice adds nothing');
     }
   }
@@ -6266,8 +6266,11 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
       await fr(60);
       const L = bs.info.agentList.filter(a => a.kind === 'sail' && !a.ghost && a.view);
       const shown = L.filter(a => { const sg = a.view.info && (a.view.info.sailor || (a.view.info.sailors && a.view.info.sailors[0])); return !!(sg && sg.group && sg.group.visible); });
-      return { n: L.length, crewOn: L.filter(a => a.crewOn).length, sailorsShown: shown.length, sailorsOnNotShown: L.filter(a => a.crewOn && !shown.includes(a)).length, wakes: L.filter(a => a.wakeOn).length, wakesDrawn: L.filter(a => a.view.wake).length,
+      const r = { n: L.length, crewOn: L.filter(a => a.crewOn).length, sailorsShown: shown.length, sailorsOnNotShown: L.filter(a => a.crewOn && !shown.includes(a)).length, wakes: L.filter(a => a.wakeOn).length, wakesDrawn: L.filter(a => a.view.wake).length,
         agentCalls: bs.stats().agentCalls, spawnMs: d.agentSpawnMs, warmMs: d.agentWarmMs, builds: d.agentBuilds, pooled: d.agentPooled, cls: L.map(a => a.cls) };
+      // the night worst case: every agent with its navigation lights on (the lights are one point cloud per boat; read synchronously, before the next frame resets them)
+      L.forEach(a => a.view.setNight(1)); r.agentCallsNight = bs.stats().agentCalls; L.forEach(a => a.view.setNight(0));
+      return r;
     });
     const K = { high: 3, med: 1, low: 0 }[q], W = { high: 4, med: 3, low: 0 }[q];
     console.log('R4 B4b ' + q + ': ' + JSON.stringify(r));
@@ -6275,7 +6278,9 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
     ok(r.wakes <= W && r.wakesDrawn <= W && (q !== 'low' || r.wakesDrawn === 0), 'R4 B4b wakes (' + q + '): at most ' + W + ' wakes (' + r.wakesDrawn + ' drawn)');
     ok(r.spawnMs <= { high: 8, med: 7, low: 5 }[q], 'R4 B4b spawn (' + q + '): the slowest agent model build took ' + r.spawnMs.toFixed(2) + ' ms after the class was warmed (cap ' + { high: 8, med: 7, low: 5 }[q] + ' ms, spec 11; the warm-up itself took ' + r.warmMs.toFixed(1) + ' ms, once per class)');
     { const AMAX = { high: 7, med: 3, low: 2 }[q], worst = r.agentCalls / r.n * AMAX;   // this test keeps more agents than the preset allows alive (keep: true), so the cap is held against the mean per agent times the population cap
-      ok(r.agentCalls > 0 && worst <= { high: 75, med: 31, low: 12 }[q], 'R4 B4b agent draw calls (' + q + '): ' + r.agentCalls + ' calls for ' + r.n + ' agents in view = ' + (r.agentCalls / r.n).toFixed(1) + ' each, ' + worst.toFixed(0) + ' for ' + AMAX + ' alive (cap ' + { high: 75, med: 31, low: 12 }[q] + ', spec 11)'); }
+      ok(r.agentCalls > 0 && worst <= { high: 75, med: 31, low: 12 }[q], 'R4 B4b agent draw calls (' + q + '): ' + r.agentCalls + ' calls for ' + r.n + ' agents in view = ' + (r.agentCalls / r.n).toFixed(1) + ' each, ' + worst.toFixed(0) + ' for ' + AMAX + ' alive (cap ' + { high: 75, med: 31, low: 12 }[q] + ', spec 11)');
+      const nightWorst = r.agentCallsNight / r.n * AMAX;   // the same cap at night, with the navigation lights of every agent on
+      ok(r.agentCallsNight >= r.agentCalls && nightWorst <= { high: 75, med: 31, low: 12 }[q], 'R4 B4b agent draw calls at night (' + q + '): ' + r.agentCallsNight + ' calls with the navigation lights for ' + r.n + ' agents = ' + (r.agentCallsNight / r.n).toFixed(1) + ' each, ' + nightWorst.toFixed(0) + ' for ' + AMAX + ' alive (cap ' + { high: 75, med: 31, low: 12 }[q] + ', spec 11)'); }
     await ctx.close();
   }
   // ---- 15b. boat traffic: the merged agent models (boats/agentmerge.js). Draw calls per class, crewless (base) and with its crew; the worst case of a preset = its crewed agents of the dearest class + the rest crewless of the dearest class

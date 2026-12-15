@@ -537,7 +537,7 @@ function build(o, warn) {
     root.traverseVisible(ob => {
       if (!(ob.isMesh || ob.isPoints || ob.isLine || ob.isSprite) || !ob.geometry && !ob.isSprite) return;
       out.calls++;
-      const g = ob.geometry; if (g) out.tris += (g.index ? g.index.count : g.getAttribute('position') ? g.getAttribute('position').count : 0) / 3;
+      const g = ob.geometry; if (g && !ob.isPoints) out.tris += (g.index ? g.index.count : g.getAttribute('position') ? g.getAttribute('position').count : 0) / 3;
     });
   }
 

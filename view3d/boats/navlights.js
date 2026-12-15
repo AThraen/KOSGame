@@ -1,8 +1,8 @@
 // KØS SEJL 3D - boats/navlights.js: the navigation lights every boat carries at night (modes spec 7.3, M8a): red to port, green to starboard, white at the stern, and a white
 // masthead / steaming light on the RIB and the keelboats. Added to a finished model by registry.make (the models themselves know nothing about it).
 //   attachNavLights(THREE, view, boat) -> view      adds view.setNight(n): the lights show while n > 0.3 and are off (the group invisible: no draw call, no triangle) otherwise
-// Each light is a small emissive sphere plus an additive glow sprite (effects.glowSprite): never a real PointLight. Positions are boat-local (x starboard, y up, z aft; the bow points to -z).
-import { glowSprite } from '../effects.js';
+// The lights of one boat are one additive point cloud with the glow texture (effects.glowTexture): one draw call per boat, never a real PointLight. Positions are boat-local (x starboard, y up, z aft; the bow points to -z).
+import { glowTexture } from '../effects.js';
 
 const COL = { r: 0xff2a2a, g: 0x28ff55, w: 0xfff4d6 };
 const MASTHEAD = { hboat: 9.5, j70: 9.4 }; // the keelboats' mast tops (classes.json)
@@ -21,14 +21,21 @@ export function navLightSpots(boat) {
 
 export function attachNavLights(THREE, view, boat) {
   if (!view || !view.root || view.setNight) return view;
+  // all the lamps of one boat in ONE point cloud (one draw call): a glow texture per point, the colour per vertex, the size of the side lights
+  // (the masthead is a little bigger in the spots, not here). Before, each lamp was a sphere and a sprite: 6 to 10 draw calls per agent at night.
+  const spots = navLightSpots(boat);
+  const pos = new Float32Array(spots.length * 3), col = new Float32Array(spots.length * 3);
+  spots.forEach((sp, i) => {
+    pos.set([sp.x, sp.y, sp.z], i * 3);
+    const c = new THREE.Color(COL[sp.c]); col.set([c.r, c.g, c.b], i * 3);
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const mat = new THREE.PointsMaterial({ map: glowTexture(), vertexColors: true, size: spots[0].size, sizeAttenuation: true, transparent: true, opacity: 0.85, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, fog: false });
+  const pts = new THREE.Points(geo, mat); pts.name = 'navlight-points'; pts.frustumCulled = false; pts.renderOrder = 6;
   const group = new THREE.Group(); group.name = 'navlights'; group.visible = false;
-  const mats = {};
-  for (const sp of navLightSpots(boat)) {
-    const m = mats[sp.c] || (mats[sp.c] = new THREE.MeshBasicMaterial({ color: COL[sp.c], toneMapped: false, fog: false }));
-    const core = new THREE.Mesh(new THREE.SphereGeometry(sp.size * 0.055, 8, 6), m); core.position.set(sp.x, sp.y, sp.z); core.name = 'navlight-' + sp.c;
-    const glow = glowSprite(COL[sp.c], sp.size); glow.position.copy(core.position); glow.material.opacity = 0.85; glow.name = 'navglow-' + sp.c; glow.frustumCulled = false;
-    group.add(core, glow);
-  }
+  group.add(pts);
   view.root.add(group);
   view.navLights = group;
   view.setNight = n => { group.visible = n > 0.3; };
