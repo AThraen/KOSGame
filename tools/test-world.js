@@ -68,6 +68,30 @@ function legacyHash() {
   ok(typeof W.chanX === 'function' && W.chanX(0) === 610, 'chanX kept');
 }
 
+// ---- 2b. variant pick order and the test-site default (js/core/world.js variantFor / defaultVariantFor, pure)
+{
+  const vf = W.variantFor, dv = W.defaultVariantFor;
+  ok(dv('athraen.github.io') === 'true', 'host default: the GitHub Pages test site (*.github.io) defaults to true');
+  ok(dv('spil.kossejlsport.dk') === 'legacy' && dv('localhost') === 'legacy' && dv('') === 'legacy' && dv(undefined) === 'legacy', 'host default: production, localhost, empty and missing hosts stay legacy');
+  ok(dv('github.io.example.com') === 'legacy' && dv('evilgithub.io') === 'legacy' && dv('notgithub.io') === 'legacy', 'host default: only a real .github.io suffix counts');
+  ok(dv('ATHRAEN.GitHub.io') === 'true', 'host default: case-insensitive');
+  ok(vf({ host: 'athraen.github.io', hasTrue: true }) === 'true', 'pick: test host with no other setting -> true');
+  ok(vf({ host: 'spil.kossejlsport.dk', hasTrue: true }) === 'legacy', 'pick: production host -> legacy');
+  ok(vf({ host: 'localhost', hasTrue: true }) === 'legacy' && vf({ hasTrue: true }) === 'legacy', 'pick: localhost and file:// (no host) -> legacy');
+  ok(vf({ host: 'athraen.github.io', hasTrue: false }) === 'legacy', 'pick: no true data loaded -> legacy even on the test host');
+  // URL beats storage beats the host default
+  ok(vf({ search: '?world=legacy', host: 'athraen.github.io', hasTrue: true }) === 'legacy', 'pick: ?world=legacy beats the test-host default');
+  ok(vf({ search: '?x=1&world=true', host: 'spil.kossejlsport.dk', hasTrue: true }) === 'true', 'pick: ?world=true beats the production default');
+  ok(vf({ search: '?world=true', stored: 'legacy', host: 'athraen.github.io', hasTrue: true }) === 'true', 'pick: URL beats localStorage');
+  ok(vf({ stored: 'legacy', host: 'athraen.github.io', hasTrue: true }) === 'legacy', 'pick: localStorage kos.world=legacy beats the test-host default');
+  ok(vf({ stored: 'true', host: 'spil.kossejlsport.dk', hasTrue: true }) === 'true', 'pick: localStorage kos.world=true beats the production default');
+  ok(vf({ env: 'legacy', search: '?world=true', hasTrue: true }) === 'legacy', 'pick: node env KOS_WORLD beats the URL');
+  ok(vf({ search: '?world=trueish', host: 'spil.kossejlsport.dk', hasTrue: true }) === 'legacy', 'pick: a longer value is not a match (?world=trueish)');
+  ok(vf({ stored: 'banana', host: 'athraen.github.io', hasTrue: true }) === 'true', 'pick: an invalid stored value is ignored (falls to the host default)');
+  ok(vf({ search: '?world=bogus', host: 'athraen.github.io', hasTrue: true }) === 'true', 'pick: an invalid URL value is ignored');
+  ok(vf() === 'legacy', 'pick: no arguments -> legacy');
+}
+
 // ---- 3. true variant structure
 {
   const T = KOS.WorldData.true;

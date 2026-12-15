@@ -512,10 +512,27 @@
   ];
 
   // ------------------------------------------------------------------ data variants
-  // 'legacy' = the hand-traced, stylised map above (the default, unchanged).
+  // 'legacy' = the hand-traced, stylised map above.
   // 'true'   = the 1:1 georeferenced map baked by tools/bake-world.js into js/core/world-true.js (KOS.WorldData.true).
-  // Chosen once at load: URL ?world=true|legacy, then localStorage['kos.world'], (node: env KOS_WORLD), then 'legacy'.
-  // KOS.World.use(variant) rebuilds the venues on the same KOS.World object (tools and tests).
+  // Chosen once at load by variantFor(): URL ?world=true|legacy, then localStorage['kos.world'] (node: env KOS_WORLD first),
+  // then the host default: 'true' on the test site (hostname ends in .github.io), 'legacy' everywhere else (production,
+  // file://, localhost, node). The host default is only a default: the production site stays 'legacy' until the ODbL gate in
+  // tools/world-geo.json is open (spec section 4.2 and 7). KOS.World.use(variant) rebuilds the venues on the same KOS.World object.
+  function urlWorld(search) {
+    const m = /[?&]world=(true|legacy)(?![a-z])/.exec(search || '');
+    return m ? m[1] : null;
+  }
+  // pure: the host default, testable in node. Only GitHub Pages hosts (the test site) get 'true' by default.
+  function defaultVariantFor(host) {
+    return typeof host === 'string' && /\.github\.io$/i.test(host) ? 'true' : 'legacy';
+  }
+  // pure: the variant for one page load. o = {env, search, stored, host, hasTrue}; hasTrue = the true data is loaded.
+  function variantFor(o) {
+    o = o || {};
+    const ok = v => (v === 'true' || v === 'legacy' ? v : null);
+    const v = ok(o.env) || ok(urlWorld(o.search)) || ok(o.stored) || defaultVariantFor(o.host);
+    return v === 'true' && o.hasTrue ? 'true' : 'legacy';
+  }
   const LEGACY_DATA = {
     coast: COAST, islands: [], breakwaters: BREAKWATERS, piers: PIERS, depth: DEPTH, defaultDepth: DEPTH_DEFAULT, buoys: BUOYS, lights: LIGHTS,
     lanes: LANES, zones: ZONES, landmarks: LANDMARKS, labels: LABELS, berths: BERTHS, slip: SLIP, jetties: JETTIES, venues: LEGACY_VENUE_DEFS,
@@ -646,13 +663,13 @@
     return { D, venues: vs };
   }
   function pickVariant() {
-    let v = null;
+    let env = null, search = '', host = '', stored = null;
     try {
-      if (typeof process !== 'undefined' && process.env && process.env.KOS_WORLD) v = process.env.KOS_WORLD;
-      else if (root.location && root.location.search) { const m = /[?&]world=(true|legacy)(?![a-z])/.exec(root.location.search); if (m) v = m[1]; }
-      if (!v && root.localStorage) v = root.localStorage.getItem('kos.world');
+      if (typeof process !== 'undefined' && process.env && process.env.KOS_WORLD) env = process.env.KOS_WORLD;
+      if (root.location) { search = root.location.search || ''; host = root.location.hostname || ''; }
+      if (root.localStorage) stored = root.localStorage.getItem('kos.world');
     } catch (e) { /* storage blocked: default */ }
-    return v === 'true' && KOS.WorldData && KOS.WorldData.true ? 'true' : 'legacy';
+    return variantFor({ env, search, stored, host, hasTrue: !!(KOS.WorldData && KOS.WorldData.true) });
   }
   let variant = pickVariant();
   let cur = buildSet(variant);
@@ -793,6 +810,7 @@
 
   const W = (KOS.World = {
     variant,
+    variantFor, defaultVariantFor, // pure rules (tests: the pick order and the host default)
     venues,
     ids: Object.keys(venues),
     get(id) { return W.venues[id] || null; },
