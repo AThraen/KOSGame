@@ -610,11 +610,11 @@
   "labels": [
     {
       "text": "Svanemøllebugten",
-      "x": 0,
-      "y": -420,
+      "x": 9,
+      "y": -571,
       "size": 34,
       "kind": "water",
-      "why": "provisional position"
+      "why": "open water between the Bugten and Vigeregelskolen pins, clear of both on phone and desktop"
     },
     {
       "text": "Svaneknoppen",
@@ -1187,8 +1187,15 @@
       "from": 51,
       "to": 60,
       "width": 8,
-      "mid": { "from": 60, "to": 65, "maxGap": 8 },
-      "carve": { "from": 2, "width": 6 },
+      "mid": {
+        "from": 60,
+        "to": 65,
+        "maxGap": 8
+      },
+      "carve": {
+        "from": 2,
+        "width": 6
+      },
       "why": "the real mole is a thin boardwalk on piles; widened to 8 m so hit() sees a solid breakwater (spec 5.5, keeps id mole). OSM draws it as a ~4 m land spit (way runs out along vertices 51..60 and back along 60..65): the strip follows the middle of that spit (mid) and the spit is carved to water (carve, from the 3rd line vertex) so the boardwalk stands in the sea",
       "style": "boardwalk"
     }
@@ -1570,18 +1577,54 @@
     },
     "xmas": {
       "hide": {
-        "jetty": [-360, 120],
-        "harbour": [510, -110],
-        "school": [-604, -54],
-        "club": [69, 90],
-        "bay": [-443, -812],
-        "pier": [-453, -425],
-        "rib": [270, -120],
-        "race": [2045, -1330],
-        "sea": [1985, -1030],
-        "shed": [450, 30],
-        "rules": [300, -727],
-        "rescue": [-545, -560]
+        "jetty": [
+          -360,
+          120
+        ],
+        "harbour": [
+          510,
+          -110
+        ],
+        "school": [
+          -604,
+          -54
+        ],
+        "club": [
+          69,
+          90
+        ],
+        "bay": [
+          -443,
+          -812
+        ],
+        "pier": [
+          -453,
+          -425
+        ],
+        "rib": [
+          270,
+          -120
+        ],
+        "race": [
+          2045,
+          -1330
+        ],
+        "sea": [
+          1985,
+          -1030
+        ],
+        "shed": [
+          450,
+          30
+        ],
+        "rules": [
+          300,
+          -727
+        ],
+        "rescue": [
+          -545,
+          -560
+        ]
       }
     },
     "nav": {
@@ -1971,20 +2014,20 @@
         ],
         [
           [
-            1560,
-            -1180
+            970,
+            -549
           ],
           [
-            1640,
-            -760
+            1242,
+            -387
           ],
           [
-            2350,
-            -500
+            1677,
+            -116
           ],
           [
-            3600,
-            -1080
+            2414,
+            -451
           ]
         ]
       ],
@@ -2008,37 +2051,37 @@
       },
       "boats": {
         "opti": {
-          "cx": -320,
-          "cy": -170,
-          "rx": 150,
-          "ry": 95,
+          "cx": -148,
+          "cy": -57,
+          "rx": 110,
+          "ry": 60,
           "n": 14,
-          "rot": -10
+          "rot": 60
         },
         "sail1": [
           [
-            -300,
-            -900
+            -88,
+            -367
           ],
           [
-            -120,
-            -760
+            -2,
+            -455
           ],
           [
-            -40,
-            -560
+            95,
+            -529
           ],
           [
-            -180,
-            -480
+            141,
+            -419
           ],
           [
-            -340,
-            -560
+            44,
+            -290
           ],
           [
-            -380,
-            -760
+            -74,
+            -280
           ]
         ],
         "rib": [
@@ -2089,48 +2132,44 @@
         ],
         "harbour": [
           [
-            470,
-            110
+            296,
+            -135
           ],
           [
-            560,
-            60
-          ],
-          {
-            "cy": -400,
-            "dx": -25
-          },
-          {
-            "cy": -1100,
-            "dx": -25
-          },
-          [
-            1300,
-            -1900
+            371,
+            -300
           ],
           [
-            1600,
-            -3000
+            529,
+            -506
           ],
           [
-            1250,
-            -2600
+            624,
+            -798
           ],
           [
-            900,
-            -1700
+            589,
+            -1033
           ],
-          {
-            "cy": -700,
-            "dx": 25
-          },
-          {
-            "cy": -100,
-            "dx": 25
-          },
           [
-            500,
-            120
+            450,
+            -1157
+          ],
+          [
+            320,
+            -819
+          ],
+          [
+            304,
+            -536
+          ],
+          [
+            274,
+            -333
+          ],
+          [
+            227,
+            -189
           ]
         ],
         "race": [

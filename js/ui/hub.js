@@ -457,6 +457,7 @@
       const r0 = (n) => (Math.sin(n * 12.9898) * 43758.5453) % 1;
       for (let i = 0; i < 5; i++) for (let j = 0; j < 11; j++) {
         const x = 180 + j * 26, y = 150 + i * 70 + (j % 2 ? 8 : -8);
+        if (KOS.World.variant === 'true' && KOS.World.util.pointInPoly(x, y, G.coast)) continue; // the true quay runs through the block: no masts on land
         const q = P.p(x, y);
         push(`<rect x="${f1(q[0] - 2.4)}" y="${f1(q[1] - 1.2)}" width="4.8" height="2.4" rx="1.2" fill="${Math.abs(r0(i * 11 + j)) > 0.7 ? '#e9eef6' : '#fff'}" stroke="#4b5b72" stroke-width=".4"/>`);
       }
