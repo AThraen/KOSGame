@@ -941,6 +941,9 @@
       layout: 'sail', spinnaker: cls.hasSpinnaker !== 'none', spinnakerKind: cls.hasSpinnaker === 'asym' ? 'gennaker' : 'spi',
       hike: showHike, autoTrim: controls.autoTrim, pauseButton: false,
       extraButtons: (L.call ? [{ id: 'call', icon: 'whistle', labelKey: 'school.btn.call' }] : []).concat(v3d ? [o3d.extraButton] : []),
+      // the smart rail (phones): what the boat already simulates; a lesson that teaches hiking or the spinnaker keeps that button shown
+      smartInfo: () => ({ twaDeg: U.deg(boat.twa), tws: U.ms(boat.tws), heelDeg: U.deg(boat.heel), depth: KOS.World.depthAt(venue, boat.x, boat.y), boardDepth: cls.draft || 0.8, spiUp: !!boat.spinnaker, spiKind: cls.hasSpinnaker === 'asym' ? 'asym' : 'sym' }),
+      smartPin: () => ({ hike: !!L.hike, spi: (L.steps || []).some(s => s.hl === 'spi') }),
     });
     if (v3d) { o3d.bind(ctrl); host.menuItems = (host.menuItems || []).concat(o3d.menuItem); }
     ctrl.on('call', () => doCall());

@@ -15,6 +15,7 @@
 //   ctrl.setEnabled(id, bool), ctrl.highlight(id, bool)   ids: left right steer sheet hike spi throttle wheel joystick pause <extra ids>
 //   opts.smartInfo() → {twaDeg, tws (m/s), heelDeg, depth, boardDepth, spiUp, spiKind, doneWanted}: on phones in the two-thumb
 //     layout HÆNG UD / SPI / SVÆRD / ✓ (extra id 'done') show only when they matter now (KOS.Input.smartRail, spec C); missing = show
+//   opts.smartPin() → {hike, spi, board}: those buttons always show (a lesson that teaches them)
 //   ctrl.setLayout(layout, opts), ctrl.detach()
 //   KOS.Input.toControls(state, boat, prevControls[, dt]) → physics controls with smooth rudder
 //   KOS.Input.haptic(pattern)
@@ -331,12 +332,13 @@
       const els = { hike: rootEl.querySelector('.kc-hike'), spi: rootEl.querySelector('.kc-spi'), board: rootEl.querySelector('.kc-board'), done: rootEl.querySelector('.kc-extra[data-btn="done"]') };
       const info = tillerOn() && isPhone() && opts.smartInfo ? opts.smartInfo() : null;
       if (!info) { smartPrev = null; for (const k in els) if (els[k]) els[k].classList.remove('kc-smart-off'); return; }
+      const pin = (opts.smartPin && opts.smartPin()) || {}; // a lesson that teaches hiking / the spinnaker keeps that button shown for its whole length
       const s = Object.assign({}, info, {
         t: now / 1000, boardIdx,
         hiking: src.hikeHeld.size > 0 || src.keyHike,
         hasSpi: !!els.spi, hasHike: !!els.hike, hasBoard: !!els.board, hasDone: !!els.done,
         held: { hike: !!(els.hike && els.hike.__held), spi: !!(els.spi && els.spi.__held), board: !!(els.board && els.board.__held), done: !!(els.done && els.done.__held) },
-        taught: { hike: now < hlUntil.hike, spi: now < hlUntil.spi, board: now < hlUntil.board, done: now < hlUntil.done },
+        taught: { hike: pin.hike || now < hlUntil.hike, spi: pin.spi || now < hlUntil.spi, board: pin.board || now < hlUntil.board, done: now < hlUntil.done },
       });
       const r = smartRail(smartPrev, s);
       smartPrev = r;
