@@ -14,7 +14,7 @@
 // and is quit. Per activity it reports: page/console errors, a crashed mode, KOS.World.misses added, a start position that is
 // outside every venue, on land (solid), or in water shallower than the boat's draft + 0.3 m, any {x, y} marks or targets
 // (arrays of points in inst.debug / inst.state) that sit on land, and originFallback (racecourse: no origin fits).
-// Julekalender (date override #god=1&date=2026-12-20, every door opened): every hidden hub elf is inside the hub viewport,
+// Julekalender (date override #god=1&date=2026-12-20, every door opened): every hidden hub elf is inside the hub viewport (an elf off the first view is panned to, as a swipe does),
 // its centre is hit by the elf button itself (not a pin, badge, bar or label), and the rendered elves equal the visible ones.
 // Exit code 1 when any check fails. Halloween (28 Oct) ids are walked in a second pass with that date.
 const { chromium } = require('playwright');
@@ -103,7 +103,7 @@ async function elfPass(page, label) {
       const hidden = KOS.Xmas.ELVES.filter(e => e.spot && e.spot.screen === 'hub' && KOS.Xmas.isElfVisible(e.n, null, s));
       const els = Array.from(document.querySelectorAll('.hub-elves [data-xmas-elf]'));
       const rendered = els.map(b => +b.getAttribute('data-xmas-elf'));
-      const out = els.map(b => {
+      const measure = b => {
         const R = b.getBoundingClientRect(), n = +b.getAttribute('data-xmas-elf');
         const cx = R.left + R.width / 2, cy = R.top + R.height / 2;
         const top = document.elementFromPoint(cx, cy);
@@ -111,6 +111,17 @@ async function elfPass(page, label) {
         const under = top && top.closest ? (top.closest('.hub-pin, .hub-badge, .hub-next, .hub-zoom, .hub-compass, .hub-top, .hub-xbar') || null) : null;
         const inView = R.left >= V.left && R.right <= V.right && R.top >= V.top && R.bottom <= V.bottom;
         const sp = KOS.Xmas.ELVES[n - 1].spot; return { n, spot: sp.id || sp.screen, at: sp.at ? sp.at.join(',') : '-', rect: [Math.round(R.left), Math.round(R.top), Math.round(R.right), Math.round(R.bottom)], inView, hitOwn, w: Math.round(R.width), h: Math.round(R.height), blocker: hitOwn ? null : (top ? (top.className && top.className.baseVal === undefined ? String(top.className) : (top.tagName + '.' + (top.className.baseVal || top.className))) : 'none'), under: under ? String(under.className.baseVal || under.className) : null };
+      };
+      // the hunt design: an elf off the first view is reached by panning (a swipe; the swipe tip tells a phone player), then it must be fully on screen and tappable
+      const firsts = els.map(measure);   // all measured on the first view, before any pan moves the map
+      const out = els.map((b, i) => {
+        const first = firsts[i];
+        if (first.inView && first.hitOwn) return first;
+        const sp = KOS.Xmas.ELVES[first.n - 1].spot;
+        KOS.Hub.panTo(sp.at[0], sp.at[1]);
+        const after = measure(b);
+        after.panned = true; after.firstRect = first.rect.join(',');
+        return after;
       });
       const missing = hidden.map(e => e.n).filter(n => rendered.indexOf(n) < 0);
       res({ hidden: hidden.map(e => e.n), rendered, missing, out, vp: [Math.round(V.width), Math.round(V.height)] });
@@ -119,7 +130,7 @@ async function elfPass(page, label) {
   report.push(label + ' elves: ' + r.hidden.length + ' hidden on the hub, ' + r.rendered.length + ' rendered, viewport ' + r.vp.join('x'));
   if (r.missing.length) bad(label + ' elves', 'not rendered: ' + r.missing.join(','));
   for (const e of r.out) {
-    report.push(label + ' elf ' + e.n + ' ' + e.spot + ' at ' + e.at + ' rect ' + e.rect.join(',') + ' ' + (e.inView ? 'in view' : 'OUT') + (e.hitOwn ? ' tappable' : ' covered'));
+    report.push(label + ' elf ' + e.n + ' ' + e.spot + ' at ' + e.at + ' rect ' + e.rect.join(',') + ' ' + (e.panned ? 'off the first view (' + e.firstRect + '), after a pan: ' : '') + (e.inView ? 'in view' : 'OUT') + (e.hitOwn ? ' tappable' : ' covered'));
     if (!e.inView) bad(label + ' elf ' + e.n, 'not fully on screen (' + e.w + 'x' + e.h + ')');
     if (!e.hitOwn) bad(label + ' elf ' + e.n, 'centre is covered by ' + e.blocker + (e.under ? ' (' + e.under + ')' : ''));
     if (e.w < 44 || e.h < 44) report.push(label + ' elf ' + e.n + ' tap target ' + e.w + 'x' + e.h + ' px (under 44)');

@@ -1388,5 +1388,7 @@
     get probeInfo() { return state ? { firstFrameMs: state.firstFrameMs, medianMs: state.medianMs, why: state.liteWhy } : null; },
     staticSvg: () => buildMap('static'),
     _project: (x, y) => { PROJ = PROJ || makeProj(); return PROJ.p(x, y); },
+    // pans the mounted hub so a world point is in the middle of the viewport (what a swipe does; used by tools/true-walk.js to reach an elf off the first view)
+    panTo: (wx, wy) => { if (state) { centerOn(wx, wy); return true; } return false; },
   };
 })(typeof window !== 'undefined' ? window : globalThis);
