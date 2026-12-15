@@ -37,7 +37,8 @@ export function make(b, opts) {
   const id = b.cls && b.cls.id;
   if (id && !defs.has(id) && files.has(id)) preload([id]);
   const view = get(id).build(THREE, Object.assign({ boat: b }, opts));
-  return attachNavLights(THREE, opts && opts.agent ? mergeAgent(THREE, view) : view, b); // + setNight(n): the navigation lights (M8a)
+  const agent = !!(opts && opts.agent);
+  return attachNavLights(THREE, agent ? mergeAgent(THREE, view) : view, b, { agent }); // + setNight(n): the navigation lights (M8a); agents get the one-draw-call cloud
 }
 
 register('generic', generic);
