@@ -568,9 +568,10 @@
 
   // ------------------------------------------------------------------ DOM / state
   let state = null;
-  const BASE = 'assets/hub/hub-map'; // pre-rendered static map: tools/render-hub.js
+  // pre-rendered static map: tools/render-hub.js (legacy: hub-map-*, true variant: hub-map-true-*; the true files are runtime-cached, not precached)
+  const baseOf = () => (KOS.World && KOS.World.variant === 'true' ? 'assets/hub/hub-map-true' : 'assets/hub/hub-map');
   let mapCache = null, cloudsCache = null;
-  const baseHtml = (small) => `<picture><source type="image/webp" srcset="${BASE}-1x.webp 1x${small ? '' : ', ' + BASE + '-2x.webp 2x'}"><img class="hub-base" alt="" width="${PROJ.W}" height="${PROJ.H}" decoding="async" draggable="false" src="${BASE}-1x.jpg"></picture>`;
+  const baseHtml = (small) => { const BASE = baseOf(); return `<picture><source type="image/webp" srcset="${BASE}-1x.webp 1x${small ? '' : ', ' + BASE + '-2x.webp 2x'}"><img class="hub-base" alt="" width="${PROJ.W}" height="${PROJ.H}" decoding="async" draggable="false" src="${BASE}-1x.jpg"></picture>`; };
 
   function pinHtml(a) {
     return `<button class="hub-pin" type="button" data-area="${a.id}" style="--c:${a.color}">
@@ -813,7 +814,7 @@
     if (!KOS.World) { sectionEl.textContent = 'KOS.World missing'; return; }
     const mountT0 = performance.now();
     KOS.Diag && KOS.Diag.mark('hub mount start');
-    const dev = /hubsvg=1/.test((root.location && root.location.hash) || '') || (root.KOS.World && root.KOS.World.variant !== 'legacy'); // dev: rebuild the full vector map instead of the image
+    const dev = /hubsvg=1/.test((root.location && root.location.hash) || ''); // dev: rebuild the full vector map instead of the image (the only vector path, both variants)
     const isLite = lite.effective();
     if (!mapCache) mapCache = buildMap(dev ? 'full' : 'live');
     setRich();
