@@ -319,10 +319,17 @@
       hike: !isRib && assist !== 'easy', hikeKeel: !!cls.keel, // keelboats: "Ud på kanten" (crew on the rail)
       autoTrim: controls.autoTrim, pauseButton: false,
       extraButtons: (P.kind === 'free' ? [{ id: 'done', icon: 'check', labelKey: 'sail.btn.done' }] : []).concat(v3d ? [o3d.extraButton] : []),
+      // the smart rail (phones, two-thumb layout) reads wind, heel and depth from the boat: it only decides what is shown, never the physics
+      smartInfo: () => ({ twaDeg: U.deg(boat.twa), tws: U.ms(boat.tws), heelDeg: U.deg(boat.heel), depth: KOS.World.depthAt(venue, boat.x, boat.y),
+        boardDepth: cls.draft || 0.8, spiUp: !!boat.spinnaker, spiKind: cls.hasSpinnaker === 'asym' ? 'asym' : 'sym',
+        doneWanted: !!S.goals && S.goals.length > 0 && S.goals.every(g => g.done) }),
     }, aidOpts));
     ctrl.on('done', () => endFree());
     // 3D view: the round button above and a portrait-menu item (css hides the round one in portrait phones)
     if (v3d) { o3d.bind(ctrl); host.menuItems = [o3d.menuItem]; }
+    // free sail on a phone (smart rail): ✓ is a row in the ••• menu instead of a rail button (the rail shows it again once all goals are met)
+    if (P.kind === 'free') host.menuItems = (host.menuItems || []).concat({ id: 'done', icon: 'check', labelKey: 'sail.btn.done', anyOrientation: true,
+      show: () => ctrl.smartOn(), run: () => endFree() });
     const aids = isRib ? null : KOS.SailAids.create({ ctrl, boat, assist, coach: txt => { S.tipT = S.time; KOS.UI.coach(txt, { ms: 5600 }); } });
 
     // ---- HUD

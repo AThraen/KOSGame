@@ -454,7 +454,9 @@
       menuEl = doc.createElement('div'); menuEl.className = 'play-menu glass'; menuEl.setAttribute('role', 'menu');
       // mode-provided items (host.menuItems: {id, icon, labelKey, show(), on(), run()}), portrait phones only: they replace round
       // buttons that would otherwise sit over the sailing area (race: spol frem, laylines)
-      const mItems = (run.host && run.host.menuItems && root.matchMedia && root.matchMedia('(orientation: portrait)').matches ? run.host.menuItems : []).filter(it => { try { return it.id !== 'view3d' && (!it.show || it.show()); } catch (e) { return false; } }); // the 3D toggle row is gone: Visning below replaces it
+      // (anyOrientation: the row shows in landscape too, e.g. ✓ on a phone whose rail hides it)
+      const portraitNow = !!(root.matchMedia && root.matchMedia('(orientation: portrait)').matches);
+      const mItems = ((run.host && run.host.menuItems) || []).filter(it => { try { return (portraitNow || it.anyOrientation) && it.id !== 'view3d' && (!it.show || it.show()); } catch (e) { return false; } }); // the 3D toggle row is gone: Visning below replaces it
       menuEl.innerHTML =
         row('pause', 'pause', t('app.pause.title')) +
         mItems.map((it, i) => row('item' + i, it.icon, t(it.labelKey), { on: it.on && it.on(), badge: it.on ? '<i class="pm-state">' + esc(t(it.on() ? 'app.menu.on' : 'app.menu.off')) + '</i>' : '' })).join('') +
