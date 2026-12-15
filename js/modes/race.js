@@ -449,6 +449,7 @@
     const ctrl = WATCH ? NOCTRL : KOS.Input.attach(host.layer, Object.assign({
       layout: 'sail', spinnaker: cls.hasSpinnaker !== 'none', spinnakerKind: cls.hasSpinnaker === 'asym' ? 'asym' : 'spi',
       hike: assist !== 'easy', hikeKeel: !!cls.keel, autoTrim: controls.autoTrim, pauseButton: false, extraButtons: extra,
+      smartInfo: () => ({ twaDeg: U.deg(me.twa), tws: U.ms(me.tws), heelDeg: U.deg(me.heel), depth: KOS.World.depthAt(venue, me.x, me.y), boardDepth: cls.draft || 0.8, spiUp: !!me.spinnaker, spiKind: cls.hasSpinnaker === 'asym' ? 'asym' : 'sym' }), // the smart rail (phones): what the boat already simulates
     }, KOS.SailAids.inputOpts(cls, assist))); // + daggerboard button / jib slider on Normal/Pro
     const aids = WATCH ? { apply() {}, tick() {}, keys() { return ''; } } : KOS.SailAids.create({ ctrl, boat: me, assist, coach: txt => say(txt) });
     ctrl.on('ff', () => { if (!LIVE && S.phase === 'pre' && S.clock < -14) { S.ff = !S.ff; sfx('whoosh', { vol: 0.5 }); ctrl.highlight('ff', S.ff); } });
