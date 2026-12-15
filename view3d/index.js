@@ -84,6 +84,13 @@ export function create(host, feed, opts) {
   const seaKey = w => (w.sea ? w.sea.windKey : w.base.dir + ':' + w.base.speed); // changes when the wind (or the mission's sea override) changes
   let renderer = null, scene = null, camera = null, ocean = null, sky = null, sun = null, hemi = null, waves = null;
   let ov = 0, ovCam = null, views = new Map(), marks = null, layerHost = null, windMark = null, phoneMap = false;
+  // the DOM boxes a 3D label must stay clear of (zones.js fades a STOP pill that a coach bubble covers): the coach while it is on screen
+  function coachBoxes() {
+    const out = [];
+    if (typeof document === 'undefined') return out;
+    for (const c of document.querySelectorAll('.coach.in')) { const cs = getComputedStyle(c), r = c.getBoundingClientRect(); if (cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0.05 && r.width > 0) out.push(r); }
+    return out;
+  }
   let agentViews = new Map(), agGen = 0, agQual = null, agQualFor = null, agLayersOn = false; // the boat scenery's agents (B4a): a private view map keyed by the agent, rendered through the same poseBoat / wake / spray / dispose paths
   const agLayer = { key: 'scenery-vessels', type: 'vessels', list: null }, agLayers = [], agFwd = new THREE.Vector3();
   let camId = IDS.includes(opts.camera) ? opts.camera : 'cockpit', cams = null, lookPtr = null, hud = null, minimap = null;
@@ -153,7 +160,7 @@ export function create(host, feed, opts) {
     cams = createCameras({ camera, waves, isLand: (x, y) => { const W = globalThis.KOS && globalThis.KOS.World, v = feed().venue; return !!(W && W.isLand && v && W.isLand(v, x, y)); }, reduced: () => { try { return !!globalThis.KOS.Storage.settings().reducedMotion; } catch (e) { return false; } } });
     cams.setMode(camId);
     views = new Map();
-    layerHost = createLayerHost({ THREE, scene, ctx: { quality: () => preset, camera: () => camera }, warn: globalThis.__KOS_V3D_TEST ? m => console.warn(m) : null });
+    layerHost = createLayerHost({ THREE, scene, ctx: { quality: () => preset, camera: () => camera, screen: () => ({ rect: canvas.getBoundingClientRect(), cover: coachBoxes() }) }, warn: globalThis.__KOS_V3D_TEST ? m => console.warn(m) : null });
     if (f.course) marks = createMarks3d(scene, f); // a race: marks, lines and committee boats straight from the course
     windMark = createWindMark({ scene, tr: windTr, windTxt: windFmt });
     addScenery();

@@ -9,11 +9,12 @@
 // Readable from a low camera (a phone's chase view): a ring or disc of r 2..90 m also gets a rim of chunky floats (one InstancedMesh per zone, 0.3-0.5 m above the water, riding the waves, unlit, fog:false,
 //   alternating the zone colour and a light tint; a dashed zone floats in pairs), and `label` (a string, e.g. the school's STOP) shows as a billboard pill over the centre. el.buoys === false opts a zone out.
 //   The floats and labels live in a second group (layer:zones-buoys), never in o.meshes, so the decal meshes stay exactly the rim and the fill.
+//   A label never sits under a coach bubble: ctx.screen() gives the canvas box and the DOM boxes to keep clear of (read 4 times a second); a pill that would be covered fades out, and back in when the bubble is gone (FADE_RATE per second).
 import * as THREE from '../vendor/three.module.min.js';
 import { syncList } from './host.js';
 import { removeFrom } from './common.js';
 
-const TAU = Math.PI * 2, LIFT = 0.1, RIM = 0.16, CELL = 40, BUOY_MIN_R = 2, BUOY_MAX_R = 90;
+const TAU = Math.PI * 2, LIFT = 0.1, RIM = 0.16, CELL = 40, BUOY_MIN_R = 2, BUOY_MAX_R = 90, FADE_RATE = 6, COVER_EVERY = 0.25;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const buoyOk = el => (el.type === 'ring' || el.type === 'disc') && el.r >= BUOY_MIN_R && el.r <= BUOY_MAX_R && el.buoys !== false;
 // the floats are rebuilt only when this changes (a ring that breathes in radius keeps its floats and moves them)
@@ -149,6 +150,26 @@ export function create(_THREE, ctx) {
     buoyGroup.add(mesh);
     o.buoy = { mesh, ang: Float32Array.from(ang), rad, hy: rad * 0.85 };
   }
+  // the screen box of the pill, in CSS px: its four corners projected (the billboard quad is already placed this frame)
+  const corner = new THREE.Vector3(), CORNERS = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]];
+  function labelBox(L, cam, rect) {
+    cam.updateMatrixWorld(); L.updateMatrixWorld(true);
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const c of CORNERS) {
+      corner.set(c[0], c[1], 0).applyMatrix4(L.matrixWorld).project(cam);
+      const x = rect.left + (corner.x + 1) / 2 * rect.width, y = rect.top + (1 - corner.y) / 2 * rect.height;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    }
+    return { left: x0, top: y0, right: x1, bottom: y1 };
+  }
+  const boxHit = (a, bs) => bs.some(b => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top);
+  // the coach boxes and the canvas box, refreshed at most every COVER_EVERY s of wall time (reading the DOM every frame would force layout)
+  const cover = { at: -1, rect: null, boxes: [] };
+  function coverNow() {
+    const now = performance.now() / 1000;
+    if (now - cover.at >= COVER_EVERY || now < cover.at) { cover.at = now; const s = ctx.screen ? ctx.screen() : null; cover.rect = s ? s.rect : null; cover.boxes = s && s.cover ? s.cover : []; }
+    return cover;
+  }
   function labelMat(text, col) {
     const key = text + '|' + col; let rec = labelCache.get(key);
     if (!rec) {
@@ -162,8 +183,9 @@ export function create(_THREE, ctx) {
     }
     return rec.mat;
   }
-  function dropLabel(o) { if (o.label) { removeFrom(o.label); o.label = null; } }
-  const make = el => { const o = { el, key: '', meshes: [], buoy: null, bkey: '', label: null, ltext: '', lcol: 0 }; build(o); buildBuoy(o); return o; };
+  // each pill has its own material (a clone of the cached one): its opacity is the pill's fade
+  function dropLabel(o) { if (o.label) { removeFrom(o.label); o.label.material.dispose(); o.label = null; } }
+  const make = el => { const o = { el, key: '', meshes: [], buoy: null, bkey: '', label: null, ltext: '', lcol: 0, fade: 1 }; build(o); buildBuoy(o); return o; };
   const drop = o => { for (const m of o.meshes) { removeFrom(m); m.geometry.dispose(); } o.meshes.length = 0; dropBuoy(o); dropLabel(o); };
 
   return {
@@ -204,8 +226,8 @@ export function create(_THREE, ctx) {
         // the label: a billboard pill over the centre
         if (el.label && typeof document !== 'undefined') {
           const col = colorOf(el.color);
-          if (!o.label) { o.label = new THREE.Mesh(labelGeo, labelMat(el.label, col)); o.label.renderOrder = 8; o.label.frustumCulled = false; o.label.name = 'zone-label'; buoyGroup.add(o.label); o.ltext = el.label; o.lcol = col; }
-          else if (o.ltext !== el.label || o.lcol !== col) { o.label.material = labelMat(el.label, col); o.ltext = el.label; o.lcol = col; }
+          if (!o.label) { o.label = new THREE.Mesh(labelGeo, labelMat(el.label, col).clone()); o.label.renderOrder = 8; o.label.frustumCulled = false; o.label.name = 'zone-label'; buoyGroup.add(o.label); o.ltext = el.label; o.lcol = col; }
+          else if (o.ltext !== el.label || o.lcol !== col) { o.label.material.dispose(); o.label.material = labelMat(el.label, col).clone(); o.ltext = el.label; o.lcol = col; }
           const L = o.label; L.visible = on;
           if (on) {
             const lx = ox, lz = oy, ly = waves.height(lx, lz, t) + 3;
@@ -213,6 +235,11 @@ export function create(_THREE, ctx) {
             if (cam) { w = clamp(Math.hypot(lx - cam.position.x, ly - cam.position.y, lz - cam.position.z) * 0.17, 3, 11); L.quaternion.copy(cam.quaternion); }
             w = Math.min(w, Math.max(3, el.r * 1.6));
             L.position.set(lx, ly + 0.08 * w * (el.pulse ? 0.5 + 0.5 * Math.sin(t * 5) : 0), lz); L.scale.set(w, w * 0.35, 1);
+            // a coach bubble on top of the pill: the pill fades out (the bubble's text carries the rule), and back in when it is gone
+            const cv = coverNow();
+            const hide = !!cam && !!cv.rect && cv.boxes.length > 0 && boxHit(labelBox(L, cam, cv.rect), cv.boxes);
+            o.fade = clamp(o.fade + clamp((hide ? 0 : 1) - o.fade, -dt * FADE_RATE, dt * FADE_RATE), 0, 1);
+            L.material.opacity = o.fade; L.visible = o.fade > 0.01;
           }
         } else if (o.label) { o.label.visible = false; }
       }
