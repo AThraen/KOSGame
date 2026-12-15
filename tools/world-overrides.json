@@ -1181,7 +1181,9 @@
       "from": 51,
       "to": 60,
       "width": 8,
-      "why": "the real mole is a thin boardwalk on piles; widened to 8 m so hit() sees a solid breakwater (spec 5.5, keeps id mole)",
+      "mid": { "from": 60, "to": 65, "maxGap": 8 },
+      "carve": { "from": 2, "width": 6 },
+      "why": "the real mole is a thin boardwalk on piles; widened to 8 m so hit() sees a solid breakwater (spec 5.5, keeps id mole). OSM draws it as a ~4 m land spit (way runs out along vertices 51..60 and back along 60..65): the strip follows the middle of that spit (mid) and the spit is carved to water (carve, from the 3rd line vertex) so the boardwalk stands in the sea",
       "style": "boardwalk"
     }
   ],

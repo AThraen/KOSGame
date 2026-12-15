@@ -350,8 +350,29 @@ function bake(F) {
     else warn.push('open coast chain of ' + c.length + ' points (' + Math.round(s[0]) + ',' + Math.round(s[1]) + ' .. ' + Math.round(e[0]) + ',' + Math.round(e[1]) + ') not used: its closing chord crosses the world box or it does not wind land-left');
   }
   for (const r of rings) fillPoly(land, r, 1, W, H, ox, oy);
-  // 2. carve harbour water
-  const carve = F.water.map(w => w.pts).concat((OVR.carve || []).map(c => c.poly));
+  // 2. carve harbour water (+ the land strip OSM draws for a thin mole: the coast way runs out along one side and back along the other)
+  const stripLine = (st) => {
+    const w = F.coastWays.find(c => c.id === st.way);
+    if (!w) return null;
+    let line = w.pts.slice(st.from, st.to + 1);
+    if (st.mid) {                                                                         // centre line of the OSM land strip: halfway to the way's return side
+      const side = w.pts.slice(st.mid.from, st.mid.to + 1);
+      const near = (p) => {
+        let b = null, bd = 1e9;
+        for (let i = 0; i + 1 < side.length; i++) {
+          const ax = side[i][0], ay = side[i][1], dx = side[i + 1][0] - ax, dy = side[i + 1][1] - ay, L = dx * dx + dy * dy;
+          const t = L > 0 ? Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / L)) : 0, q = [ax + dx * t, ay + dy * t], d = hd(p, q);
+          if (d < bd) { bd = d; b = q; }
+        }
+        return { q: b, d: bd };
+      };
+      line = line.map(p => { const n = near(p); return n.d <= st.mid.maxGap ? [(p[0] + n.q[0]) / 2, (p[1] + n.q[1]) / 2] : p; });
+    }
+    return line;
+  };
+  const stripCarve = [];
+  for (const st of OVR.coastStrips || []) if (st.carve) { const line = stripLine(st); if (line) stripCarve.push(U.strip(line.slice(st.carve.from), st.carve.width, true)); }
+  const carve = F.water.map(w => w.pts).concat((OVR.carve || []).map(c => c.poly), stripCarve);
   for (const r of carve) fillPoly(land, r, 0, W, H, ox, oy);
   // 3. keep only sea-connected water (fills ponds, lakes, closed docks): seeds = border water + the override seeds
   const seeds = [];
@@ -404,9 +425,9 @@ function bake(F) {
   }
   // 6b. widened strips along source coast vertices (thin moles that the 1 m raster cannot hold, spec 5.1 step 4: >= 6 m)
   for (const st of OVR.coastStrips || []) {
-    const w = F.coastWays.find(c => c.id === st.way);
-    if (!w) { warn.push('strip ' + st.id + ': coast way ' + st.way + ' not in source'); continue; }
-    breakwaters.push({ id: st.id, kind: st.kind, name: st.name, style: st.style, poly: U.strip(w.pts.slice(st.from, st.to + 1), st.width, true).map(p => [r1(p[0]), r1(p[1])]) });
+    const line = stripLine(st);
+    if (!line) { warn.push('strip ' + st.id + ': coast way ' + st.way + ' not in source'); continue; }
+    breakwaters.push({ id: st.id, kind: st.kind, name: st.name, style: st.style, poly: U.strip(line, st.width, true).map(p => [r1(p[0]), r1(p[1])]) });
   }
   // 7. piers from the source. Club jetties (overrides.clubJetties) and the five marina pontoon systems (overrides.marinaPiers) get
   //    their game ids; every other pier keeps 'P<osm id>'. All keep the real OSM polygon.
