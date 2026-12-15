@@ -690,6 +690,11 @@
         "en": "Shallow, sheltered water between the beach and Svaneknoppen. Keep out of the swim zone!"
       },
       "anchors": {
+        "freeSpawn": {
+          "heading": 300,
+          "x": -28,
+          "y": -84
+        },
         "courseArea": {
           "r": 260,
           "x": 140,
@@ -1342,6 +1347,8 @@
   },
   "marinaPiersWhy": "the five main pontoon systems of Svanemoellehavnen keep the legacy ids M1-M5 (structure contract, hub grid): M1 = the long north-west spine, M2/M3 = the two arms (named M2/M3 in OSM), M4/M5 = the two comb pontoons named 02/01 in OSM. Every other marina pier keeps its P<osm id>.",
   "anchorNotes": {
+    "xmas.hide": "true map hub elves (tools/true-walk.js, 2026-12-15). rib (Pagaj-Per): (330,-230) -> (270,-120); at the old point the Sejlreden pin covered the elf at 390x844, 412x915, 1280x800 and 1440x900. race (Vimpel-Vilma): (4137,-1469) -> (2045,-1330), 150 m from poi.race (1900,-1500); the old point was 2.2 km out in the Sound, past the right edge of the landscape view. sea (Bølge-Bertil): (1010,-1558) -> (1985,-1030), in the Sound; the old point was above the top bar in the landscape view. At 1280x800 all ten hub elves are now on screen, tappable and apart from each other. On the phone view (412x915) only the club and rib elves lie in the default framing: the others sit 100-600 m outside it, and no point within 160 m of their spot is clear there (open question for Allan: widen the portrait framing or accept the pan).",
+    "bay.freeSpawn": "true map free-sail start (tools/true-walk.js, 2026-12-15): (-46,-64) was 1.6 m deep, which is less than the J70 draft 1.45 + 0.3 m; (-28,-84) is 2.8 m deep, 93 m from the shore, 27 m from the old point, same heading 300. freeSpawn is read only by sail.js free sailing.",
     "pier.mooringBuoys": "[0] Optimist buoy: ~25 m off the tips of the jetties A and C, ~14 m from the island breakwater. [1] H-boat buoy: H-boats normally lie on a mooring buoy inshore in the bay, ~28 m from the RIB jetty tip and >= 50 m from the shore, clear of every jetty. Both are provisional: depth in the club basin is the step-2 placeholder (1.6 m everywhere); step 5 re-authors depth and must keep >= 2.0 m at [1].",
     "pier.dockPlan": "Step 6 (dock): where each dock activity happens on the true map. Opti/Zest alongside and leave -> dinghy jetty A (A-R, A-L for the Zest so the two do not share a lane); H-boat alongside and the RIB berths -> RIB jetty C, R side (the L side is the solid branch); Zest box -> marina box row M5-L (comb pontoon 01, the innermost comb, south-facing; a GUESS row from the user's description of 2026-12-06), slot s=61.6, neighbours J70 and H-boat in the next slots; H-boat buoy -> mooringBuoys[1] (inshore); coach: slip, then the head of A. Wind angles were chosen so the straight approach from the open water is clear of every pier (tools/world-dock-shots.js shows each layout). Boat length vs face: A is 17.6 m (Zest 3.5 + two Optimists fit), C is 26.7 m (H-boat 8.3 + RIB 4.8 fit; the berth is near the tip, s=19.5, where the lane towards A is widest). Depth is still the placeholder 1.6 m; step 5 must give >= 2.0 m at C-R s=19.5 (H-boat, 1.3 m draft) and at mooringBuoys[1]. Titles/descriptions that named Langbroen / Optibroen / RIB-pontonen carry a 'text' override.",
     "club.jettyNames": "User answers of 2026-12-06: OSM pier 609539126 at (60,-19) is confirmed NOT the club's (it stays a generic solid scenery pier P609539126, no face, no berths). The names Jollebroen (A, dinghy jetty), RIB-broen (C, RIB jetty) and Badebroen (D, swim jetty, not the club's) are accepted for now. The J70s (box berths) lie inside the larger harbour, all the way inside, fairly close to the club house but on the other side: marina comb pontoon 01 (M5), south face (boxRow).",
@@ -1349,6 +1356,22 @@
     "hub.true": "true map hub pins (bug fix 2026-12-08): areaOff.pier / rules and events.xmas re-authored so no two pins overlap at 1440x900, 1280x720, 390x844 and 320x568 (the legacy offsets assumed the legacy poi layout; pier and school are only ~80 m apart on the true map). events.xmas = open water mid-bay (80,-400) between the Bugten pin and the school/RIB pins, clear of every pin, the top bar and the zoom column. The other hub tables (boats, deco, gulls, roads, xdeco...) are still the legacy placeholders."
   },
   "anchors": {
+    "xmas": {
+      "hide": {
+        "jetty": [-360, 120],
+        "harbour": [510, -110],
+        "school": [-604, -54],
+        "club": [69, 90],
+        "bay": [-443, -812],
+        "pier": [-453, -425],
+        "rib": [270, -120],
+        "race": [2045, -1330],
+        "sea": [1985, -1030],
+        "shed": [450, 30],
+        "rules": [300, -727],
+        "rescue": [-545, -560]
+      }
+    },
     "nav": {
       "channel": {
         "x0": 300,
