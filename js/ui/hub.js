@@ -1124,27 +1124,12 @@
     const s = state, vw = s.vp.clientWidth || root.innerWidth, vh = s.vp.clientHeight || root.innerHeight;
     const cover = Math.max(vw / PROJ.W, vh / PROJ.H);
     const old = s.min;
-    // true map, phone portrait: the box of every pin (map px, 90 css px margin) must fit between the top bar and the bottom
-    // card (260 css px together); where cover is too large for that, the minimum zoom drops so the first view holds all the pins
-    const portrait = vh > vw * 1.1;
-    let box = null;
-    if (portrait && KOS.World.variant === 'true') {
-      // pins keep their size on screen, so their 90 css px margin (the widest pin element is ~130 px) is 90 / scale map px: the scale and the margin are solved together
-      let sc = cover;
-      for (let i = 0; i < 3; i++) {
-        box = pinBox(90 / sc);
-        sc = Math.min(vw / (box.x1 - box.x0), (vh - 260) / (box.y1 - box.y0));
-      }
-      s.min = Math.min(cover, sc);
-    } else s.min = cover;
+    s.min = cover;
     s.max = Math.max(cover * 3.2, 1.6);
-    if (initial && box) {
-      // true map on a phone: the pins' box in the middle of the free band (40 css px above the screen's middle)
-      const sc = s.min;
-      centerOn((box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2 + 40 / sc, sc, true);
-    } else if (initial) {
+    if (initial) {
       // phones: zoom so the bay + channel fill the screen; desktop: show (nearly) the whole map
       // map-px framing: portrait shows the bay + club, landscape shows bay → Sound
+      const portrait = vh > vw * 1.1;
       const club = PROJ.p(KOS.World.poi.club.x, KOS.World.poi.club.y), race = PROJ.p(KOS.World.poi.race.x, KOS.World.poi.race.y), bay = PROJ.p(-600, -700);
       const school = PROJ.p(KOS.World.poi.school.x, KOS.World.poi.school.y), bayPin = PROJ.p(KOS.World.poi.bay.x, KOS.World.poi.bay.y);
       const nav = PROJ.p(KOS.World.poi.nav.x, KOS.World.poi.nav.y);
@@ -1201,20 +1186,9 @@
         if (best && (best.ax || best.ay)) { s.tx += best.ax; s.ty += best.ay; clamp(); apply(); }
       }
     } else {
-      s.s = s.s * (s.min / (old || s.min));
+      s.s = s.s * (cover / (old || cover));
       clamp(); apply();
     }
-  }
-  // the map-px box of every hub pin (anchor + offset), grown by M map px on each side
-  function pinBox(M) {
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    AREAS.forEach(a => {
-      const w = KOS.World.poi[a.anchor];
-      if (!w) return;
-      const q = PROJ.p(w.x, w.y), x = q[0] + a.off[0], y = q[1] + a.off[1];
-      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
-    });
-    return { x0: x0 - M, y0: y0 - M, x1: x1 + M, y1: y1 + M };
   }
   function zoomAt(f, cx, cy) {
     const s = state;
