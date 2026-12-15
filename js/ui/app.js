@@ -1695,6 +1695,7 @@
       '<section class="panel glass"><p class="lead">' + esc(t('app.credits.lead')) + '</p>' +
       '<p class="credit-author">' + esc(t('app.credits.idea')) + '</p><p class="credit-volunteer">' + esc(t('app.credits.volunteer')) + '</p></section>' +
       studioCredit() +
+      (KOS.World && KOS.World.variant === 'true' ? '<section class="panel glass credits-map"><h2>' + ico('map') + esc(t('app.credits.mapTitle')) + '</h2><p>' + esc(t('app.credits.mapBody')) + ' <a class="credit-link" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">' + esc(t('app.credits.mapLink')) + '</a>.</p></section>' : '') +
       '<section class="panel glass"><h2>' + ico('heart') + esc(t('app.credits.made')) + '</h2>' +
       '<ul class="credit-list"><li><b>' + esc(t('app.credits.club')) + '</b><span><a class="credit-link" href="https://kossejlsport.dk" target="_blank" rel="noopener">KØS Sejlsport</a> · Svaneknoppen</span></li>' +
       '<li><b>' + esc(t('app.credits.thanks')) + '</b><span>' + esc(t('app.credits.thanksWho')) + '</span></li></ul>' +
@@ -2004,6 +2005,7 @@
         thanks: 'Tak til', thanksWho: 'Alle trænere, forældre og sejlere i KØS',
         safetyTitle: 'Sejl sikkert', safety: 'Brug altid redningsvest. Sejl aldrig alene uden en træner i nærheden, og hold dig ude af sejlrenden og badezonerne.',
         coach: 'Vi ses på vandet!',
+        mapTitle: 'Kort', mapBody: 'Kortet over Svanemøllebugten bygger på data fra OpenStreetMap, © OpenStreetMap-bidragydere, licenseret under ODbL 1.0.', mapLink: 'OpenStreetMap-bidragydere',
       },
     },
   });
@@ -2093,6 +2095,7 @@
         thanks: 'Thanks to', thanksWho: 'All the coaches, parents and sailors at KØS',
         safetyTitle: 'Sail safe', safety: 'Always wear a life jacket. Never sail alone without a coach nearby, and stay out of the channel and swim zones.',
         coach: 'See you on the water!',
+        mapTitle: 'Map', mapBody: 'The map of Svanemøllebugten is built from OpenStreetMap data, © OpenStreetMap contributors, licensed under ODbL 1.0.', mapLink: 'OpenStreetMap contributors',
       },
     },
   });

@@ -228,6 +228,28 @@ async function topBars(browser) {
   await ctx.close();
 }
 
+// credits screen: the OpenStreetMap credit (link text in DA and EN) shows on the true map only
+async function creditsMap(browser) {
+  console.log('credits: map credit by variant and language');
+  for (const v of [{ q: '?world=true', on: true }, { q: '?world=legacy', on: false }]) {
+    const ctx = await browser.newContext({ viewport: { width: 393, height: 852 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
+    const page = await ctx.newPage();
+    const errs = [];
+    page.on('pageerror', e => errs.push(e.message));
+    await page.goto(INDEX + v.q);
+    await page.waitForFunction(() => window.KOS && KOS.App && KOS.modesReady);
+    for (const [lang, txt] of [['da', 'OpenStreetMap-bidragydere'], ['en', 'OpenStreetMap contributors']]) {
+      await page.evaluate(l => { KOS.Storage.saveSettings({ lang: l }); KOS.I18n.setLang && KOS.I18n.setLang(l); KOS.App.show('credits'); }, lang);
+      await page.waitForTimeout(300);
+      const got = await page.evaluate(() => { const a = document.querySelector('#screen-credits .credits-map a'); return { n: document.querySelectorAll('#screen-credits .credits-map').length, text: a ? a.textContent.trim() : '', href: a ? a.href : '' }; });
+      if (v.on) ok(got.n === 1 && got.text === txt && got.href.indexOf('openstreetmap.org/copyright') > 0, v.q + ' ' + lang + ': the OSM credit links "' + txt + '"');
+      else ok(got.n === 0, v.q + ' ' + lang + ': no map credit on the legacy map');
+    }
+    ok(!errs.length, v.q + ': no page errors (' + errs.slice(0, 2).join(' | ') + ')');
+    await ctx.close();
+  }
+}
+
 (async () => {
   const browser = await chromium.launch({ headless: true, channel: 'chrome' });
   try {
@@ -237,6 +259,7 @@ async function topBars(browser) {
     await bigScreens(browser);
     await settingsScreen(browser);
     await topBars(browser);
+    await creditsMap(browser);
   } finally { await browser.close(); }
   console.log(fails ? '\n' + fails + ' FAILED' : '\nall ok');
   process.exit(fails ? 1 : 0);
