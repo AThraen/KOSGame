@@ -11,7 +11,7 @@ function lowHull(B, L, h) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
   return g;
 }
-/** Hull, a thin mast, a boom and the sails (the main; a jib when spec.hasJib; a four-point sprit sail when spec.sprit) for far AI boats. The lit hull has a pointed bow and a freeboard and keeps the full model's hull colour, so nothing pops at the switch. About 50 triangles.
+/** Hull, a thin mast, a boom and the sails (the main; a jib when spec.hasJib; a four-point sprit sail when spec.sprit) for far AI boats. The lit hull has a pointed bow and a freeboard and keeps the full model's hull colour, so nothing pops at the switch. About 40 triangles (38 to 39 in the node test).
  * spec = { L, B, color, sailH, sailLen, mastZ, hullH, hasJib, sprit }. userData.pivot rotates with the boom; userData.setBoom(angle) turns the main and swings the jib's clew a smaller angle the same way (the boats call it every frame). */
 export function lowModel(spec) {
   const g = new THREE.Group(), hh = spec.hullH || 0.3, y0 = hh + 0.05, H = spec.sailH, SL = spec.sailLen;
