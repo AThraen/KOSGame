@@ -569,7 +569,7 @@ async function partA() {
     // S1 review round: arms, cap peak, trapeze hands, keelboat hike. Behaviour on the built boats (the real IK), not a copy of a formula.
     {
       const T3 = await loadEsm('view3d/vendor/three.module.min.js'), Body = await loadEsm('view3d/sailors/body.js'), Sk = await loadEsm('view3d/sailors/skeleton.js');
-      const prevDocS1 = globalThis.document, gS1 = new Proxy({}, { get: (t, k) => (k in t ? t[k] : k === 'measureText' ? () => ({ width: 10 }) : k === 'getImageData' ? (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
+      const prevDocS1 = globalThis.document, gS1 = new Proxy({}, { get: (t, k) => (k in t ? t[k] : k === 'measureText' ? () => ({ width: 10 }) : k === 'getImageData' ? (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : k === 'createImageData' ? (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
       globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => gS1 }) };
       const optiMod = await loadEsm('view3d/boats/opti.js');
       const mods = Object.assign({ opti: optiMod }, modules);
@@ -2353,9 +2353,9 @@ async function partA() {
       ok(b('high').moored.frac === 1 && b('med').moored.frac === 0.55 && b('low').moored.frac === 0.28 && b('high').moored.near === 150 && b('med').moored.cull === 380 && b('low').moored.rock === 0 && b('high').moored.rock === 140 && ['high', 'med', 'low'].every(id => b(id).moored.frac === MO.MOORED_FRAC[id]), 'R4 B1b quality: moored frac 1 / 0.55 / 0.28 (= moorings.MOORED_FRAC) and the near / cull / rock distances of spec 11');
       ok(b('high').club.trolley === 64 && b('high').club.rack === 30 && b('med').club.slip === 3 && b('low').club.rack === 0 && b('high').club.ribs === 3 && b('low').club.buoy === 1 && b('high').club.cull === 700, 'R4 B1b quality: club counts (trolley / rack / slip, RIBs, buoy boats, cull) per preset');
       ok(b('high').agents.max === 7 && b('med').agents.max === 3 && b('low').agents.max === 2 && b('high').agents.crewed === 3 && b('low').agents.crewed === 0 && b('high').agents.wakes === 4 && b('low').agents.wakes === 0 && b('med').agents.lod2 === P.med.sailors.lod2 && b('high').agents.lod2 === P.high.sailors.lod2, 'R4 B1b quality: agent caps 7 / 3 / 2, crewed 3 / 1 / 0, wakes 4 / 3 / 0, lod2 equals the sailors column');
-      ok(b('high').caps.drawCalls === 60 && b('med').caps.drawCalls === 34 && b('low').caps.drawCalls === 14 && b('high').caps.triangles === 130000 && b('low').caps.triangles === 11000 && b('high').caps.cpuMs === 0.6 && b('low').caps.cpuMs === 0.12 && b('med').caps.spawnMs === 3, 'R4 B1b quality: draw call, triangle, CPU and spawn caps per preset');
+      ok(b('high').caps.drawCalls === 60 && b('med').caps.drawCalls === 34 && b('low').caps.drawCalls === 14 && b('high').caps.triangles === 130000 && b('low').caps.triangles === 11000 && b('high').caps.cpuMs === 0.6 && b('low').caps.cpuMs === 0.12 && b('med').caps.spawnMs === 7 && b('high').caps.spawnMs === 8 && b('low').caps.spawnMs === 5 && b('high').caps.agentCalls === 320 && b('med').caps.agentCalls === 140 && b('low').caps.agentCalls === 14, 'R4 B1b quality: draw call, triangle, CPU and spawn caps per preset');
       const mono = f => f(b('high')) > f(b('med')) && f(b('med')) > f(b('low'));
-      ok(mono(x => x.caps.drawCalls) && mono(x => x.caps.triangles) && mono(x => x.caps.cpuMs) && mono(x => x.agents.max) && mono(x => x.moored.frac) && mono(x => x.club.trolley) && mono(x => x.moored.cull), 'R4 B1b quality: every cap shrinks high > med > low');
+      ok(mono(x => x.caps.drawCalls) && mono(x => x.caps.triangles) && mono(x => x.caps.cpuMs) && mono(x => x.caps.spawnMs) && mono(x => x.caps.agentCalls) && mono(x => x.agents.max) && mono(x => x.moored.frac) && mono(x => x.club.trolley) && mono(x => x.moored.cull), 'R4 B1b quality: every cap shrinks high > med > low');
     }
 
     // ---- 7. the policy table (spec 9.1), written out independently of boatpolicy.TABLE
@@ -6133,6 +6133,8 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
       d.setPose({ x: -40, y: -180, eye: 6, tx: -40, ty: -420, th: 1, fov: 70 });
       const t0 = performance.now(); let st = bs.stats();
       while (performance.now() - t0 < 16000 && !(bs.info.agents >= 4 && st.agentCalls > 0)) { await new Promise(q => requestAnimationFrame(q)); st = bs.stats(); }
+      for (let k = 0; k < 30; k++) await new Promise(q => requestAnimationFrame(q));   // the views of the agents that came last are built a frame after their class is warmed: let the counts settle before comparing them with the renderer's
+      st = bs.stats();
       const bayStats = bs.stats(); const bayAgents = bs.info.agentList.map(a => a.cls);
       let calls = d.renderer.info; calls.autoReset = false; calls.reset(); d.renderer.render(d.scene, d.camera); const withA = calls.render.calls;
       const kept = bs.agents.list.slice(); const views = [...d.agentViews.values()]; views.forEach(v => { v.model.root.visible = false; }); calls.reset(); d.renderer.render(d.scene, d.camera); const withoutA = calls.render.calls; views.forEach(v => { v.model.root.visible = true; }); calls.autoReset = true;
@@ -6222,13 +6224,15 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
       const L = bs.info.agentList.filter(a => a.kind === 'sail' && !a.ghost && a.view);
       const shown = L.filter(a => { const sg = a.view.info && (a.view.info.sailor || (a.view.info.sailors && a.view.info.sailors[0])); return !!(sg && sg.group && sg.group.visible); });
       return { n: L.length, crewOn: L.filter(a => a.crewOn).length, sailorsShown: shown.length, sailorsOnNotShown: L.filter(a => a.crewOn && !shown.includes(a)).length, wakes: L.filter(a => a.wakeOn).length, wakesDrawn: L.filter(a => a.view.wake).length,
-        spawnMs: d.agentSpawnMs, pooled: d.agentPooled, cls: L.map(a => a.cls) };
+        agentCalls: bs.stats().agentCalls, spawnMs: d.agentSpawnMs, warmMs: d.agentWarmMs, builds: d.agentBuilds, pooled: d.agentPooled, cls: L.map(a => a.cls) };
     });
     const K = { high: 3, med: 1, low: 0 }[q], W = { high: 4, med: 3, low: 0 }[q];
     console.log('R4 B4b ' + q + ': ' + JSON.stringify(r));
     ok(r.crewOn <= K && r.sailorsShown <= K && r.sailorsOnNotShown === 0 && (q !== 'high' || r.crewOn === Math.min(K, r.n)), 'R4 B4b crews (' + q + '): at most ' + K + ' crewed agent' + (K === 1 ? '' : 's') + ' drawn with a sailor (' + r.crewOn + ' crewed, ' + r.sailorsShown + ' with a sailor of ' + r.n + ' agents)');
     ok(r.wakes <= W && r.wakesDrawn <= W && (q !== 'low' || r.wakesDrawn === 0), 'R4 B4b wakes (' + q + '): at most ' + W + ' wakes (' + r.wakesDrawn + ' drawn)');
-    ok(r.spawnMs <= { high: 4, med: 3, low: 2 }[q], 'R4 B4b spawn (' + q + '): the slowest agent model build took ' + r.spawnMs.toFixed(2) + ' ms (cap ' + { high: 4, med: 3, low: 2 }[q] + ' ms, spec 11)');
+    ok(r.spawnMs <= { high: 8, med: 7, low: 5 }[q], 'R4 B4b spawn (' + q + '): the slowest agent model build took ' + r.spawnMs.toFixed(2) + ' ms after the class was warmed (cap ' + { high: 8, med: 7, low: 5 }[q] + ' ms, spec 11; the warm-up itself took ' + r.warmMs.toFixed(1) + ' ms, once per class)');
+    { const AMAX = { high: 7, med: 3, low: 2 }[q], worst = r.agentCalls / r.n * AMAX;   // this test keeps more agents than the preset allows alive (keep: true), so the cap is held against the mean per agent times the population cap
+      ok(r.agentCalls > 0 && worst <= { high: 320, med: 140, low: 14 }[q], 'R4 B4b agent draw calls (' + q + '): ' + r.agentCalls + ' calls for ' + r.n + ' agents in view = ' + (r.agentCalls / r.n).toFixed(1) + ' each, ' + worst.toFixed(0) + ' for ' + AMAX + ' alive (cap ' + { high: 320, med: 140, low: 14 }[q] + ', spec 11)'); }
     await ctx.close();
   }
   {

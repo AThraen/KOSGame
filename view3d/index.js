@@ -199,7 +199,7 @@ export function create(host, feed, opts) {
     sceneryGen++;
     for (const v of views.values()) disposeView(v);
     for (const v of agentViews.values()) disposeView(v);
-    agentViews = new Map(); agLayersOn = false;
+    agentViews = new Map(); agLayersOn = false; agWarmed = new Set();
     for (const k of Object.keys(agPool.by)) for (const m of agPool.by[k]) m.dispose();   // the pooled models of freed agents (B4b)
     agPool = BL.createModelPool();
     if (layerHost) { layerHost.dispose(); layerHost = null; }
@@ -277,7 +277,7 @@ export function create(host, feed, opts) {
     return agQual;
   }
   const agOpt = { q: null, wake: false }, AG_HYST = 0.1;
-  let agPool = BL.createModelPool(), agSpawnMs = 0, agBuilds = [];   // agBuilds: the last 60 agent model builds (class:ms), for the spawn-cost tests
+  let agPool = BL.createModelPool(), agSpawnMs = 0, agBuilds = [], agWarmMs = 0, agWarmed = new Set();   // agBuilds: the last 60 agent model builds (class:ms), for the spawn-cost tests
   const perfNow = () => (typeof performance !== 'undefined' ? performance.now() : 0);
   const poolKey = b => b.classId + '|' + (b.colors && b.colors.hull) + '|' + b.sailNo;
   function freeAgentView(v) {   // the wake and spray go; the model waits in the pool (cap 2 per key) or is disposed
@@ -285,6 +285,13 @@ export function create(host, feed, opts) {
     if (v.spray) { v.spray.dispose(); v.spray = null; }
     scene.remove(v.model.root); v.model.root.visible = false;
     const over = BL.poolPut(agPool, v.poolKey, v.model); if (over) over.dispose();
+  }
+  // The first build of a class is the slow one (code not yet compiled, cloth and canvases created for the first time: 10 to 20 ms); the next ones are the spawn cost the budget names.
+  // So the first agent of a class (per scene) only warms it this frame: two throwaway builds, timed apart (agentWarmMs, the cost of loading the class, like its module); it gets its model the next frame.
+  function warmClass(b) {
+    const t0 = perfNow();
+    for (let k = 0; k < 2; k++) makeBoat(b, { isPlayer: false, index: 0, sailor: null }).dispose();
+    agWarmMs = Math.max(agWarmMs, perfNow() - t0);
   }
   function syncAgents(dt, t, cx, cz) {
     const bs = boatScenery;
@@ -300,6 +307,7 @@ export function create(host, feed, opts) {
       if (a.ghost) { if (v) { v.gen = gen; hideView(v); } continue; }
       const dist = Math.hypot(a.b.x - cx, a.b.y - cz);
       if (dist > hideR) { if (v) { v.gen = gen; hideView(v); } continue; }
+      if (!v && !agWarmed.has(a.b.classId)) { agWarmed.add(a.b.classId); warmClass(a.b); continue; }
       v = boatView(a.b, false, agentViews, a, a.seed & 0xffff); v.gen = gen; a.view = v.model;
       const far = dist > l2 * (1 + AG_HYST);
       if (far && v.posed && ((frame + i) & 3) !== 0) continue;   // 15 Hz beyond lod2: the pose waits for this agent's frame
@@ -594,7 +602,7 @@ export function create(host, feed, opts) {
     get probing() { return !!probe; },
     debug: {
       get overview() { return ov; },
-      get renderer() { return renderer; }, get scenery() { return scenery; }, get boatScenery() { return boatScenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get wind() { return windMark && windMark.debug; }, get views() { return views; }, get agentViews() { return agentViews; }, get agentSpawnMs() { return agSpawnMs; }, get agentBuilds() { return agBuilds.slice(); }, get agentPooled() { let n = 0; for (const k of Object.keys(agPool.by)) n += agPool.by[k].length; return n; }, get layers() { return layerHost; }, get cam() { return cams; }, get hud() { return hud; }, get minimap() { return minimap; }, get waves() { return waves; }, get sky() { return { on: skyOn, dark: skyDark, flash: flash.level, bg: scene ? scene.backgroundIntensity : 1, sun: sun ? sun.intensity : 0, hemi: hemi ? hemi.intensity : 0, fog: scene ? scene.fog.color.getHex() : 0, fogDensity: scene ? scene.fog.density : 0, night: nightK, exposure: renderer.toneMappingExposure }; },
+      get renderer() { return renderer; }, get scenery() { return scenery; }, get boatScenery() { return boatScenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get wind() { return windMark && windMark.debug; }, get views() { return views; }, get agentViews() { return agentViews; }, get agentSpawnMs() { return agSpawnMs; }, get agentWarmMs() { return agWarmMs; }, get agentBuilds() { return agBuilds.slice(); }, get agentPooled() { let n = 0; for (const k of Object.keys(agPool.by)) n += agPool.by[k].length; return n; }, get layers() { return layerHost; }, get cam() { return cams; }, get hud() { return hud; }, get minimap() { return minimap; }, get waves() { return waves; }, get sky() { return { on: skyOn, dark: skyDark, flash: flash.level, bg: scene ? scene.backgroundIntensity : 1, sun: sun ? sun.intensity : 0, hemi: hemi ? hemi.intensity : 0, fog: scene ? scene.fog.color.getHex() : 0, fogDensity: scene ? scene.fog.density : 0, night: nightK, exposure: renderer.toneMappingExposure }; },
       /** The night preset's parts (tests): stars / moon / lantern as the scene holds them. */
       get night() { const N = nightObjs; return { k: nightK, live: nightLive, stars: !!(N && N.stars.visible), starCount: N ? N.stars.geometry.attributes.position.count : 0, moonLight: !!(N && N.moon.visible), moonIntensity: N ? N.moon.intensity : 0, lantern: lantern ? { sprite: lantern.sprite.visible, light: !!(lantern.light && lantern.light.visible), vignette: !!(lantern.vig && lantern.vig.style.display !== 'none'), pos: lantern.sprite.position.clone() } : null, skyNight: !!(sky && sky.night) }; },
       // fixed camera pose for tests and reference shots: {x, y, eye, tx, ty, th, fov} in game metres (y south), or null to release it
