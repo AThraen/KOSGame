@@ -178,10 +178,14 @@ const ok = (c, msg) => { if (!c) { fails++; console.error('FAIL ' + msg); } else
       const ctx = await phoneCtx(412, 915);
       const page = await open(ctx, URL3);
       await play(page, '29er', {});
-      const r = await page.evaluate(() => { const q = s => document.querySelector(s).getBoundingClientRect(); const ex = q('.kc-extra'), sp = q('.kc-spi'), sh = q('.kc-sheet'), hk = document.querySelector('.kc-hike') ? q('.kc-hike') : null; return { ex, sp, sh, hk, w: innerWidth }; });
+      // ✓ is not a rail button on a phone until the goals are met, and the 3D round button is hidden in portrait: then SPI is the rail's top button
+      const r = await page.evaluate(() => { const q = s => document.querySelector(s).getBoundingClientRect(); const vis = [...document.querySelectorAll('.kc-extra')].map(e => e.getBoundingClientRect()).find(b => b.width > 0);
+        const sp = q('.kc-spi'), sh = q('.kc-sheet'), hk = document.querySelector('.kc-hike') ? q('.kc-hike') : null; return { ex: vis || null, sp, sh, hk, w: innerWidth }; });
       const cx = x => (x.left + x.right) / 2;
-      ok(Math.abs(cx(r.ex) - cx(r.sp)) < 2 && r.ex.bottom <= r.sp.top + 1 && r.sp.bottom <= r.sh.top + 40, 'the rail: the extra button stands above SPI in one column (x ' + cx(r.ex).toFixed(0) + ' / ' + cx(r.sp).toFixed(0) + ')');
-      ok(r.ex.right > r.w - 90 && cx(r.ex) > r.w * 0.8, 'the rail sits at the right edge, above the sheet column');
+      const top = r.ex || r.sp;
+      ok(r.ex ? Math.abs(cx(r.ex) - cx(r.sp)) < 2 && r.ex.bottom <= r.sp.top + 1 && r.sp.bottom <= r.sh.top + 40 : r.sp.bottom <= r.sh.top + 40,
+        'the rail: ' + (r.ex ? 'the extra button stands above SPI in one column' : 'SPI stands above the sheet (no extra button shows in free sail)') + ' (x ' + cx(top).toFixed(0) + ' / ' + cx(r.sp).toFixed(0) + ')');
+      ok(top.right > r.w - 90 && cx(top) > r.w * 0.8, 'the rail sits at the right edge, above the sheet column');
       await ctx.close();
     }
     {
@@ -208,6 +212,16 @@ const ok = (c, msg) => { if (!c) { fails++; console.error('FAIL ' + msg); } else
       const hk = await centre('.kc-hike'), sp = await centre('.kc-spi');
       ok(!!hk && !!sp, mode + ': the H-boat at assist normal has HÆNG UD and SPI buttons (hike ' + !!hk + ', spi ' + !!sp + ')');
       if (hk && sp) {
+        // SPI is a smart-rail button: calm reach at assist normal -> hidden (keeps its box, takes no taps). A tap there does nothing.
+        const spiOff = await page.evaluate(() => document.querySelector('.kc-spi').classList.contains('kc-smart-off'));
+        if (spiOff) {
+          const before = (await st()).spi;
+          await page.touchscreen.tap(sp.x, sp.y); await page.waitForTimeout(250);
+          ok((await st()).spi === before, mode + ': a hidden SPI (smart rail) takes no tap');
+        }
+        // teaching shows SPI for the touch checks below (the smart rail re-evaluates 4 times a second)
+        await page.evaluate(() => KOS.App.run.inst.ctrl.highlight('spi', true)); await page.waitForTimeout(400);
+        const sp2 = await centre('.kc-spi');
         ok(await hit('.kc-hike') && await hit('.kc-spi'), mode + ': elementFromPoint at the centre of HÆNG UD and SPI is the button itself (the rail does not swallow touches)');
         const h0 = (await st()).hike;
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: hk.x, y: hk.y, id: 1 }] });
@@ -217,11 +231,12 @@ const ok = (c, msg) => { if (!c) { fails++; console.error('FAIL ' + msg); } else
         ok(h1 > h0 + 0.3 && on, mode + ': holding HÆNG UD raises state.hike (' + h0.toFixed(2) + ' -> ' + h1.toFixed(2) + ')');
         await page.waitForTimeout(500);
         const s0 = (await st()).spi;
-        await page.touchscreen.tap(sp.x, sp.y); await page.waitForTimeout(250);
+        await page.touchscreen.tap(sp2.x, sp2.y); await page.waitForTimeout(250);
         const s1 = (await st()).spi;
-        await page.touchscreen.tap(sp.x, sp.y); await page.waitForTimeout(250);
+        await page.touchscreen.tap(sp2.x, sp2.y); await page.waitForTimeout(250);
         const s2 = (await st()).spi;
         ok(s1 === !s0 && s2 === s0, mode + ': tapping SPI toggles state.spinnaker (' + s0 + ' -> ' + s1 + ' -> ' + s2 + ')');
+        await page.evaluate(() => KOS.App.run.inst.ctrl.highlight('spi', false));
       }
       await ctx.close();
     }
