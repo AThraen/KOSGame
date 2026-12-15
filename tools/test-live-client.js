@@ -207,9 +207,9 @@ async function main() {
   ok(Math.max.apply(null, ns) - Math.min.apply(null, ns) <= 1, 'the shared start clock agrees within a second (' + ns.map(x => x.toFixed(1)).join(',') + ')');
   const errs = host.page.errs.concat(c1.page.errs, c2.page.errs);
   ok(errs.length === 0, 'no errors on any page (' + errs.join(' | ') + ')');
-  // map guard (lobby.js worldHold): a race is sailed on one map. The server keeps only the fields it knows, so this room carries no cfg.world
-  // and counts as legacy (an older client): a joiner on the true map is held before the race, in DA and EN, and the button reloads the same
-  // invite link with ?world=legacy. Same-map races are checked with the field once the server forwards cfg.world (see the report).
+  // map guard (lobby.js worldHold): a race is sailed on one map. The server keeps cfg.world (protocol.js sanitizeCfg), so this legacy host's
+  // room counts as legacy: a joiner on the true map is held before the race, in DA and EN, and the button reloads the same
+  // invite link with ?world=legacy.
   console.log('-- map guard: a joiner on the other map is held, and the button reloads the same invite link on the race map');
   // its own room (section 4's race has started by now): a legacy host on this page, the joiner on ?world=true
   const mh = await newPage('area=race', 'Vært Kort');
@@ -250,6 +250,29 @@ async function main() {
   ok(await mgEn.page.evaluate(() => KOS.World.variant === 'legacy'), 'the joiner is in the room on the race map');
   ok(mgEn.page.errs.length === 0, 'no page errors after the reload (' + mgEn.page.errs.slice(0, 2).join(' | ') + ')');
   await mgEn.ctx.close(); await mh.ctx.close();
+  // same map: a true host's room carries cfg.world = 'true'. A true joiner is let in; a legacy joiner on that room is held.
+  console.log('-- map guard: a true joiner on a true host joins, a legacy joiner is held');
+  const tH = await newPage('area=race', 'Vært True', { world: 'true' });
+  await tH.page.waitForSelector('.live-card', { timeout: 8000 });
+  await tH.page.click('.live-card');
+  await waitView(tH.page, 'entry');
+  await clickAct(tH.page, 'host');
+  await waitView(tH.page, 'setup');
+  await clickAct(tH.page, 'create');
+  await waitView(tH.page, 'room');
+  const tHHash = (await tH.page.evaluate(() => document.getElementById('live-link').textContent)).split('#')[1];
+  const tJ = await newPage(tHHash, 'Ulla True', { world: 'true' });
+  await waitView(tJ.page, 'join');
+  await clickAct(tJ.page, 'join');
+  await waitView(tJ.page, 'room', 20000);
+  ok(await tJ.page.evaluate(() => KOS.World.variant === 'true'), 'a true joiner is let into the true-map room');
+  ok(tJ.page.errs.length === 0, 'no page errors for the true joiner (' + tJ.page.errs.slice(0, 2).join(' | ') + ')');
+  const tL = await newPage(tHHash, 'Ulla Legacy', { world: 'legacy' });
+  await waitView(tL.page, 'join');
+  await clickAct(tL.page, 'join');
+  await waitView(tL.page, 'msg');
+  ok(/stiliserede kort/.test(await mgTxt(tL.page)), 'a legacy joiner on the true-map room is held and told the race map');
+  await tL.ctx.close(); await tJ.ctx.close(); await tH.ctx.close();
   await host.ctx.close(); await c1.ctx.close(); await c2.ctx.close();
 
   // ---------------------------------------------------------------- 5. "Kun vært"
