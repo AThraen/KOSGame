@@ -583,14 +583,14 @@ export function spawnPoint(spec, env, out) {
   return false;
 }
 
-/** Why an agent should be freed (a reason string) or null: too far (preset despawn radius), age > 600 s, stuck / ghost for > 2 s, region inactive > 10 s, the population shrank (index >= cap). */
+/** Why an agent should be freed (a reason string) or null: too far (preset despawn radius), age > 600 s, stuck / ghost for > 2 s, region inactive > 10 s, the population shrank (index >= cap). A kept agent (a test or tool hook, `keep`) is exempt from the last two: its owner removes it. */
 export function shouldDespawn(a, env, presetId, index, cap) {
   const cam = env.camera;
   if (a.ghost && (a.ghostT > GHOST_FREE_T || a.ghostWhy === 'stuck')) return 'ghost';
   if (a.ghost) return null;
   if (Math.hypot(a.b.x - cam.x, a.b.y - cam.y) > (DESPAWN_R[presetId] || DESPAWN_R.low)) return 'far';
   if (a.age > MAX_AGE) return 'age';
-  if (a.inactiveT > INACTIVE_T) return 'inactive';
+  if (a.inactiveT > INACTIVE_T && !a.keep) return 'inactive';
   if (cap !== undefined && index >= cap && !a.keep) return 'shrink';
   return null;
 }

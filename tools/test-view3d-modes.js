@@ -298,7 +298,7 @@ async function partA() {
       vo.update(bo, 0.016, ctx({ isPlayer: false, quality: { aiDetail: 'low' } }));
       ok(vo.lod === true && vo.root.children.some(c => c.visible && c.userData.pivot), id + ' low detail: the low model is shown for AI at the low preset');
       let tris = 0; vo.root.children.find(c => c.userData.pivot).traverse(o => { if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
-      ok(tris < 60, id + " low model: " + tris + " triangles (< 60)");
+      ok(tris < 60, id + ' low model: ' + tris + ' triangles (< 60)');
       vo.setHull('#ff0000'); vo.setSailNo('DEN 99');
       vo.dispose(); other.dispose(); vc.dispose(); v.dispose();
       ok(true, id + ': setHull, setSailNo and dispose run');
@@ -3392,10 +3392,13 @@ async function partA() {
       { const a0 = bs.info.agentList[0], g = new T.Group(); for (let k = 0; k < 2; k++) g.add(new T.Mesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial())); const before = bs.stats(); a0.view = { root: g };
         const after = bs.stats(); ok(after.agentCalls === 2 && after.agentTriangles === 24 && after.drawCalls === before.drawCalls + 2 && after.agents === bs.info.agents, 'R4 B4a agents: the agents\' model meshes count in stats() draw calls and triangles (' + after.agentCalls + ' calls, ' + after.agentTriangles + ' triangles)'); a0.view = null; }
       // despawn: the camera leaves for the marina basin: the region goes inactive and the agents are freed after 10 s
-      const basin = { x: 90, y: 6, z: 345 };
+      const basin = { x: 90, y: 6, z: 345 }, spot = bs.info.agentList.find(a => a.kind === 'sail' && !a.ghost) || { b: { x: -20, y: -60, heading: 0.5 } };
       step(bs, basin, feed, 30 * 8); const still = bs.info.agents; step(bs, basin, feed, 30 * 6);
       ok(still > 0 && bs.info.agents === 0 && bs.agents.vessels.length === 0, 'R4 B4a agents: with the camera in the marina basin no region is active; the agents leave after 10 s (' + still + ' at 8 s, ' + bs.info.agents + ' at 14 s)');
       step(bs, basin, feed, 60); ok(bs.info.agents === 0, 'R4 B4a agents: and none is spawned while the camera stays in the basin');
+      // a kept agent (a tool hook: boatscenery spawnAgent with keep) outlives the inactive-region rule, an ordinary one does not
+      const kp = bs.spawnAgent({ classId: 'opti', region: 'bay', x: spot.b.x, y: spot.b.y, heading: spot.b.heading, keep: true }), kpBefore = bs.agents.list.length;
+      step(bs, basin, feed, 30 * 14); ok(bs.agents.list.includes(kp) && bs.agents.list.length === kpBefore && kp.ghostWhy !== 'stuck', 'R4 B4a agents: a kept agent stays in the basin after 14 s (inactive ' + kp.inactiveT.toFixed(1) + ' s, ghost ' + (kp.ghost ? kp.ghostWhy : 'no') + ')');
       bs.dispose(); bs.dispose(); ok(bs.info.agentList.length === 0, 'R4 B4a agents: dispose twice is safe and frees the lists');
     }
     // 2. the Sound: motor and fishing boats are vessels (elements with L, B, kind, colour, the same object as the agent's b), sailing classes wait for their model

@@ -522,7 +522,7 @@ function build(o, warn) {
     if (a && a.keep) ag.keep = true;
     addAgent(ag); return ag;
   }
-  /** Tests and tools: an Optimist training group (a leader and nFollow followers, 1-2) through the same path as the automatic spawn; keep: the agents skip the cap shrink. */
+  /** Tests and tools: an Optimist training group (a leader and nFollow followers, 1-2) through the same path as the automatic spawn; keep: the agents skip the cap shrink and the inactive-region rule. */
   function spawnGroup(a, nFollow) {
     const grp = BL.createGroup(Object.assign({ n: nextN, classId: 'opti', region: 'bay' }, a), nFollow || 1);
     nextN += grp.length;
