@@ -281,10 +281,10 @@ function trueHarbourChecks(W, KOS, T) {
   // authored for the true map since the placeholders: pier.mooringBuoys / dockPlan (steps 4, 6), bay.courseArea / playArea / schoolCentre / freeSpawn and the global nav table (sea-start fixes, see section 3e) and the hub elf spots xmas.hide
   const SKIP = { pier: ['mooringBuoys', 'dockPlan'], bay: ['courseArea', 'playArea', 'schoolCentre', 'freeSpawn'] };
   const noAuth = (id) => { const a = Object.assign({}, W.get(id).anchors); for (const k of SKIP[id] || []) delete a[k]; return canon([a, W.get(id).tune]); };
-  const noNav = () => { const a = JSON.parse(JSON.stringify(W.anchors)); delete a.nav; delete a.rib; delete a.hub.areaOff.pier; delete a.hub.areaOff.rules; delete a.hub.events.xmas; delete a.xmas; return canon(a); }; // + the hub pins re-authored for the true map (pier / rules offsets, events.xmas) and the hub elf spots (xmas.hide)
+  const noNav = () => { const a = JSON.parse(JSON.stringify(W.anchors)); delete a.nav; delete a.rib; delete a.hub.areaOff.pier; delete a.hub.areaOff.rules; delete a.hub.events.xmas; delete a.hub.boats; delete a.hub.roads; delete a.xmas; return canon(a); }; // + the hub pins re-authored for the true map (pier / rules offsets, events.xmas) and the hub elf spots (xmas.hide)
   const truNoB = {}; for (const id of W.ids) truNoB[id] = SKIP[id] ? noAuth(id) : tru[id]; const truG = noNav();
   W.use('legacy'); const legNoB = {}; for (const id of W.ids) legNoB[id] = SKIP[id] ? noAuth(id) : leg[id]; const legG = noNav();
-  ok(legG === truG && W.ids.every(id => legNoB[id] === truNoB[id]), 'true variant carries the legacy anchors/tune as placeholders (until the true values are authored; step 4 re-authored pier.mooringBuoys, step 6 pier.dockPlan, the sea-start fixes bay.courseArea/playArea/schoolCentre/freeSpawn, nav, the hub pier / rules / xmas pins and the xmas.hide elf spots, rib.coach)');
+  ok(legG === truG && W.ids.every(id => legNoB[id] === truNoB[id]), 'true variant carries the legacy anchors/tune as placeholders (until the true values are authored; step 4 re-authored pier.mooringBuoys, step 6 pier.dockPlan, the sea-start fixes bay.courseArea/playArea/schoolCentre/freeSpawn, nav, the hub pier / rules / xmas pins the xmas.hide elf spots, hub.boats / hub.roads, rib.coach)');
   W.use('true'); ok(canon(W.get('pier').anchors.mooringBuoys) !== canon([{ x: -30, y: -50 }, { x: -60, y: -40 }]), 'true mooring buoys differ from the legacy ones'); W.use('legacy');
   W.use('legacy');
 }
@@ -392,6 +392,15 @@ function trueHarbourChecks(W, KOS, T) {
   ok(inB(bay, SC.x, SC.y, 60) && ring(bay, SC, 200, 1.2), 'true bay.schoolCentre: inside the bay bounds, all water within 200 m (every school lesson spans < ~170 m)');
   ok(ring(bay, CA, CA.r, 1.2) && inB(bay, CA.x - CA.r, CA.y - CA.r, 0) && inB(bay, CA.x + CA.r, CA.y + CA.r, 0), 'true bay.courseArea: an all-water circle inside the bay bounds');
   ok(PA.x0 >= bay.bounds.x0 && PA.x1 <= bay.bounds.x1 && PA.y0 >= bay.bounds.y0 && PA.y1 <= bay.bounds.y1, 'true bay.playArea lies inside the bay bounds');
+  { // the hub's decorative boats sail on water all the way (Catmull-Rom through the route points, like js/ui/hub.js smoothPath)
+    const B = W.anchor('global', 'hub.boats'), G = W.global, dry = [G.coast].concat(G.islands || []), o = B.opti, a = o.rot * Math.PI / 180, opti = [];
+    for (let i = 0; i < o.n; i++) { const t = i / o.n * 2 * Math.PI, x = Math.cos(t) * o.rx, y = Math.sin(t) * o.ry; opti.push([o.cx + x * Math.cos(a) - y * Math.sin(a), o.cy + x * Math.sin(a) + y * Math.cos(a)]); }
+    for (const [id, P] of [['opti', opti]].concat(['sail1', 'rib', 'harbour', 'race', 'sound'].map(k => [k, B[k].map(p => Array.isArray(p) ? p : [W.chanX(p.cy) + p.dx, p.cy])]))) {
+      let bad = 0; const n = P.length, g = i => P[(i + n) % n];
+      for (let i = 0; i < n; i++) for (let k = 0; k < 20; k++) { const t = k / 20, c = [0, 1].map(d => { const p0 = g(i - 1)[d], p1 = g(i)[d], p2 = g(i + 1)[d], p3 = g(i + 2)[d]; return 0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t); }); if (dry.some(r => W.util.pointInPoly(c[0], c[1], r))) bad++; }
+      ok(bad === 0, 'true hub: the ' + id + ' boats stay on water (' + bad + ' of ' + n * 20 + ' points on land)');
+    }
+  }
   const fs0 = W.anchor('bay', 'freeSpawn'); ok(wet(bay, fs0.x, fs0.y, 1.2) && inB(bay, fs0.x, fs0.y, 0), 'true bay.freeSpawn is water');
   const NA = n => W.anchor('global', 'nav.' + n);
   const cs = NA('channelSpawn'); ok(ring(har, cs, 30, 1.2), 'true nav.channelSpawn: water with room (30 m) to manoeuvre');
