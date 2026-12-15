@@ -1227,7 +1227,10 @@ async function partB() {
       ok(await page.evaluate(() => document.body.classList.contains('phone-ui') && !!document.querySelector('.kc [data-btn="view3d"]') && getComputedStyle(document.querySelector('.kc [data-btn="view3d"]')).display === 'none'), 'portrait phone: the round 3D button is hidden by css');
       await page.click('.dots-btn');
       const label = await page.evaluate(() => { const r = document.querySelector('.play-menu [data-view="3d"]'); return r ? r.textContent : null; });
-      ok(label === '3D' && !(await page.evaluate(() => document.querySelector('.pm-row[data-pm="item0"]'))), 'portrait phone: the menu has the Visning choice 3D, no toggle row (' + label + ')');
+      // free sail on a phone: item0 is the ✓ "Afslut tur" row (sail.js menuItems), never a 2D/3D toggle row
+      const rows = await page.evaluate(() => [...document.querySelectorAll('.play-menu .pm-row')].map(b => ({ pm: b.getAttribute('data-pm'), txt: b.textContent })));
+      const item0 = rows.find(r => r.pm === 'item0');
+      ok(label === '3D' && !rows.some(r => /2D|3D/.test(r.txt)) && !!item0 && item0.txt === 'Afslut tur', 'portrait phone: the menu has the Visning choice 3D, no 2D/3D toggle row; item0 is the done row (' + label + ', ' + JSON.stringify(rows) + ')');
       await page.click('.play-menu [data-view="3d"]');
       await waitActive(page, true);
       ok(true, 'the Visning choice 3D turns 3D on');
