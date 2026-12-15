@@ -1,4 +1,4 @@
-// Round 4 B4a shots (developer aid, not part of the suite): the scenery's sailing agents (traffic on via #v3dtraffic=1; the nearest ones carry crews, B4b) per class at 15 m, 40 m and 120 m, an Optimist training line (spawned through boatscenery.spawnGroup) and two bay views (a 30 m high oblique over the KOS marina and a low one).
+// Round 4 B4a shots (developer aid, not part of the suite): the scenery's sailing agents (traffic is on by default; the nearest ones carry crews, B4b) per class at 15 m, 40 m and 120 m, an Optimist training line (spawned through boatscenery.spawnGroup) and two bay views (a 30 m high oblique over the KOS marina and a low one).
 // The classes are spawned right after the scenery is ready (before the automatic spawn fills the cap; `keep` exempts them from the cap shrink). The player's boat is never near a camera pose (the bay is 340 m away, the oblique frames the water north of the marina).
 // The frames are read from the view's canvas (no HUD, no coach dialog). Output: <outDir>/r4-b4a-<name>.jpg. usage: node tools/view3d-b4a-shots.js [outDir] [preset]
 const path = require('path'), fs = require('fs');

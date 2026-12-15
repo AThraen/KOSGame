@@ -303,6 +303,49 @@ async function partA() {
       vo.dispose(); other.dispose(); vc.dispose(); v.dispose();
       ok(true, id + ': setHull, setSailNo and dispose run');
     }
+    // ---- boat traffic: the scenery agents' merged models (view3d/boats/agentmerge.js): a handful of meshes, every part that moves still moves, nothing leaks, shared sailor caches are left alone
+    {
+      const AM = await loadEsm('view3d/boats/agentmerge.js'), T3 = await loadEsm('view3d/vendor/three.module.min.js'), SI = await loadEsm('view3d/sailors/index.js');
+      const prevDocAM = globalThis.document, gAM = new Proxy({}, { get: (t, k) => (k in t ? t[k] : k === 'measureText' ? () => ({ width: 10 }) : k === 'getImageData' ? (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : k === 'createImageData' ? (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
+      globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => gAM }) };
+      const builders = Object.assign({ opti: await loadEsm('view3d/boats/opti.js') }, modules);
+      const AMW = { waves: { height: () => 0 }, quality: { aiDetail: 'full' }, dist: 10, isPlayer: false };
+      const STATES = [{ boom: -0.6, rudder: 0.1, board: 1, aws: 7, heel: 0.2, tack: 'starboard' }, { boom: 0.9, rudder: -0.35, board: 0.4, aws: 12, heel: -0.3, tack: 'port' }, { boom: 0.1, rudder: 0.5, board: 0, aws: 3, heel: 0, tack: 'starboard' }];
+      const cell = (x, y, z) => Math.round(x / 0.004) + ',' + Math.round(y / 0.004) + ',' + Math.round(z / 0.004), cellN = (i, j, k) => i + ',' + j + ',' + k;
+      const boatOf = v => (v.info && v.info.rootGroup) || v.full.boat;
+      /** every vertex (boat space) of the meshes of the model the filter accepts, as a Map of 4 mm cells (each a list of points) */
+      const cloud = (v, pred) => {
+        const boat = boatOf(v), out = new Map(), inv = new T3.Matrix4(), m = new T3.Matrix4(), p = new T3.Vector3(); v.root.updateMatrixWorld(true); inv.copy(boat.matrixWorld).invert();
+        v.root.traverse(o => { if (!o.isMesh || (o.userData && o.userData.sailor) || !pred(o)) return; m.multiplyMatrices(inv, o.matrixWorld); const a = o.geometry.attributes.position; for (let i = 0; i < a.count; i++) { p.fromBufferAttribute(a, i).applyMatrix4(m); const k = cell(p.x, p.y, p.z); (out.get(k) || out.set(k, []).get(k)).push(p.clone()); } });
+        return out;
+      };
+      const has = (cl, p) => { const i0 = Math.round(p.x / 0.004), j0 = Math.round(p.y / 0.004), k0 = Math.round(p.z / 0.004); for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) { const q = cl.get(cellN(i0 + dx, j0 + dy, k0 + dz)); if (q) for (const r of q) if (r.distanceTo(p) < 0.005) return true; } return false; };
+      for (const id of MOD) {
+        const mk = () => builders[id].build(null, { boat: mkBoat(id), isPlayer: false, index: 1 }), caches0 = JSON.stringify(SI.cacheStats());
+        const raw = mk(), watched = [], seen = new Set();
+        const watch = root => root.traverse(o => { if (!o.isMesh || (o.userData && o.userData.sailor)) return; for (const x of [o.geometry, o.material]) if (x && !seen.has(x)) { seen.add(x); let n = 0; x.addEventListener('dispose', () => n++); watched.push(() => n > 0); } });
+        watch(raw.root);
+        const P = mk(), M = AM.mergeAgent(T3, raw), bP = mkBoat(id), bM = mkBoat(id);
+        watch(M.root);
+        const calls = v => { let n = 0; v.root.traverseVisible(o => { if (o.isMesh && !(o.userData && o.userData.sailor)) n++; }); return n; };
+        ok(M.merged && M.merged.parts >= 10 && calls(M) <= 9 && calls(M) * 3 < calls(P), id + ' agent merge: ' + calls(P) + ' meshes become ' + calls(M) + ' (' + M.merged.keys.join(', ') + '; ' + M.merged.cloths + ' cloths, ' + M.merged.live + ' live parts, ' + M.merged.dropped + ' dropped)');
+        let miss = 0, probeMiss = 0, probes = 0, dropsSeen = 0;
+        for (const S of STATES) {
+          Object.assign(bP, S); Object.assign(bM, S);
+          for (let i = 0; i < 30; i++) { P.update(bP, 0.05, Object.assign({ t: 1 + i * 0.05 }, AMW)); M.update(bM, 0.05, Object.assign({ t: 1 + i * 0.05 }, AMW)); }
+          const A = cloud(P, () => true), B = cloud(M, o => o.userData.agentMerged);
+          for (const p of [].concat(...B.values())) if (p.length() > 1e-6 && !has(A, p)) miss++;
+          // the parts that move (everything under the boom and rudder pivots, the rudder blade, the board while it shows) are in the merged meshes at their new places
+          const bP3 = boatOf(P), live = cloud(P, o => { let q = o.parent, pivot = false; while (q && q !== bP3) { if (q.isGroup && q.name !== 'sailor') pivot = true; q = q.parent; } if (q === bP3 && pivot) return true; return o === P.info.rudder || (P.info.board && o === P.info.board && o.visible); });
+          for (const p of [].concat(...live.values())) { probes++; if (!has(B, p)) probeMiss++; }
+        }
+        ok(miss === 0, id + ' agent merge: every vertex of the merged meshes sits on a vertex of the plain model after three different sail and rudder states (' + miss + ' off)');
+        ok(probes > 100 && probeMiss === 0, id + ' agent merge: the boom, rudder and board (' + probes + ' vertices over three states) are where the plain model has them (' + probeMiss + ' missing)');
+        M.dispose(); P.dispose();
+        ok(watched.every(f => f()) && JSON.stringify(SI.cacheStats()) === caches0, id + ' agent merge: dispose frees every geometry and material (' + watched.length + '), the sailor caches are back to ' + caches0);
+      }
+      globalThis.document = prevDocAM; if (prevDocAM === undefined) delete globalThis.document;
+    }
     // ---- M2b: two-person crews, the jib, the gennaker and its bowsprit (zest.js, feva.js)
     {
       const run = (v, b, secs, o) => { const n = Math.round(secs / 0.016); for (let i = 0; i < n; i++) v.update(b, 0.016, ctx(Object.assign({ t: 1 + i * 0.016 }, o || {}))); };
@@ -2353,7 +2396,7 @@ async function partA() {
       ok(b('high').moored.frac === 1 && b('med').moored.frac === 0.55 && b('low').moored.frac === 0.28 && b('high').moored.near === 150 && b('med').moored.cull === 380 && b('low').moored.rock === 0 && b('high').moored.rock === 140 && ['high', 'med', 'low'].every(id => b(id).moored.frac === MO.MOORED_FRAC[id]), 'R4 B1b quality: moored frac 1 / 0.55 / 0.28 (= moorings.MOORED_FRAC) and the near / cull / rock distances of spec 11');
       ok(b('high').club.trolley === 64 && b('high').club.rack === 30 && b('med').club.slip === 3 && b('low').club.rack === 0 && b('high').club.ribs === 3 && b('low').club.buoy === 1 && b('high').club.cull === 700, 'R4 B1b quality: club counts (trolley / rack / slip, RIBs, buoy boats, cull) per preset');
       ok(b('high').agents.max === 7 && b('med').agents.max === 3 && b('low').agents.max === 2 && b('high').agents.crewed === 3 && b('low').agents.crewed === 0 && b('high').agents.wakes === 4 && b('low').agents.wakes === 0 && b('med').agents.lod2 === P.med.sailors.lod2 && b('high').agents.lod2 === P.high.sailors.lod2, 'R4 B1b quality: agent caps 7 / 3 / 2, crewed 3 / 1 / 0, wakes 4 / 3 / 0, lod2 equals the sailors column');
-      ok(b('high').caps.drawCalls === 60 && b('med').caps.drawCalls === 34 && b('low').caps.drawCalls === 14 && b('high').caps.triangles === 130000 && b('low').caps.triangles === 11000 && b('high').caps.cpuMs === 0.6 && b('low').caps.cpuMs === 0.12 && b('med').caps.spawnMs === 7 && b('high').caps.spawnMs === 8 && b('low').caps.spawnMs === 5 && b('high').caps.agentCalls === 320 && b('med').caps.agentCalls === 140 && b('low').caps.agentCalls === 14, 'R4 B1b quality: draw call, triangle, CPU and spawn caps per preset');
+      ok(b('high').caps.drawCalls === 60 && b('med').caps.drawCalls === 34 && b('low').caps.drawCalls === 14 && b('high').caps.triangles === 130000 && b('low').caps.triangles === 11000 && b('high').caps.cpuMs === 0.6 && b('low').caps.cpuMs === 0.12 && b('med').caps.spawnMs === 7 && b('high').caps.spawnMs === 8 && b('low').caps.spawnMs === 5 && b('high').caps.agentCalls === 75 && b('med').caps.agentCalls === 31 && b('low').caps.agentCalls === 12, 'R4 B1b quality: draw call, triangle, CPU and spawn caps per preset');
       const mono = f => f(b('high')) > f(b('med')) && f(b('med')) > f(b('low'));
       ok(mono(x => x.caps.drawCalls) && mono(x => x.caps.triangles) && mono(x => x.caps.cpuMs) && mono(x => x.caps.spawnMs) && mono(x => x.caps.agentCalls) && mono(x => x.agents.max) && mono(x => x.moored.frac) && mono(x => x.club.trolley) && mono(x => x.moored.cull), 'R4 B1b quality: every cap shrinks high > med > low');
     }
@@ -6232,7 +6275,46 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
     ok(r.wakes <= W && r.wakesDrawn <= W && (q !== 'low' || r.wakesDrawn === 0), 'R4 B4b wakes (' + q + '): at most ' + W + ' wakes (' + r.wakesDrawn + ' drawn)');
     ok(r.spawnMs <= { high: 8, med: 7, low: 5 }[q], 'R4 B4b spawn (' + q + '): the slowest agent model build took ' + r.spawnMs.toFixed(2) + ' ms after the class was warmed (cap ' + { high: 8, med: 7, low: 5 }[q] + ' ms, spec 11; the warm-up itself took ' + r.warmMs.toFixed(1) + ' ms, once per class)');
     { const AMAX = { high: 7, med: 3, low: 2 }[q], worst = r.agentCalls / r.n * AMAX;   // this test keeps more agents than the preset allows alive (keep: true), so the cap is held against the mean per agent times the population cap
-      ok(r.agentCalls > 0 && worst <= { high: 320, med: 140, low: 14 }[q], 'R4 B4b agent draw calls (' + q + '): ' + r.agentCalls + ' calls for ' + r.n + ' agents in view = ' + (r.agentCalls / r.n).toFixed(1) + ' each, ' + worst.toFixed(0) + ' for ' + AMAX + ' alive (cap ' + { high: 320, med: 140, low: 14 }[q] + ', spec 11)'); }
+      ok(r.agentCalls > 0 && worst <= { high: 75, med: 31, low: 12 }[q], 'R4 B4b agent draw calls (' + q + '): ' + r.agentCalls + ' calls for ' + r.n + ' agents in view = ' + (r.agentCalls / r.n).toFixed(1) + ' each, ' + worst.toFixed(0) + ' for ' + AMAX + ' alive (cap ' + { high: 75, med: 31, low: 12 }[q] + ', spec 11)'); }
+    await ctx.close();
+  }
+  // ---- 15b. boat traffic: the merged agent models (boats/agentmerge.js). Draw calls per class, crewless (base) and with its crew; the worst case of a preset = its crewed agents of the dearest class + the rest crewless of the dearest class
+  //      (3 / 1 / 0 crewed of 7 / 3 / 2 alive); the cap in quality.js is that plus 15 percent (spec 11). Day: the navigation lights are off. Both views of a model count: the mesh calls of the hull group and the cloth, not the shared sailor meshes (counted as crew).
+  for (const q of ['high', 'med', 'low']) {
+    const { ctx, pg } = await open(BASE + '&v3dtraffic=1&v3dq=' + q, 'sail.free.opti');
+    const r = await pg.evaluate(async q => {
+      const d = window.__v3dView.debug, bs = d.boatScenery, C = { x: 80, y: -380 };
+      const BL = await import('/view3d/boatlife.js'), reg = await import('/view3d/boats/registry.js');
+      const cl = [...new Set(BL.REGION_IDS.flatMap(r => BL.classesFor(r, q)))].filter(c => !BL.VESSELS[c]);
+      await reg.preload(cl);
+      const fr = async n => { for (let k = 0; k < n; k++) { await new Promise(q => requestAnimationFrame(q)); } };
+      d.setPose({ x: C.x, y: C.y + 30, eye: 2.4, tx: C.x, ty: C.y - 50, th: 0, fov: 62 });
+      cl.forEach((c, k) => bs.spawnAgent({ classId: c, region: 'bay', x: C.x - 30 + k * 12, y: C.y - 20 - k * 6, heading: 0.5 + k * 0.7, keep: true }));
+      await fr(90);
+      const per = {};
+      for (const a of bs.info.agentList) {
+        if (a.kind !== 'sail' || a.ghost || !a.view) continue;
+        let calls = 0, crewMeshes = 0; a.view.root.traverseVisible(o => { if (o.isMesh) { if (o.userData && o.userData.sailor) crewMeshes++; else calls++; } });
+        const crew = a.c.crew, merged = !!a.view.merged, lod = !!a.view.lod;
+        const e = per[a.cls] || (per[a.cls] = { base: 0, crew, merged, lod });
+        e.base = Math.max(e.base, calls); e.merged = e.merged && merged; e.lod = e.lod && lod;
+      }
+      if (q === 'low') for (const c of cl) { // the agents alive at the low preset show the low model (4 meshes, 5 with a jib): every class of the preset through the registry, as an agent, updated at the low detail
+        if (per[c]) continue;
+        const b = BL.createAgent({ classId: c, region: 'bay', x: C.x, y: C.y, heading: 0.5 }).b, v = reg.make(b, { isPlayer: false, index: 0, sailor: null, agent: true });
+        v.update(b, 0.016, { waves: { height: () => 0 }, t: 1, quality: { aiDetail: 'low', sailors: { lod0: 0, lod1: 0, lod2: 0 } }, dist: 50, isPlayer: false });
+        let calls = 0; v.root.traverseVisible(o => { if (o.isMesh && !(o.userData && o.userData.sailor)) calls++; });
+        per[c] = { base: calls, crew: 0, merged: !!v.merged, lod: !!v.lod }; v.dispose();
+      }
+      return { per, cl, preset: q };
+    }, q);
+    const AMAX = { high: 7, med: 3, low: 2 }[q], K = { high: 3, med: 1, low: 0 }[q], cap = { high: 75, med: 31, low: 12 }[q], rows = Object.entries(r.per);
+    const maxBase = Math.max(...rows.map(([, e]) => e.base)), maxCrewed = Math.max(...rows.map(([, e]) => e.base + (e.lod ? 0 : e.crew)));
+    const worst = K * maxCrewed + (AMAX - K) * maxBase;
+    console.log('R4 B6 agent draw calls (' + q + '): ' + rows.map(([c, e]) => c + ' ' + e.base + (e.lod ? ' (low model)' : '') + ' + ' + (e.lod ? 0 : e.crew) + ' crew').join(', ') + '; worst of ' + AMAX + ' alive with ' + K + ' crewed = ' + worst + ' (cap ' + cap + ')');
+    ok(rows.length >= (q === 'low' ? 2 : 4) && rows.every(([, e]) => q === 'low' ? e.lod : e.merged), 'R4 B6 agent draw calls (' + q + '): ' + (q === 'low' ? 'low preset agents show the low model' : 'every agent model of ' + rows.map(([c, e]) => c + (e.merged ? '' : ' (NOT merged)')).join(', ') + ' is a merged model'));
+    if (q !== 'low') ok(rows.every(([c, e]) => e.base <= 8) && rows.every(([c, e]) => e.base + e.crew <= (c === 'hboat' || c === 'j70' ? 20 : 14)), 'R4 B6 agent draw calls (' + q + '): at most 8 crewless; 14 crewed single-hander / two-person boat, 20 crewed H-boat / J/70 (' + rows.map(([c, e]) => c + ' ' + e.base + '+' + e.crew).join(', ') + ')');
+    ok(worst <= cap && cap <= Math.ceil(worst * 1.15) + 1, 'R4 B6 agent draw calls (' + q + '): the measured worst case ' + worst + ' is within the cap ' + cap + ', which is at most the measured + 15 percent (' + Math.ceil(worst * 1.15) + ')');
     await ctx.close();
   }
   {
@@ -6243,14 +6325,14 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
     ok(pg && ['tera.js', 'ilca.js', 'feva.js', 'skiff29.js', 'hboat.js', 'j70.js'].every(o => !mine.includes(o)), 'R4 B4a review: a school mode with traffic off requests no class file but its own on the default page (' + mine.join(',') + ')');
     await ctx.close();
   }
-  // ---- 12b. R4 B5 (reverted to opt-in after the B5 review: the spawn caps are not met): traffic is off by default, so the moored and club boats show and no sailing agent; #v3dtraffic=1 turns the agents on
-  { const { ctx, pg } = await open(BASE, 'sail.free.opti');
+  // ---- 12b. R4 B5 (on by default again with the merged agent models, boat traffic step): the sail block above has no flag; #v3dtraffic=0 keeps the moored and club boats and no sailing agent
+  { const { ctx, pg } = await open(BASE + '&v3dtraffic=0', 'sail.free.opti');
     const r = await pg.evaluate(async () => { const d = window.__v3dView.debug, bs = d.boatScenery; let mx = 0; const t0 = performance.now(); while (performance.now() - t0 < 6000) { await new Promise(q => requestAnimationFrame(q)); mx = Math.max(mx, bs.stats().agents); } return { mx, cap: bs.info.agentCap, drawn: bs.stats().drawn }; });
-    ok(r.mx === 0 && r.cap === 0 && r.drawn > 0, 'R4 B5 traffic flag: traffic is off by default: no sailing agent (' + r.mx + ' at most, cap ' + r.cap + ') and the moored and club boats are drawn (' + r.drawn + ')');
+    ok(r.mx === 0 && r.cap === 0 && r.drawn > 0, 'R4 B5 traffic flag: #v3dtraffic=0 gives no sailing agent (' + r.mx + ' at most, cap ' + r.cap + ') and keeps the moored and club boats (' + r.drawn + ' drawn)');
     await ctx.close(); }
-  { const { ctx, pg } = await open(BASE + '&v3dtraffic=1', 'sail.free.opti');
+  { const { ctx, pg } = await open(BASE, 'sail.free.opti');
     const r = await pg.evaluate(async () => { const d = window.__v3dView.debug, bs = d.boatScenery; let mx = 0; const t0 = performance.now(); while (performance.now() - t0 < 6000) { await new Promise(q => requestAnimationFrame(q)); mx = Math.max(mx, bs.stats().agents); } return { mx, cap: bs.info.agentCap }; });
-    ok(r.mx > 0 && r.cap > 0, 'R4 B5 traffic flag: #v3dtraffic=1 turns the sailing agents on (' + r.mx + ' at most, cap ' + r.cap + ')');
+    ok(r.mx > 0 && r.cap > 0, 'R4 B5 traffic flag: traffic is on by default (no flag): the sailing agents appear (' + r.mx + ' at most, cap ' + r.cap + ')');
     await ctx.close(); }
   ok(errs.length === 0, 'R4 B4a: no page errors or view3d / boatscenery warnings' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   ok(reqs.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')), 'R4 B4a: no cross-origin request (the lazy class files are same-origin)');
