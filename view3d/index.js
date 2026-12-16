@@ -1,5 +1,5 @@
 // KØS SEJL 3D - index.js: the lazy bundle's entry. The only module that touches three.js besides ocean.js.
-//   create(host, feed, opts) -> { frame(alpha) -> bool, resize(), setCamera(id), setQuality(preset), destroy(), debug }
+//   create(host, feed, opts) -> { prepare() -> Promise (the shaders linked, before the first frame), frame(alpha) -> bool, resize(), setCamera(id), setQuality(preset), destroy(), debug }
 //     host   the mode's host (read only; not used for drawing)
 //     feed   function returning the mode's view feed ({boats, me, wind, t, clsId, ...}); read every frame, never written
 //     opts   { canvas, preset: 'high'|'med'|'low', onGiveUp(reason), onQuality(id) (the FPS governor stepped down), govern (default true),
@@ -98,7 +98,7 @@ export function create(host, feed, opts) {
   let lost = false, lostCount = 0, destroyed = false, loseExt = null;
   let skyBase = null, skyOn = false, skyDark = 0, nightK = 0, nightLive = false, nightObjs = null, lantern = null, hemiCols = null, sceneryNight = false;
   const fogCol = new THREE.Color(), flash = createFlash(() => { try { return !!globalThis.KOS.Storage.settings().reducedMotion; } catch (e) { return false; } });
-  let feedMe = null, lastT = 0, windKey = '', lastWall = 0, pending = null;
+  let feedMe = null, lastT = 0, windKey = '', lastWall = 0, pending = null, dry = false, prepared = false; // dry: frame() builds and poses everything but draws nothing (prepare)
   let scenery = null, boatScenery = null, sceneryGen = 0, credit = null, poseOverride = null, sceneryReady = Promise.resolve(false);
   // the wind arrow and the masthead windex (windmark.js); opts.windArrow() is the 2D setting (scene.showWindArrow: false hides the 2D arrow, so it hides this too)
   const wc = { me: null, model: null, camera: null, cam: 'chase', waves: null, t: 0, dt: 0, wind: null, on: true };
@@ -110,6 +110,9 @@ export function create(host, feed, opts) {
     preset: preset.id,
     // decisions are carried out after the frame has drawn: a give-up closes (destroys) this view, a step rebuilds the ocean
     onStep: id => { pending = () => { setQuality(id); if (opts.onQuality) opts.onQuality(id); }; },
+    // a desktop steps up again when the slow spell is over; a phone does not (it was slow from heat, and heats up again)
+    onRaise: opts.onRaise ? id => { pending = () => { setQuality(id); opts.onRaise(id); }; } : null,
+    onHeld: id => { if (opts.onHeld) opts.onHeld(id); },
     onGiveUp: () => { pending = () => { if (opts.onGiveUp) opts.onGiveUp('slow'); }; },
   });
   let probe = opts.probe ? createProbe(preset.id) : null;
@@ -176,17 +179,22 @@ export function create(host, feed, opts) {
       const W = globalThis.KOS && globalThis.KOS.World, f = feed();
       scenery = createScenery({ World: W, venue: f.venue || W.venues[W.ids[0]], roles: d.roles, baked: d.baked, preset });
       if (nightK > 0.3) { sceneryNight = true; scenery.setNight(nightK); } else sceneryNight = false;
-      scene.add(scenery.group);
       parts.add(scenery);
       // boat scenery (marina, spec 2026-12-09): after the scenery; opts.boatScenery === false or #v3dboats=0 switches it off (tests and diagnosing); #v3dtraffic=0 keeps the moored and club boats but no sailing agents (traffic is on by default again: the agents' models are merged, boats/agentmerge.js, and a class is warmed in idle time)
       const boatsOff = opts.boatScenery === false || (typeof location !== 'undefined' && /[#&?]v3dboats=0/.test(location.href));
       if (!boatsOff) {
         boatScenery = createBoatScenery({ traffic: !(typeof location !== 'undefined' && /[#&?]v3dtraffic=0/.test(location.href)), THREE, World: W, venue: f.venue || W.venues[W.ids[0]], baked: d.baked, clubInfo: scenery.info.club, preset, quality: { PRESETS }, registry: { make: makeBoat, preload: preloadClasses, has: hasClass, warm: warmLater }, onWarn: m => { if (typeof console !== 'undefined') console.warn('[view3d] ' + m); } });
         if (nightK > 0.3) boatScenery.setNight(nightK);
-        scene.add(boatScenery.group); parts.add(boatScenery);
+        parts.add(boatScenery);
       }
-      showCredit(true);
-      return true;
+      const add = () => {
+        if (destroyed || gen !== sceneryGen || scene !== mine) return false;
+        scene.add(scenery.group); if (boatScenery) scene.add(boatScenery.group);
+        if (overlays) showCredit(true);
+        return true;
+      };
+      // data that arrives after the first frame (a slow network): its shaders link in the background first, so the land appears without a freeze
+      return prepared ? linkShaders([scenery.group].concat(boatScenery ? [boatScenery.group] : [])).then(add) : add();
     }).catch(e => { if (typeof console !== 'undefined') console.warn('[view3d] scenery data not loaded', e); return false; });
   }
 
@@ -200,6 +208,35 @@ export function create(host, feed, opts) {
     const tr = globalThis.KOS && globalThis.KOS.t;
     credit.textContent = tr ? tr('view3d.credit.osm') : '© OpenStreetMap contributors';
     canvas.parentNode.appendChild(credit);
+  }
+
+  // Shaders link in the background (KHR_parallel_shader_compile) while something else is on screen; drawn cold, the first frame would wait 2 to 3 s for them.
+  // Each material has two programs: one for the screen and one for the water mirror (a render target has no tone mapping). Without the extension nothing is gained: skip.
+  const LINK_MAX = 10000, DATA_MAX = 3000;
+  const wait = ms => new Promise(res => setTimeout(res, ms));
+  function linkShaders(late) { // late: groups that are not in the scene yet. They are compiled inside it (their lamps change every lit program), then taken out again until the programs are ready
+    if (destroyed || lost || !scene || !renderer.extensions.has('KHR_parallel_shader_compile')) return Promise.resolve(false);
+    const rt = ocean && ocean.mirrorTarget, cur = renderer.getRenderTarget();
+    if (late) scene.add(...late);
+    if (rt) { scene.remove(ocean); renderer.setRenderTarget(rt); renderer.compile(scene, camera); renderer.setRenderTarget(cur); scene.add(ocean); } // the mirror never shows the water itself
+    renderer.compile(scene, camera);
+    if (late) scene.remove(...late);
+    const t0 = perfNow();
+    const poll = () => {
+      if (destroyed || lost) return false;
+      if (renderer.info.programs.every(p => p.isReady())) return true;
+      return perfNow() - t0 > LINK_MAX ? false : wait(15).then(poll); // a stuck driver: draw anyway
+    };
+    return wait(0).then(poll);
+  }
+  /** Before the first frame(): waits (a moment) for the scenery data, builds the boats and marks, and links every shader without blocking the page. */
+  function prepare() {
+    return Promise.race([sceneryReady, wait(DATA_MAX)]).then(() => {
+      if (destroyed) return false;
+      dry = true; try { frame(1); } finally { dry = false; }
+      prepared = true; // scenery data that arrives from now on links its own shaders
+      return linkShaders();
+    }).then(ok => { if (destroyed) return false; if (!overlays) buildOverlays(); lastT = 0; lastWall = 0; if (gov) gov.reset(); if (probe) probe.reset(); return ok; });
   }
 
   function disposeScene() {
@@ -415,14 +452,15 @@ export function create(host, feed, opts) {
   function frame(alpha) {
     if (lost && !destroyed) return true; // context lost: 3D is still the active view (2D canvas hidden); nothing to draw until restore
     if (destroyed || !scene) return false;
+    if (!dry && !overlays) buildOverlays();
     const f = feed();
     const now = performance.now() / 1000;
     const dt = Math.min(0.1, Math.max(0.001, lastT ? now - lastT : 0.016));
     lastT = now;
     const wall = performance.now();
-    if (probe) {
+    if (dry) { /* not a drawn frame: nothing to judge */ } else if (probe) {
       const pick = lastWall ? probe.add(wall - lastWall) : null;
-      if (pick) { probe = null; pending = () => { setQuality(pick); if (opts.onProbe) opts.onProbe(pick); }; }
+      if (pick) { probe = null; pending = () => { const top = preset.id; setQuality(pick); if (gov) gov.max = top; if (opts.onProbe) opts.onProbe(pick); }; }
     } else if (gov && lastWall) gov.tick(wall - lastWall);
     lastWall = wall;
     const t = f.t || 0;
@@ -504,6 +542,8 @@ export function create(host, feed, opts) {
     if (scenery) scenery.update(camera.position, now);
     if (nightObjs) { nightObjs.stars.position.copy(camera.position); nightObjs.disc.position.copy(camera.position).addScaledVector(moonDir, 800); } // after the camera moved this frame
     ocean.update(t, camera.position, centre);
+    if (dry) return true;
+    prepared = true;
     renderer.render(scene, camera);
     if (pending) { const run = pending; pending = null; run(); }
     return true;
@@ -581,14 +621,18 @@ export function create(host, feed, opts) {
   canvas.addEventListener('webglcontextlost', onLost);
   canvas.addEventListener('webglcontextrestored', onRestored);
 
-  buildScene();
-  if (layer && typeof document !== 'undefined') { // the HUD additions and the minimap live in the mode's layer, above the canvas, below the controls
+  let overlays = false; // built with the first drawn frame: until then the 2D map may still be on screen
+  function buildOverlays() {
+    overlays = true;
+    if (scenery) showCredit(true);
+    if (!layer || typeof document === 'undefined') return; // the HUD additions and the minimap live in the mode's layer, above the canvas, below the controls
     const KOS_ = globalThis.KOS, tr = KOS_ && KOS_.t ? k => KOS_.t(k) : k => k, f0 = feed(), W = KOS_ && KOS_.World;
     hud = createHud({ layer, tr });
     // the round map: the desktop shows it from the start (M); a phone starts without it (it would cover the coach and the boat) and the ••• menu's Kort row turns it on
     phoneMap = !!(document.body && document.body.classList.contains('phone-ui'));
     minimap = createMinimap({ layer, World: W, venue: f0.venue || (W && W.venues[W.ids[0]]), course: f0.course, me: f0.me, tr }); minimap.show(phoneMap ? mapPhone : mapOn);
   }
+  buildScene();
 
   function destroy() {
     if (destroyed) return;
@@ -606,7 +650,7 @@ export function create(host, feed, opts) {
   }
 
   const api = {
-    frame, resize, setCamera, setQuality, destroy, parts,
+    prepare, frame, resize, setCamera, setQuality, destroy, parts,
     /** The class ids the feed needs models for (see classesOf below). */
     classesOf,
     text(str, color, x, y) { const me = feedMe; if (hud && (x == null || !me || Math.hypot(x - me.x, y - me.y) < 25)) hud.text(str, color); },

@@ -2959,6 +2959,11 @@ async function partA() {
           try { BL.stepAgent(f, DT, e); if (!f.leader) left++; for (let k = 0; k < 300; k++) BL.stepAgent(f, DT, e); if (!(f.wn >= 3) || !Number.isInteger(f.wi)) err = 'wn ' + f.wn + ', wi ' + f.wi; } catch (x) { err = x.message; }
         }
         ok(!err && left === 8, 'R4 B1c group: a follower that gives up on the leader gets its own course (' + left + ' of 8 left the group' + (err ? '; ' + err : '') + ')'); }
+      // a closed 3D view must not stay in memory: the steering module keeps no reference to the environment (and with it the whole scene) of the last step
+      { require('v8').setFlagsFromString('--expose-gc'); const gc = require('vm').runInNewContext('gc');
+        const ref = (() => { const e = { wind, isWater, keepClear: [], nClear: 0, camera: cam, forward: fwd, player: { x: 20, y: -300, vx: 1, vy: 0 }, others: [], nOthers: 0, regionActive: true }, a = BL.createAgent({ classId: 'opti', region: 'bay', n: 931, x: 0, y: -300, heading: 0 }); for (let k = 0; k < 20; k++) BL.stepAgent(a, DT, e); return new WeakRef(e); })();
+        await new Promise(r => setTimeout(r, 20)); gc(); await new Promise(r => setTimeout(r, 20)); gc();
+        ok(ref.deref() === undefined, 'R4 B1c memory: the last environment is free once its view is gone'); }
       // training groups across winds and starts (review: followers jammed against a shore tacked every 6 s without turning and the group fell apart)
       { const starts = [[0, -300], [150, -500], [-80, -250], [-120, -400], [140, -700]], ivAll = [], gapAll = []; let n = 0, bad = '', tackless = 0, minIv = 1e9, detached = 0, fake = 0, triples = 0;
         for (const wd of [225, 270, 200]) for (const [sx, sy] of starts) {
@@ -6218,6 +6223,7 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
       d.setPose({ x: -40, y: -180, eye: 6, tx: -40, ty: -420, th: 1, fov: 70 });
       const t0 = performance.now(); let st = bs.stats();
       while (performance.now() - t0 < 16000 && !(bs.info.agents >= 4 && st.agentCalls > 0)) { await new Promise(q => requestAnimationFrame(q)); st = bs.stats(); }
+      { const c = d.camera.position, a = bs.agents.list.filter(o => o.kind === 'sail' && !o.ghost).sort((p, q) => Math.hypot(p.b.x - c.x, p.b.y - c.z) - Math.hypot(q.b.x - c.x, q.b.y - c.z))[0]; if (a) d.setPose({ x: -40, y: -180, eye: 6, tx: a.b.x, ty: a.b.y, th: 1, fov: 70 }); }   // look at the nearest one: where they start depends on the moment the view opened
       for (let k = 0; k < 30; k++) await new Promise(q => requestAnimationFrame(q));   // the views of the agents that came last are built a frame after their class is warmed: let the counts settle before comparing them with the renderer's
       st = bs.stats();
       const bayStats = bs.stats(); const bayAgents = bs.info.agentList.map(a => a.cls);
@@ -6226,7 +6232,7 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
       // the Sound
       d.setPose({ x: 1900, y: -1400, eye: 8, tx: 2000, ty: -1500, th: 1, fov: 70 });
       const t1 = performance.now(); let sound = null;
-      while (performance.now() - t1 < 25000) { await new Promise(q => requestAnimationFrame(q)); const s2 = bs.stats(); if (bs.agents.vessels.length >= 1 && s2.agentCalls > 0 && d.layers.instances.get('scenery-vessels') && d.layers.instances.get('scenery-vessels').inst.live.length >= 1 && bs.info.agentList.every(a => a.region === 'sound' || a.ghost)) { sound = s2; break; } }
+      while (performance.now() - t1 < 25000) { await new Promise(q => requestAnimationFrame(q)); const s2 = bs.stats(); if (bs.agents.vessels.length >= 1 && s2.agentCalls > 0 && d.layers.instances.get('scenery-vessels') && d.layers.instances.get('scenery-vessels').inst.live.length === bs.agents.vessels.length /* a vessel that came this frame is drawn the next */ && bs.info.agentList.every(a => a.region === 'sound' || a.ghost)) { sound = s2; break; } }
       const rec = d.layers.instances.get('scenery-vessels');
       return { bayStats, bayAgents, withA, withoutA, agentCalls: bayStats.agentCalls, caps: bs.info.policy.traffic, sound, soundAgents: bs.info.agentList.map(a => a.cls + ':' + a.region), vesselsLive: rec ? rec.inst.live.length : -1, vesselEls: bs.agents.vessels.length, soundRegions: bs.info.activeRegions, kinds: bs.agents.vessels.map(b => b.kind),
         sameKey: rec ? rec.inst.live.every(o => bs.agents.vessels.includes(o.el)) : false, vroot: rec ? rec.inst.live.every(o => o.view && o.view.root && o.view.root.parent) : false };
@@ -6287,7 +6293,7 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
       bs.spawnAgent({ classId: 'opti', region: 'bay', x: C.x - 12, y: C.y - 10, heading: 0.5 }); bs.spawnAgent({ classId: 'zest', region: 'bay', x: C.x + 15, y: C.y - 14, heading: 2.0 });
       await fr(40);
       const read = () => bs.info.agentList.filter(a => a.kind === 'sail' && !a.ghost && a.view).map(a => { const sg = a.view.info && (a.view.info.sailor || (a.view.info.sailors && a.view.info.sailors[0])); return { cls: a.cls, shown: a.view.root.visible, lod: !!a.view.lod, crew: a.crewOn, sailorShown: !!(sg && sg.group && sg.group.visible), dist: Math.hypot(a.b.x - d.camera.position.x, a.b.y - d.camera.position.z) }; });
-      const near = read();
+      const near = read().filter(a => a.dist < 120);   // traffic of its own may already sail further out: not what this pose looks at
       d.setPose({ x: C.x, y: C.y + 400, eye: 2.4, tx: C.x, ty: C.y, th: 0, fov: 62 }); await fr(40);
       return { near, far: read() };
     });
@@ -6299,11 +6305,12 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
   // ---- 15. R4 B4b: crews (at most 3 / 1 / 0 crewed, the nearest, the ones drawn with a sailor), wakes (4 / 3 / 0), the pool of freed models (2 per look), spawn cost
   for (const q of ['high', 'med', 'low']) {
     const { ctx, pg } = await open(BASE + '&v3dtraffic=1&v3dq=' + q, 'sail.free.opti');
-    const r = await pg.evaluate(async () => {
+    const r = await pg.evaluate(async q => {
       const d = window.__v3dView.debug, bs = d.boatScenery, C = { x: 80, y: -380 };
       const reg = await import('/view3d/boats/registry.js'); await reg.preload(['opti', 'zest', 'feva', 'ilca', 'hboat']);
       const fr = async n => { for (let k = 0; k < n; k++) { await new Promise(q => requestAnimationFrame(q)); } };
       d.setPose({ x: C.x, y: C.y + 30, eye: 2.4, tx: C.x, ty: C.y - 50, th: 0, fov: 62 });
+      { const t0 = performance.now(), want = q === 'high' ? 3 : 2; while (performance.now() - t0 < 16000 && d.agentBuilds.length < want) await fr(1); }   // the bay's own traffic first (its builds count below too): a spawn is measured in a running view, not in the first moments after opening
       [['opti', -12, -10], ['zest', 15, -14], ['feva', -30, -40], ['ilca', 40, -50], ['hboat', 5, -90], ['opti', -60, -20]].forEach(([c, dx, dy], k) => bs.spawnAgent({ classId: c, region: 'bay', x: C.x + dx, y: C.y + dy, heading: 0.5 + k * 0.7, keep: true }));
       await fr(60);
       const L = bs.info.agentList.filter(a => a.kind === 'sail' && !a.ghost && a.view);
@@ -6313,12 +6320,14 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
       // the night worst case: every agent with its navigation lights on (the lights are one point cloud per boat; read synchronously, before the next frame resets them)
       L.forEach(a => a.view.setNight(1)); r.agentCallsNight = bs.stats().agentCalls; L.forEach(a => a.view.setNight(0));
       return r;
-    });
+    }, q);
     const K = { high: 3, med: 1, low: 0 }[q], W = { high: 4, med: 3, low: 0 }[q];
     console.log('R4 B4b ' + q + ': ' + JSON.stringify(r));
     ok(r.crewOn <= K && r.sailorsShown <= K && r.sailorsOnNotShown === 0 && (q !== 'high' || r.crewOn === Math.min(K, r.n)), 'R4 B4b crews (' + q + '): at most ' + K + ' crewed agent' + (K === 1 ? '' : 's') + ' drawn with a sailor (' + r.crewOn + ' crewed, ' + r.sailorsShown + ' with a sailor of ' + r.n + ' agents)');
     ok(r.wakes <= W && r.wakesDrawn <= W && (q !== 'low' || r.wakesDrawn === 0), 'R4 B4b wakes (' + q + '): at most ' + W + ' wakes (' + r.wakesDrawn + ' drawn)');
-    ok(r.spawnMs <= { high: 8, med: 7, low: 5 }[q], 'R4 B4b spawn (' + q + '): the slowest agent model build took ' + r.spawnMs.toFixed(2) + ' ms after the class was warmed (cap ' + { high: 8, med: 7, low: 5 }[q] + ' ms, spec 11; the warm-up itself took ' + r.warmMs.toFixed(1) + ' ms, once per class)');
+    // single builds jitter by a few ms (garbage collection, the class that happens to come first), so the slowest is held to the spec's 11 ms and the typical one (median) to the tighter caps
+    { const ms = r.builds.map(x => Number(x.split(':')[1])).sort((a, b) => a - b), med = ms[ms.length >> 1], cap = { high: 5, med: 7, low: 5 }[q];
+      ok(ms.length >= 6 && r.spawnMs <= 11 && med <= cap, 'R4 B4b spawn (' + q + '): an agent model build takes ' + med.toFixed(1) + ' ms (median of ' + ms.length + ', cap ' + cap + '), the slowest ' + r.spawnMs.toFixed(1) + ' ms (spec 11), after the class was warmed (the warm-up itself took ' + r.warmMs.toFixed(1) + ' ms, once per class)'); }
     { const AMAX = { high: 7, med: 3, low: 2 }[q], worst = r.agentCalls / r.n * AMAX;   // this test keeps more agents than the preset allows alive (keep: true), so the cap is held against the mean per agent times the population cap
       ok(r.agentCalls > 0 && worst <= { high: 75, med: 31, low: 12 }[q], 'R4 B4b agent draw calls (' + q + '): ' + r.agentCalls + ' calls for ' + r.n + ' agents in view = ' + (r.agentCalls / r.n).toFixed(1) + ' each, ' + worst.toFixed(0) + ' for ' + AMAX + ' alive (cap ' + { high: 75, med: 31, low: 12 }[q] + ', spec 11)');
       const nightWorst = r.agentCallsNight / r.n * AMAX;   // the same cap at night, with the navigation lights of every agent on

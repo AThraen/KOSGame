@@ -134,11 +134,13 @@
   };
   V.plan = plan; V.stepRule = stepRule;
   V.noteStep = function (id) {
-    if (rememberedStep) { store.set('view3dQ', { preset: id, at: Date.now() }); return; }
+    if (rememberedStep) { store.set('view3dQ', { preset: id, at: Date.now() - MAX_AGE + DAY }); return; }
     const r = stepRule(store.get('view3dStep', null), id, SESSION, Date.now());
     store.set('view3dStep', r.rec);
-    if (r.remember) { rememberedStep = true; store.set('view3dQ', { preset: r.remember, at: Date.now() }); }
+    if (r.remember) { rememberedStep = true; store.set('view3dQ', { preset: r.remember, at: Date.now() - MAX_AGE + DAY }); } // for a day only: then the next open measures again (two slow evenings must not cost two weeks)
   };
+  // the governor raised the preset again and it held: the slow spell is over, so nothing of it is remembered
+  V.noteHeld = function (id) { rememberedStep = false; store.set('view3dStep', null); store.set('view3dQ', { preset: id, at: Date.now() }); };
   // can this device show 3D at all (Settings shows the switch only then): the gate without the player's choice, the session flags or Perf
   V.capable = function () {
     const http = !!root.location && /^https?:$/.test(root.location.protocol), tr = !!KOS.World && KOS.World.variant === 'true';
@@ -161,7 +163,7 @@
   // is the family 'live' and only that. hasModel is static (a build-time list, never the lazy registry whose has() means "loaded"): every class step adds its id here with its model file (M2a: tera, ilca; M2b: zest, feva; M3: 29er, hboat, j70; M4: rib).
   const MODELS = ['opti', 'tera', 'ilca', 'zest', 'feva', '29er', 'hboat', 'j70', 'rib'];
   const FAMILY = { sail: { modes: ['sail'], kinds: ['free', 'rings', 'cleanup', 'timetrial'] }, race: { modes: ['race'] }, school: { modes: ['school'] }, dock: { modes: ['dock'] }, rib: { modes: ['rib'] }, halloween: { modes: ['halloween'] }, nav: { modes: ['nav'] }, soslag: { modes: ['soslag'] }, rowschool: { modes: ['rowschool'] }, live: { modes: ['race'] } };
-  V.busy = () => !!(V.active || (cur && (cur.probing || cur.boot)));
+  V.busy = () => !!(V.active || (cur && (cur.probing || cur.boot || cur.chip)));
   V.hasModel = id => MODELS.indexOf(id) >= 0;
   V.eligible = function (host, activity, family) {
     const a = activity || (host && host.activity) || {};
@@ -223,6 +225,8 @@
     if (!fam || !V.eligible(host, activity, fam)) return 'activity';
     return null;
   };
+  /** The game waits (app.js runs no step) while a remembered 3D view is still loading: nothing is on screen yet. Never in a live race. */
+  V.holding = () => !!(cur && cur.boot && !cur.live && !V.active);
   V.pending = () => !!(cur && (cur.boot || cur.chip || cur.probing));
   V.menuState = function (host, activity) {
     const why = V.reason(host, activity), is3d = !!(V.active || V.pending());
@@ -382,6 +386,8 @@
           },
           // the FPS governor (quality.js) stepped down: remembered only by the two-sessions rule, never over a manual choice
           onQuality: id => { if (planEnv().manual === 'auto' && !hashQ()) V.noteStep(id); toast('view3d.q.lowered', 'info'); camChip(); },
+          onRaise: KOS.Perf && KOS.Perf.mobile ? null : () => camChip(),
+          onHeld: id => { if (planEnv().manual === 'auto' && !hashQ()) V.noteHeld(id); },
           onGiveUp: reason => {
             if (reason === 'slow') { gaveUp = true; store.set('view3dQ', 'off'); } else failed = true; // too slow even at 'low': off on this device; a lost context: this session
             close(false); toast('view3d.q.back2d', 'info');
@@ -389,10 +395,18 @@
         });
       } catch (e) { canvas.remove(); mine.canvas = null; fail('create', e); return false; }
       mine.view.resize();
-      if (!probing) return activate(mine, lvl);
-      mine.probing = true; mine.boot = false;
-      const sp = doc.getElementById('screen-play'); if (sp) sp.classList.add('v3d');
-      return new Promise(res => { mine.resolve = res; });
+      // the shaders link in the background while the Loading chip shows (and the 2D map, unless 3D was remembered); the canvas stays hidden until its first frame
+      canvas.style.visibility = 'hidden';
+      const ready = () => {
+        if (cur !== mine || mine.token !== token || !mine.view) return false; // closed while it was preparing: close() has destroyed the view
+        canvas.style.visibility = '';
+        mine.view.resize();
+        if (!probing) { const up = activate(mine, lvl); V.frame(1); return up && V.active; } // drawn at once: behind an open menu the game is paused and no frame would come
+        mine.probing = true; mine.boot = false;
+        const sp = doc.getElementById('screen-play'); if (sp) sp.classList.add('v3d');
+        return new Promise(res => { mine.resolve = res; });
+      };
+      return Promise.resolve(mine.view.prepare ? mine.view.prepare() : true).then(ready, e => { if (cur === mine && mine.token === token) fail('create', e); return false; });
     }, e => { if (cur === mine) { chip(mine.host, false); fail('load', e); } return false; });
   };
 
@@ -488,7 +502,7 @@
 
   // called from the mode's render(): true when 3D drew this frame
   V.frame = function (alpha) {
-    if (cur && cur.boot && !cur.live && !V.active) return true; // remembered 3D is still loading: draw nothing rather than the 2D map first (never in a live race)
+    if (V.holding()) return true; // remembered 3D is still loading: draw nothing rather than the 2D map first (never in a live race)
     if (!(V.active || (cur && cur.probing)) || !cur || !cur.view) return false;
     if (V.active) { const f = feedOf(); if (f && f.suspend) { suspend(true); return false; } if (cur.suspended) suspend(false); }
     const t0 = root.performance.now();

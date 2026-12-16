@@ -476,8 +476,8 @@
           menuEl.querySelectorAll('[data-tilt]').forEach(b => { b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); });
           v3.classList.add('on'); v3.setAttribute('aria-pressed', 'true');
           if (!menuEl.querySelector('.pm-cam')) { const ms2 = V3.menuState(run.host, run.act); menuEl.querySelector('.pm-view').insertAdjacentHTML('afterend', camRow(ms2) + mapRow(ms2)); }
-          // the game is paused while the menu is open and the first-open GPU probe needs frames: if 3D is still loading after a moment, the menu steps aside
-          setTimeout(() => { if (menuEl && V3.pending && V3.pending()) menuClose(); }, 900);
+          // the game is paused while the menu is open and the first-open GPU probe needs frames: the menu steps aside for it. Loading and preparing need none: the menu stays (at most 6 s)
+          { const mine = menuEl, t0 = performance.now(), look = () => { if (menuEl !== mine || !V3.pending || !V3.pending()) return; const ms = performance.now() - t0; if (ms > 6000 || (V3.probing && ms > 850)) menuClose(); else setTimeout(look, 150); }; setTimeout(look, 150); }
           return;
         }
         const cb = e.target.closest('[data-cam]');
@@ -1149,7 +1149,7 @@
     if (!(dt > 0)) dt = 0;
     run.drawn = (run.drawn || 0) + 1;
     const w0 = performance.now();
-    run.acc += Math.min(dt, 0.25);
+    if (KOS.View3D && KOS.View3D.holding && KOS.View3D.holding()) run.acc = 0; else run.acc += Math.min(dt, 0.25); // no blind sailing while the remembered 3D view loads
     const step = DT();
     let n = 0;
     try {

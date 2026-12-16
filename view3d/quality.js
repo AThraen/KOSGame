@@ -93,18 +93,24 @@ export const GOV = {
   cooldownMs: 5000,   // quiet time after opening and after each step
   floorFps: 24,       // 'low' below this ...
   floorMs: 4000,      // ... for this long gives up on 3D
+  raiseFps: 55,       // a stepped-down view that holds this rate ...
+  raiseMs: 20000,     // ... for this long goes one preset up again (never above the one it was opened at)
+  heldMs: 60000,      // a raise that lasts this long was right (onHeld); one that does not was wrong: the next try waits 3 times as long,
+  raiseTries: 2,      // and after this many wrong ones the view stays where it is
   gapMs: 1000,        // an interval this long was a hidden tab / pause, not a slow frame: the window starts over
 };
 
 /**
  * The FPS governor (spec 13.3), pure and clock-free: the caller feeds tick(intervalMs) once per drawn frame; time is the sum of the
  * intervals. onStep(nextId) / onGiveUp() are called at most once per decision. reset() = hidden tab / pause.
+ * A slow spell (another program, a background download) is not for good: with onRaise the governor steps up again, see GOV.raise*.
  */
-export function createGovernor({ preset, onStep, onGiveUp, cfg }) {
+export function createGovernor({ preset, onStep, onGiveUp, onRaise, onHeld, cfg }) {
   const C = Object.assign({}, GOV, cfg || {});
   let id = preset, T = 0, coolUntil = C.cooldownMs, done = false;
-  let buf = [], sum = 0, overSince = -1, floorSince = -1;
-  const reset = () => { buf = []; sum = 0; overSince = -1; floorSince = -1; };
+  let buf = [], sum = 0, overSince = -1, floorSince = -1, goodSince = -1;
+  let max = preset, raisedAt = -1, raiseWait = C.raiseMs, wrong = 0;
+  const reset = () => { buf = []; sum = 0; overSince = -1; floorSince = -1; goodSince = -1; };
   function tick(ms) {
     if (done || !(ms > 0)) return;
     if (ms >= C.gapMs) { reset(); coolUntil = Math.max(coolUntil, T + C.cooldownMs / 2); return; }
@@ -112,14 +118,19 @@ export function createGovernor({ preset, onStep, onGiveUp, cfg }) {
     while (buf.length && buf[0][0] <= T - C.windowMs) sum -= buf.shift()[1];
     if (T < coolUntil || T - buf[0][0] < C.windowMs * 0.6) { overSince = -1; floorSince = -1; return; } // not enough fresh frames yet
     const mean = sum / buf.length, budget = 1000 / (PRESETS[id] || PRESETS.low).fps;
+    if (raisedAt >= 0 && T - raisedAt >= C.heldMs) { raisedAt = -1; wrong = 0; raiseWait = C.raiseMs; onHeld && onHeld(id); }
+    if (onRaise && wrong < C.raiseTries && ORDER.indexOf(id) > ORDER.indexOf(max) && mean <= 1000 / C.raiseFps) {
+      if (goodSince < 0) goodSince = T;
+      if (T - goodSince >= raiseWait) { id = ORDER[ORDER.indexOf(id) - 1]; raisedAt = T; coolUntil = T + C.cooldownMs; reset(); onRaise(id); return; }
+    } else goodSince = -1;
     if (id === 'low') {
       if (mean > 1000 / C.floorFps) { if (floorSince < 0) floorSince = T; if (T - floorSince >= C.floorMs) { done = true; onGiveUp && onGiveUp(); } } else floorSince = -1;
       return;
     }
     if (mean > budget * C.overBudget) {
       if (overSince < 0) overSince = T;
-      if (T - overSince >= C.overMs) { const next = stepDown(id); id = next; coolUntil = T + C.cooldownMs; reset(); onStep && onStep(next); }
+      if (T - overSince >= C.overMs) { const next = stepDown(id); id = next; if (raisedAt >= 0) { raisedAt = -1; wrong++; raiseWait *= 3; } coolUntil = T + C.cooldownMs; reset(); onStep && onStep(next); }
     } else overSince = -1;
   }
-  return { tick, reset, get preset() { return id; }, set preset(v) { id = v; coolUntil = T + C.cooldownMs; reset(); } };
+  return { tick, reset, get preset() { return id; }, get max() { return max; }, set max(v) { max = v; }, set preset(v) { id = max = v; raisedAt = -1; wrong = 0; raiseWait = C.raiseMs; coolUntil = T + C.cooldownMs; reset(); } };
 }

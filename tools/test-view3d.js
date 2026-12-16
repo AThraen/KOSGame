@@ -216,6 +216,17 @@ async function partA() {
   g1 = run('high', 30, 12); ok(g1.steps.length === 1 && g1.steps[0] === 'med', 'governor: 33 fps on high steps down to med after cool-down + 3 s');
   g1 = run('high', 30, 40); ok(g1.steps.join() === 'med,low' && g1.gaveUp === null, 'governor: 33 fps steps high -> med -> low (the low floor is 24 fps), then stays (' + g1.steps + ')');
   g1 = run('high', 50, 60); ok(g1.steps.join() === 'med,low' && g1.gaveUp !== null && g1.gaveUp > 12000, 'governor: 20 fps steps to low and gives up after 4 s below 24 fps (at ' + g1.gaveUp + ' ms)');
+  { // a slow spell is not for good: the governor raises again, up to the preset the view was opened at, and gives up raising when it was wrong twice
+    const sim = (msOf, secs, start, o) => { const ev = []; let T = 0; const g = Q.createGovernor(Object.assign({ preset: start, onStep: id => ev.push('-' + id + '@' + Math.round(T / 1000)), onRaise: id => ev.push('+' + id + '@' + Math.round(T / 1000)), onHeld: id => ev.push('=' + id), onGiveUp: () => ev.push('off') }, o || {})); while (T < secs * 1000) { const ms = msOf(T, g.preset); T += ms; g.tick(ms); } return { ev, g }; };
+    const names = e => e.map(x => x.split('@')[0]).join();
+    let s = sim(T => (T > 10000 && T < 24000 ? 34 : 16.7), 200, 'high');
+    ok(names(s.ev) === '-med,-low,+med,+high,=high' && s.g.preset === 'high', 'governor: a slow spell of 14 s, then 60 fps: back on high within a minute (' + s.ev + ')');
+    s = sim((T, id) => (id === 'high' ? 34 : 16.7), 900, 'high');
+    ok(names(s.ev) === '-med,+high,-med,+high,-med' && s.g.preset === 'med', 'governor: high is really too much: two tries, then med for good (' + s.ev + ')');
+    s = sim(() => 16.7, 300, 'med'); ok(!s.ev.length, 'governor: never above the preset the view was opened at');
+    s = sim(T => (T < 12000 ? 34 : 16.7), 120, 'high', { onRaise: null }); ok(names(s.ev) === '-med', 'governor: without onRaise (a phone) it only goes down (' + s.ev + ')');
+    s = sim(T => (T > 10000 && T < 24000 ? 34 : 21), 200, 'high'); ok(names(s.ev) === '-med,-low', 'governor: 48 fps on low is not enough to go up (' + s.ev + ')');
+  }
   g1 = run('low', 50, 12); ok(g1.gaveUp !== null, 'governor: low below 24 fps for 4 s gives up');
   g1 = run('med', 22, 60); ok(g1.steps.length === 0, 'governor: 45 fps on med is within budget');
   {
@@ -985,6 +996,53 @@ async function partB() {
   if (process.env.V3D_ONLY_FOAM) { await seaFoam(); await browser.close(); await srv.close(); if (fails) process.exit(1); console.log('foam only: done'); return; }
   if (process.env.V3D_ONLY_PARITY) { await waveParity(); await browser.close(); await srv.close(); if (fails) process.exit(1); console.log('parity only: done'); return; }
 
+  // ---- opening 3D: the shaders link in the background before the first frame (no 3 s freeze), the game waits while a remembered 3D view loads, late scenery data, closing half-way
+  async function opening() {
+    const errs = [], reqs = [];
+    const ctx = await browser.newContext(Object.assign({ serviceWorkers: 'block' }, DESK));
+    await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+    const page = await openPage(ctx, BASE + '#perf=3&v3dq=high', errs, reqs);
+    const play = id => page.evaluate(id => { KOS.App.play(id, { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro(); }, id);
+    await page.evaluate(() => { KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true }); });
+    await play('sail.free.opti'); await page.waitForTimeout(500);
+    const a = await page.evaluate(async () => {
+      const P = () => window.__v3dView.debug.renderer.info.programs, out = { hidden: true, hud: 0, d2: true };
+      const p = KOS.View3D.set(true); let on = true;
+      const w = () => { const c = document.getElementById('view3d-canvas'); if (c && !KOS.View3D.active) { out.seen = true; if (getComputedStyle(c).visibility !== 'hidden') out.hidden = false; if (getComputedStyle(document.getElementById('game-canvas')).visibility !== 'visible') out.d2 = false; out.hud += document.querySelectorAll('.v3d-hud, .v3d-map, .v3d-credit').length; } if (on && !KOS.View3D.active) setTimeout(w, 5); }; w();
+      out.opened = await p; on = false;
+      out.ext = window.__v3dView.debug.renderer.extensions.has('KHR_parallel_shader_compile');
+      out.ready = P().every(x => x.isReady()); out.n = P().length; out.calls = window.__v3dView.debug.renderer.info.render.frame;
+      await new Promise(r => setTimeout(r, 2500)); out.late = P().length - out.n; out.hudAfter = document.querySelectorAll('.v3d-hud').length; return out;
+    });
+    ok(a.opened && a.seen && a.hidden && a.d2 && a.hud === 0 && a.hudAfter === 1, 'opening: the 2D map stays on screen, without 3D overlays, until 3D is ready (' + JSON.stringify(a) + ')');
+    ok(!a.ext || (a.ready && a.n > 40 && a.late <= 6), 'opening: the shaders are linked before the first frame (' + a.n + ' ready, ' + a.late + ' more afterwards; at most 6: the sky and the shadow)');
+    // closed half-way: no view, no canvas, no error, and it opens again
+    await page.evaluate(() => KOS.View3D.set(false));
+    const b = await page.evaluate(async () => { const p = KOS.View3D.set(true); for (let k = 0; k < 400 && !document.getElementById('view3d-canvas'); k++) await new Promise(r => setTimeout(r, 2)); KOS.View3D.set(false); const r = await p; await new Promise(r => setTimeout(r, 300)); return { r, active: KOS.View3D.active, canvas: !!document.getElementById('view3d-canvas'), chip: !!document.querySelector('.v3d-chip'), available: KOS.View3D.available() }; });
+    ok(b.r === false && !b.active && !b.canvas && !b.chip && b.available, 'opening: closed half-way leaves nothing behind (' + JSON.stringify(b) + ')');
+    // a remembered 3D race: the game clock waits for the view
+    await page.evaluate(() => KOS.Storage.saveSettings({ view3dBy: { race: true, sail: true } }));
+    const c = await page.evaluate(async () => { KOS.App.play('race.opti.2', { force: true }); const i = KOS.App.run.inst; i.skipIntro && i.skipIntro(); const u = i.update.bind(i); let n = 0, early = 0; i.update = d => { n++; if (!KOS.View3D.active) early++; return u(d); }; let k = 0; while (!KOS.View3D.active && k++ < 3000) { await new Promise(r => setTimeout(r, 5)); } await new Promise(r => setTimeout(r, 1000)); return { held: early, after: n, active: KOS.View3D.active, holding: KOS.View3D.holding() }; });
+    ok(c.active && c.held === 0 && c.after > 5 && !c.holding, 'opening: the race waits while the remembered 3D view loads, then runs (' + JSON.stringify(c) + ')');
+    await ctx.close();
+    // scenery data that arrives late (a slow network): 3D opens without it, the land comes later with its shaders linked
+    const ctx2 = await browser.newContext(Object.assign({ serviceWorkers: 'block' }, DESK)), errs2 = [];
+    await ctx2.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+    await ctx2.route('**/scenery-true.json', async r => { await new Promise(q => setTimeout(q, 9000)); await r.continue().catch(() => {}); });
+    const p2 = await openPage(ctx2, BASE + '#perf=3&v3dq=high', errs2, []);
+    await p2.evaluate(() => { KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true }); KOS.App.play('sail.free.opti', { force: true }); const i = KOS.App.run.inst; i && i.skipIntro && i.skipIntro(); });
+    const d = await p2.evaluate(async () => {
+      const t0 = performance.now(); await KOS.View3D.set(true); const v = window.__v3dView, out = { openMs: Math.round(performance.now() - t0), early: !!v.debug.scenery };
+      const ok = await v.debug.sceneryReady, P = v.debug.renderer.info.programs; out.ok = ok; out.inScene = v.debug.scenery.group.parent === v.debug.scene && v.debug.boatScenery.group.parent === v.debug.scene; out.ready = P.every(x => x.isReady()); out.n = P.length;
+      await new Promise(r => setTimeout(r, 1500)); out.late = P.length - out.n; out.credit = !!document.querySelector('.v3d-credit'); return out;
+    });
+    ok(!d.early && d.ok && d.inScene && d.credit, 'opening: late scenery data: 3D opens without the land, the land arrives later (' + JSON.stringify(d) + ')');
+    ok(!a.ext || (d.ready && d.late <= 4), 'opening: the late land brings its shaders ready (' + d.late + ' more after it was added)');
+    ok(!errs.length && !errs2.length, 'opening: no page errors ' + errs.concat(errs2).slice(0, 3).join(' | '));
+    await ctx2.close();
+  }
+  if (process.env.V3D_ONLY_OPEN) { await opening(); await browser.close(); await srv.close(); if (fails) process.exit(1); console.log('opening only: done'); return; }
+
   // ---- M1b: per-family remembered choice, the legacy boolean, button order, and the suspend sequence (view3d modes spec 3.3, 4.3, 4.4)
   async function m1b() {
     const errs = [], reqs = [];
@@ -1701,6 +1759,7 @@ async function partB() {
 
     await waveParity();
     await seaFoam();
+    await opening();
     await m1b();
     await s10();
 

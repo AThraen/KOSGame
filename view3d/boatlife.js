@@ -322,6 +322,7 @@ function hazardScan(a, env, dir, ng, tws) {
     if (a.n > o.n) continue;                          // the lower id gives way: only the lower number steers clear of the higher
     considerHazard(a, o.b.x, o.b.y, o.b.vx, o.b.vy, R_AGENT, 0.8, false, 0, 0);
   }
+  _hzEnv = null;   // only for the scan: a module variable that keeps the last env would keep the whole closed 3D view in memory (about 22 MB)
 }
 
 /** Land look-ahead: three probes (heading, +-25 degrees) of max(25, 3 s of travel). Returns bit 1 = centre blocked, 2 = left (-25), 4 = right (+25). */
