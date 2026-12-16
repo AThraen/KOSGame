@@ -4,6 +4,8 @@
 //   camera:  the portrait chase camera puts the boat in the upper half of the screen, a landscape chase camera keeps it near the middle
 //   rail:    the right rail's HÆNG UD and SPI take real touches in 2D and 3D (hold the first, tap the second; elementFromPoint at their centres is the button) - the regression of the rail's pointer-events: none
 //   map:     the minimap is off in 3D on a phone until the ••• menu's Kort row turns it on (DA / EN), it sits clear of the rail, the sheet and the HUD, and the stop step's zone is drawn on it
+//   landscape: in landscape the rail is one column left of the sheet, HÆNG UD bottom-aligned; the top-right corner and the middle box are free; the trim dial sits right of the tiller; the ribbon is under the HUD
+//   coach:   school lesson 1's stop step in 3D at 412x915 and 915x412: the STOP pill is drawn while no bubble is on it, fades out under a coach bubble and fades back in when the bubble is gone
 //   misc:    the camera chip hides after about 2 s on a phone, the minimap starts hidden in 3D on a phone, the credit is one small line, Medium draws at a higher pixel ratio on a phone
 // Headless Chrome over tools/serve.js, never a window.   node tools/test-view3d-phone.js
 const path = require('path');
@@ -178,18 +180,79 @@ const ok = (c, msg) => { if (!c) { fails++; console.error('FAIL ' + msg); } else
       const ctx = await phoneCtx(412, 915);
       const page = await open(ctx, URL3);
       await play(page, '29er', {});
-      const r = await page.evaluate(() => { const q = s => document.querySelector(s).getBoundingClientRect(); const ex = q('.kc-extra'), sp = q('.kc-spi'), sh = q('.kc-sheet'), hk = document.querySelector('.kc-hike') ? q('.kc-hike') : null; return { ex, sp, sh, hk, w: innerWidth }; });
+      // ✓ is not a rail button on a phone until the goals are met, and the 3D round button is hidden in portrait: then SPI is the rail's top button
+      const r = await page.evaluate(() => { const q = s => document.querySelector(s).getBoundingClientRect(); const vis = [...document.querySelectorAll('.kc-extra')].map(e => e.getBoundingClientRect()).find(b => b.width > 0);
+        const sp = q('.kc-spi'), sh = q('.kc-sheet'), hk = document.querySelector('.kc-hike') ? q('.kc-hike') : null; return { ex: vis || null, sp, sh, hk, w: innerWidth }; });
       const cx = x => (x.left + x.right) / 2;
-      ok(Math.abs(cx(r.ex) - cx(r.sp)) < 2 && r.ex.bottom <= r.sp.top + 1 && r.sp.bottom <= r.sh.top + 40, 'the rail: the extra button stands above SPI in one column (x ' + cx(r.ex).toFixed(0) + ' / ' + cx(r.sp).toFixed(0) + ')');
-      ok(r.ex.right > r.w - 90 && cx(r.ex) > r.w * 0.8, 'the rail sits at the right edge, above the sheet column');
+      const top = r.ex || r.sp;
+      ok(r.ex ? Math.abs(cx(r.ex) - cx(r.sp)) < 2 && r.ex.bottom <= r.sp.top + 1 && r.sp.bottom <= r.sh.top + 40 : r.sp.bottom <= r.sh.top + 40,
+        'the rail: ' + (r.ex ? 'the extra button stands above SPI in one column' : 'SPI stands above the sheet (no extra button shows in free sail)') + ' (x ' + cx(top).toFixed(0) + ' / ' + cx(r.sp).toFixed(0) + ')');
+      ok(top.right > r.w - 90 && cx(top) > r.w * 0.8, 'the rail sits at the right edge, above the sheet column');
       await ctx.close();
     }
-    {
-      const ctx = await phoneCtx(915, 412);
-      const page = await open(ctx, URL3);
-      await play(page, '29er', {});
-      ok(await page.evaluate(() => getComputedStyle(document.querySelector('.kc-rail')).display === 'contents'), 'landscape: the rail is display: contents (the landscape placement is unchanged)');
-      await ctx.close();
+    // landscape (section D): the rail is one column left of the sheet, bottom-aligned (HÆNG UD nearest the thumb); the trim dial sits right of the
+    // tiller, centred on it; the top-right corner and the middle box (36-64 % wide, 25-90 % high) are free of our controls; a real touch works there
+    console.log('-- landscape: rail column, trim dial, free middle');
+    for (const [w, h] of [[915, 412], [740, 360]]) {
+      for (const mode of ['2d', '3d']) {
+        const ctx = await phoneCtx(w, h);
+        await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+        const page = await open(ctx, URL3);
+        await play(page, '29er', { assist: 'normal', view3dBy: { sail: false } });
+        if (mode === '3d') { await page.evaluate(() => KOS.View3D.set(true)); await wait3d(page); await page.evaluate(() => KOS.View3D.setCam('chase')); }
+        await page.waitForTimeout(6500);
+        const tag = w + 'x' + h + ' ' + mode + ' 29er';
+        const L = await page.evaluate(() => {
+          const sel = '.kc-tiller,.kc-sheet,.kc-jib,.kc-hike,.kc-spi,.kc-extra,.kc-pause,.hud,.dots-btn,.pc-chip,.v3d-compass,.v3d-trim,.v3d-map,.kc-rail';
+          const names = ['kc-tiller', 'kc-sheet', 'kc-jib', 'kc-hike', 'kc-spi', 'kc-extra', 'kc-pause', 'hud', 'dots-btn', 'pc-chip', 'v3d-compass', 'v3d-trim', 'v3d-map', 'kc-rail'];
+          const vis = e => { const cs = getComputedStyle(e); return cs.display !== 'none' && cs.visibility !== 'hidden' && +cs.opacity > 0.05 && e.getBoundingClientRect().width > 0; };
+          const items = [...document.querySelectorAll(sel)].filter(vis).map(e => { const r = e.getBoundingClientRect(); return { c: names.find(k => e.classList.contains(k)), l: r.left, t: r.top, r: r.right, b: r.bottom, cx: (r.left + r.right) / 2, cy: (r.top + r.bottom) / 2 }; });
+          const one = s => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, cy: (r.top + r.bottom) / 2 }; };
+          const rail = document.querySelector('.kc-rail');
+          return { items, w: innerWidth, h: innerHeight, rail: rail && getComputedStyle(rail).display, tiller: one('.kc-tiller'), sheet: one('.kc-sheet'), trim: one('.v3d-trim'),
+            hike: one('.kc-hike'), spi: one('.kc-spi'), hud: one('.hud') };
+        });
+        const { w: W, h: H } = L;
+        ok(L.rail === 'flex', tag + ': landscape rail is one flex column (' + L.rail + ')');
+        const bad = [];
+        const items = L.items;
+        for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+          const a = items[i], b = items[j];
+          if (a.c === 'kc-rail' || b.c === 'kc-rail') continue;
+          if (a.l < b.r - 1 && b.l < a.r - 1 && a.t < b.b - 1 && b.t < a.b - 1) bad.push(a.c + '/' + b.c);
+        }
+        ok(!bad.length, tag + ': no overlapping controls' + (bad.length ? ' [' + bad.join(', ') + ']' : ''));
+        // the rail: HÆNG UD is the bottom-most rail button, left of the sheet; SPI and the extras stack above it
+        const hk = L.hike, sp = L.spi, sh = L.sheet;
+        if (hk && sh) ok(hk.r <= sh.l + 1 && Math.abs(hk.b - sh.b) < 3 && (!sp || hk.cy > sp.cy), tag + ': HÆNG UD is bottom-aligned, left of the sheet, under SPI (hike bottom ' + hk.b.toFixed(0) + ', sheet bottom ' + sh.b.toFixed(0) + ')');
+        const ex = items.filter(i => i.c === 'kc-extra');
+        if (hk && sh && ex.length) ok(ex.every(e => e.b <= (sp || hk).t + 1 && e.r <= sh.l + 1), tag + ': extras stand above SPI in the same column, left of the sheet');
+        // the top-right quarter holds none of our controls (race standings / nav chart belong there only in those modes)
+        ok(!items.some(i => i.r > W * 0.7 && i.t < H * 0.3 && !['hud', 'v3d-compass'].includes(i.c)), tag + ': nothing of ours in the top-right corner');
+        // the middle box: 36-64 % of the width, 25-90 % of the height, free of our controls. The compass ribbon is exempt: it is specified to sit right under the HUD (its 30 px reach into the top band is the cost of that)
+        const mid = items.filter(i => i.c !== 'v3d-compass' && i.r > W * 0.36 && i.l < W * 0.64 && i.b > H * 0.25 && i.t < H * 0.9);
+        ok(!mid.length, tag + ': the middle box is free' + (mid.length ? ' [' + mid.map(m => m.c + '@' + m.l.toFixed(0) + ',' + m.t.toFixed(0)).join(' ') + ']' : ''));
+        // the ribbon sits under the HUD (its bottom edge is the HUD's bottom edge or lower)
+        const cp = items.find(i => i.c === 'v3d-compass');
+        if (mode === '3d' && cp && L.hud) ok(cp.t >= L.hud.b - 1, tag + ': the compass ribbon sits under the HUD (HUD bottom ' + L.hud.b.toFixed(0) + ', ribbon top ' + cp.t.toFixed(0) + ')');
+        // the trim dial: right of the tiller pill, centred on it, the tiller's left third
+        const tl = L.tiller, tr = L.trim;
+        if (mode === '3d') ok(!!tl && !!tr && tr.l >= tl.r - 2 && tr.l - tl.r < 24 && Math.abs(tr.cy - tl.cy) < 3 && tr.r < W * 0.36, tag + ': the trim dial sits right of the tiller, centred on it (dial left ' + (tr ? tr.l.toFixed(0) : '?') + ', tiller right ' + (tl ? tl.r.toFixed(0) : '?') + ')');
+        // a real touch on the rail works in landscape: hold HÆNG UD (it is a smart-rail button, so teach it on first)
+        if (mode === '2d' && hk) {
+          await page.evaluate(() => KOS.App.run.inst.ctrl.highlight('hike', true)); await page.waitForTimeout(400);
+          const c = await page.evaluate(() => { const r = document.querySelector('.kc-hike').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, hit: (() => { const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!e && e.closest('.kc-hike') === document.querySelector('.kc-hike'); })() }; });
+          ok(c.hit, tag + ': elementFromPoint at the centre of HÆNG UD is the button (the rail takes touches in landscape)');
+          const cdp = await ctx.newCDPSession(page);
+          const h0 = await page.evaluate(() => KOS.App.run.inst.ctrl.state.hike);
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: c.x, y: c.y, id: 1 }] });
+          await page.waitForTimeout(450);
+          const h1 = await page.evaluate(() => KOS.App.run.inst.ctrl.state.hike);
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+          ok(h1 > h0 + 0.3, tag + ': holding HÆNG UD in landscape raises state.hike (' + h0.toFixed(2) + ' -> ' + h1.toFixed(2) + ')');
+        }
+        await ctx.close();
+      }
     }
 
     // the rail takes touches: HÆNG UD (hold) and SPI (tap) of the H-boat at assist normal, in 2D and in 3D (af83c50: the rail had pointer-events: none)
@@ -208,6 +271,16 @@ const ok = (c, msg) => { if (!c) { fails++; console.error('FAIL ' + msg); } else
       const hk = await centre('.kc-hike'), sp = await centre('.kc-spi');
       ok(!!hk && !!sp, mode + ': the H-boat at assist normal has HÆNG UD and SPI buttons (hike ' + !!hk + ', spi ' + !!sp + ')');
       if (hk && sp) {
+        // SPI is a smart-rail button: calm reach at assist normal -> hidden (keeps its box, takes no taps). A tap there does nothing.
+        const spiOff = await page.evaluate(() => document.querySelector('.kc-spi').classList.contains('kc-smart-off'));
+        if (spiOff) {
+          const before = (await st()).spi;
+          await page.touchscreen.tap(sp.x, sp.y); await page.waitForTimeout(250);
+          ok((await st()).spi === before, mode + ': a hidden SPI (smart rail) takes no tap');
+        }
+        // teaching shows SPI for the touch checks below (the smart rail re-evaluates 4 times a second)
+        await page.evaluate(() => KOS.App.run.inst.ctrl.highlight('spi', true)); await page.waitForTimeout(400);
+        const sp2 = await centre('.kc-spi');
         ok(await hit('.kc-hike') && await hit('.kc-spi'), mode + ': elementFromPoint at the centre of HÆNG UD and SPI is the button itself (the rail does not swallow touches)');
         const h0 = (await st()).hike;
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: hk.x, y: hk.y, id: 1 }] });
@@ -217,11 +290,12 @@ const ok = (c, msg) => { if (!c) { fails++; console.error('FAIL ' + msg); } else
         ok(h1 > h0 + 0.3 && on, mode + ': holding HÆNG UD raises state.hike (' + h0.toFixed(2) + ' -> ' + h1.toFixed(2) + ')');
         await page.waitForTimeout(500);
         const s0 = (await st()).spi;
-        await page.touchscreen.tap(sp.x, sp.y); await page.waitForTimeout(250);
+        await page.touchscreen.tap(sp2.x, sp2.y); await page.waitForTimeout(250);
         const s1 = (await st()).spi;
-        await page.touchscreen.tap(sp.x, sp.y); await page.waitForTimeout(250);
+        await page.touchscreen.tap(sp2.x, sp2.y); await page.waitForTimeout(250);
         const s2 = (await st()).spi;
         ok(s1 === !s0 && s2 === s0, mode + ': tapping SPI toggles state.spinnaker (' + s0 + ' -> ' + s1 + ' -> ' + s2 + ')');
+        await page.evaluate(() => KOS.App.run.inst.ctrl.highlight('spi', false));
       }
       await ctx.close();
     }
@@ -330,6 +404,57 @@ const ok = (c, msg) => { if (!c) { fails++; console.error('FAIL ' + msg); } else
       await play(dp, 'opti', { view3dBy: { sail: true } }); await wait3d(dp);
       ok(await dp.evaluate(() => window.__v3dView.debug.renderer.getPixelRatio()) === 1.25 && await dp.evaluate(() => !!document.querySelector('.v3d-camchip') && !!document.querySelector('.v3d-map') && !!document.querySelector('.kc [data-btn="view3d"]')), 'a desktop keeps Medium at 1.25, the camera chip, the minimap and the round 3D button');
       await d.close();
+    }
+    // ------------------------------------------------------------------ coach bubble and the STOP label
+    console.log('-- coach bubble and the STOP label (school lesson 1, stop step, 3D)');
+    for (const [w, h] of [[412, 915], [915, 412]]) {
+      const ctx = await phoneCtx(w, h);
+      await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const page = await open(ctx, URL3);
+      await page.evaluate(() => {
+        KOS.Storage.saveProfile({ name: 'Ida', age: '10-12', sailNo: '1' });
+        KOS.Storage.saveSettings({ sound: false, unlockAll: true, assist: 'easy', view3dCam: null, view3dCamBy: {} });
+        const a = KOS.Activities.get('school.steer'); if (a.mode === 'school') { a.params.cx = 200; a.params.cy = -500; }
+        KOS.App.play('school.steer', { force: true }); const i = KOS.App.run.inst; i.skipIntro && i.skipIntro(); i.setAutopilot(true);
+      });
+      await page.evaluate(() => KOS.View3D.set(true));
+      await wait3d(page);
+      const stop = await page.evaluate(async () => {
+        const i = KOS.App.run.inst, S = i.state;
+        for (let k = 0; k < 60 * 400 && !(S.step && S.step.id === 'stop' && S.phase === 'go' && S.wait <= 0); k++) { i.update(KOS.DT); if (k % 60 === 0) KOS.View3D.frame(0.5); }
+        return S.step && S.step.id;
+      });
+      const frames = (n) => page.evaluate(async n => { for (let k = 0; k < n; k++) { await new Promise(q => setTimeout(q, 40)); KOS.View3D.frame(0.5); } }, n);
+      const lab = () => page.evaluate(() => { const bg = window.__v3dView.debug.layers.instances.get('zones').inst.buoyGroup, L = bg.children.find(c => c.name === 'zone-label'); return L ? { visible: L.visible, opacity: L.material.opacity } : null; });
+      const tag = w + 'x' + h;
+      ok(stop === 'stop', tag + ': the school stop step is up in 3D');
+      await frames(12);
+      // the pill's box on the screen (its corners projected by the camera, in CSS px) against the real coach box: a pill under a bubble is faded out
+      const under = () => page.evaluate(() => {
+        const cam = window.__v3dView.debug.camera, bg = window.__v3dView.debug.layers.instances.get('zones').inst.buoyGroup, L = bg.children.find(c => c.name === 'zone-label');
+        const c = [...document.querySelectorAll('.coach.in')].find(e => getComputedStyle(e).visibility !== 'hidden' && +getComputedStyle(e).opacity > 0.05); if (!L || !c || !L.visible) return { coach: !!c, overlap: false, opacity: L ? L.material.opacity : null };
+        cam.updateMatrixWorld(); const M = L.matrixWorld.elements, V = cam.matrixWorldInverse.elements, P = cam.projectionMatrix.elements, cv = document.querySelector('canvas').getBoundingClientRect();
+        const mul = (m, v) => [0, 1, 2, 3].map(r => m[r] * v[0] + m[4 + r] * v[1] + m[8 + r] * v[2] + m[12 + r] * v[3]);
+        let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+        for (const [sx, sy] of [[-.5, -.5], [.5, -.5], [.5, .5], [-.5, .5]]) {
+          const p = mul(M, [sx, sy, 0, 1]), q = mul(P, mul(V, p)), x = cv.left + (q[0] / q[3] + 1) / 2 * cv.width, y = cv.top + (1 - q[1] / q[3]) / 2 * cv.height;
+          x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+        }
+        const r = c.getBoundingClientRect(), m = 6; // a 6 px margin: the pill bobs (pulse) and the bubble box is read at 4 Hz
+        return { coach: true, overlap: x0 < r.right + m && x1 > r.left - m && y0 < r.bottom + m && y1 > r.top - m, opacity: L.material.opacity };
+      });
+      const u = await under();
+      ok(u.coach && !(u.overlap && u.opacity > 0.5), tag + ': no visible STOP pill sits under the coach bubble (bubble over it: ' + u.overlap + ', opacity ' + u.opacity + ')');
+      // a bubble on top of the pill (a full-screen stand-in for the coach, drawn with the coach's own classes): the pill fades out
+      await page.evaluate(() => { const d = document.createElement('div'); d.id = 'kt-cover'; d.className = 'coach in'; d.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;transform:none;pointer-events:none;'; document.body.appendChild(d); });
+      let over = null;
+      for (let k = 0; k < 60 && !(over && over.opacity < 0.05); k++) { await frames(1); over = await lab(); }
+      ok(over && over.opacity < 0.05, tag + ': the STOP pill fades out under a coach bubble (opacity ' + (over && over.opacity) + ')');
+      await page.evaluate(() => document.getElementById('kt-cover').remove());
+      let back = null;
+      for (let k = 0; k < 60 && !(back && back.opacity > 0.95); k++) { await frames(1); back = await lab(); }
+      ok(back && back.opacity > 0.95, tag + ': the STOP pill fades back in when the bubble is gone (opacity ' + (back && back.opacity) + ')');
+      await ctx.close();
     }
     ok(!errs.length, 'no page errors' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   } finally {

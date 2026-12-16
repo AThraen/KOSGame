@@ -345,27 +345,44 @@
 }
 .kc-sheet:not(.kc-autoon) .kc-auto { background: rgba(13, 19, 33, .85); color: rgba(255, 255, 255, .7); }
 
-/* landscape: the sheet moves up into the free top-right corner under the HUD's right end (below the extras row), shorter but
-   still thumb-friendly; HÆNG UD / SPI stack at the bottom, left of it; FOK sits between */
-.kc-landscape.kc-tillermode { --kc-rb: clamp(52px, 16vh, 68px); --kc-tl-w: clamp(190px, 29vw, 250px); --kc-tl-h: clamp(78px, 24vh, 92px); }
-.kc-landscape.kc-tillermode.kc-sail .kc-sheet {
+/* landscape (section D of the phone spec): left thumb = the tiller pill (a little narrower, so the sail-trim dial fits right of it inside the
+   left third of the screen); right thumb = the sheet at the bottom-right edge, the jib beside it, and ONE rail column left of them (HÆNG UD nearest
+   the thumb, then SPI, then SVÆRD and the extras). The top-right corner stays free for what the mode puts there (race standings, nav chart). */
+.kc-landscape.kc-tillermode.kc-phone { --kc-rb: clamp(52px, 16vh, 68px); --kc-tl-w: clamp(160px, 21vw, 200px); --kc-tl-h: clamp(78px, 24vh, 92px); }
+.kc-landscape.kc-tillermode.kc-phone.kc-sail .kc-sheet { bottom: var(--kc-sl-bot); }
+.kc-landscape.kc-tillermode.kc-phone.kc-sail .kc-jib { right: calc(var(--kc-sl-right) + var(--kc-sl-w) + 8px); bottom: var(--kc-sl-bot); }
+/* tablets and desktops with the tiller setting keep the earlier landscape layout (sheet up in the top-right corner) */
+.kc-landscape.kc-tillermode:not(.kc-phone) { --kc-rb: clamp(52px, 16vh, 68px); --kc-tl-w: clamp(190px, 29vw, 250px); --kc-tl-h: clamp(78px, 24vh, 92px); }
+.kc-landscape.kc-tillermode:not(.kc-phone).kc-sail .kc-sheet {
   top: calc(var(--kc-sl-top) + 80px); bottom: var(--kc-sl-bot); height: auto; max-height: 250px;
 }
-.kc-landscape.kc-tillermode.kc-sail.kc-noextras .kc-sheet { top: calc(var(--kc-sl-top) + 22px); }
-.kc-landscape.kc-tillermode.kc-sail .kc-jib {
+.kc-landscape.kc-tillermode:not(.kc-phone).kc-sail.kc-noextras .kc-sheet { top: calc(var(--kc-sl-top) + 22px); }
+.kc-landscape.kc-tillermode:not(.kc-phone).kc-sail .kc-jib {
   top: calc(var(--kc-sl-top) + 80px); bottom: var(--kc-sl-bot); height: auto; max-height: 215px; right: calc(var(--kc-sl-right) + var(--kc-sl-w) + 8px);
 }
-.kc-landscape.kc-tillermode.kc-sail.kc-noextras .kc-jib { top: calc(var(--kc-sl-top) + 22px); }
-.kc-landscape.kc-tillermode.kc-sail .kc-hike { left: auto; right: calc(var(--kc-sl-right) + var(--kc-sl-w) + 12px); bottom: calc(var(--kc-sl-bot) + 2px); }
-.kc-landscape.kc-tillermode.kc-sail .kc-spi { left: auto; right: calc(var(--kc-sl-right) + var(--kc-sl-w) + 12px); bottom: calc(var(--kc-sl-bot) + var(--kc-rb) + 10px); }
-.kc-landscape.kc-tillermode.kc-sail.kc-hasjib .kc-hike, .kc-landscape.kc-tillermode.kc-sail.kc-hasjib .kc-spi { right: calc(var(--kc-sl-right) + var(--kc-sl-w) + var(--kc-jw) + 20px); }
-.kc-landscape.kc-tillermode .kc-extras { right: var(--kc-sl-right); }
+.kc-landscape.kc-tillermode:not(.kc-phone).kc-sail.kc-noextras .kc-jib { top: calc(var(--kc-sl-top) + 22px); }
+.kc-landscape.kc-tillermode:not(.kc-phone).kc-sail .kc-hike { left: auto; right: calc(var(--kc-sl-right) + var(--kc-sl-w) + 12px); bottom: calc(var(--kc-sl-bot) + 2px); }
+.kc-landscape.kc-tillermode:not(.kc-phone).kc-sail .kc-spi { left: auto; right: calc(var(--kc-sl-right) + var(--kc-sl-w) + 12px); bottom: calc(var(--kc-sl-bot) + var(--kc-rb) + 10px); }
+.kc-landscape.kc-tillermode:not(.kc-phone).kc-sail.kc-hasjib .kc-hike, .kc-landscape.kc-tillermode:not(.kc-phone).kc-sail.kc-hasjib .kc-spi { right: calc(var(--kc-sl-right) + var(--kc-sl-w) + var(--kc-jw) + 20px); }
+.kc-landscape.kc-tillermode:not(.kc-phone) .kc-extras { right: var(--kc-sl-right); }
+.mode-race .kc-landscape.kc-tillermode:not(.kc-phone).kc-sail .kc-sheet, .mode-race .kc-landscape.kc-tillermode:not(.kc-phone).kc-sail .kc-jib,
+.mode-nav .kc-landscape.kc-tillermode:not(.kc-phone).kc-sail .kc-sheet, .mode-nav .kc-landscape.kc-tillermode:not(.kc-phone).kc-sail .kc-jib { top: calc(var(--kc-sl-top) + 130px); }
 .kc-tillermode.kc-sail.kc-short .kc-extra { height: 48px; }
 .kc-narrow.kc-tillermode { --kc-tl-w: 170px; --kc-rb: 56px; }
 @media (prefers-reduced-motion: reduce) { .kc-tl-knob { transition: none; } }
-/* kapsejlads: the flag / standings panel and navigation: the mini chart own the top-right corner (height ~110), so the sheet starts below them */
-.mode-race .kc-landscape.kc-tillermode.kc-sail .kc-sheet, .mode-race .kc-landscape.kc-tillermode.kc-sail .kc-jib,
-.mode-nav .kc-landscape.kc-tillermode.kc-sail .kc-sheet, .mode-nav .kc-landscape.kc-tillermode.kc-sail .kc-jib { top: calc(var(--kc-sl-top) + 130px); }
+/* the landscape rail: a column bottom-aligned left of the sheet (left of the jib slider when there is one); a short screen wraps it into a second column to the left */
+.kc.kc-landscape.kc-tillermode.kc-phone.kc-sail .kc-rail {
+  position: absolute; display: flex; flex-direction: column-reverse; flex-wrap: wrap-reverse; align-items: flex-end; align-content: flex-start; gap: 10px;
+  right: calc(var(--kc-sl-right) + var(--kc-sl-w) + 12px); bottom: var(--kc-sl-bot);
+  max-height: calc(100% - var(--kc-sl-bot) - var(--kc-sl-top) - 96px); pointer-events: none;
+}
+.kc.kc-landscape.kc-tillermode.kc-phone.kc-sail.kc-hasjib .kc-rail { right: calc(var(--kc-sl-right) + var(--kc-sl-w) + var(--kc-jw) + 20px); }
+.kc.kc-landscape.kc-tillermode.kc-phone.kc-sail .kc-rail > .kc-hike, .kc.kc-landscape.kc-tillermode.kc-phone.kc-sail .kc-rail > .kc-spi { position: relative; left: auto; right: auto; top: auto; bottom: auto; flex: none; pointer-events: auto; }
+.kc.kc-landscape.kc-tillermode.kc-phone.kc-sail .kc-rail .kc-extras { display: contents; }
+.kc.kc-landscape.kc-tillermode.kc-phone.kc-sail .kc-rail .kc-extra { position: relative; flex: none; height: var(--kc-rb); width: var(--kc-rb); min-width: 0; padding: 0 4px; justify-content: center; pointer-events: auto; }
+.kc.kc-landscape.kc-tillermode.kc-phone.kc-sail .kc-rail .kc-extra b { display: none; }
+.kc.kc-landscape.kc-tillermode.kc-phone.kc-sail .kc-rail .kc-board { padding: 3px 4px 4px; }
+.kc.kc-landscape.kc-tillermode.kc-phone.kc-sail .kc-rail .kc-board .kc-bd-txt b { display: block; }
 
 /* portrait two-thumb layout, the right rail: HÆNG UD, SPI and the extra buttons (✓, SVÆRD, the race penalty turn) stand in ONE vertical column on the right edge,
    directly above the sheet slider, so the middle of the screen (the boat, in 2D and in 3D) stays free and every button is under the right thumb.
@@ -383,3 +400,9 @@
 .kc.kc-portrait.kc-tillermode.kc-sail .kc-rail .kc-extra b { display: none; }
 .kc.kc-portrait.kc-tillermode.kc-sail .kc-rail .kc-board { padding: 3px 4px 4px; }
 .kc.kc-portrait.kc-tillermode.kc-sail .kc-rail .kc-board .kc-bd-txt b { display: block; }
+
+/* smart rail (phones, two-thumb layout; js: smartTick): a button that is not needed right now keeps its FIXED slot (visibility, not display),
+   fades out in 200 ms and takes no taps. The ✓ button leaves the rail altogether (it is a row in the ••• menu) until all goals are met. */
+.kc-tillermode.kc-phone .kc-smart-off { visibility: hidden; pointer-events: none; opacity: 0; transition: opacity .2s ease, visibility .2s; }
+.kc-tillermode.kc-phone .kc-extra[data-btn="done"].kc-smart-off { display: none; }
+@media (prefers-reduced-motion: reduce) { .kc-tillermode.kc-phone .kc-smart-off { transition: none; } }

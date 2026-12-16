@@ -13,6 +13,9 @@
 //   opts.jib: show the small "Fok" slider next to the sheet (state.jib 0..1, state.autoJib; keys Q/Z or Shift+↑/↓;
 //     events 'jib' (first manual move), 'autojib')   ctrl.setJib(v), ctrl.setIdealJib(center, half), ctrl.setAutoJib(on)
 //   ctrl.setEnabled(id, bool), ctrl.highlight(id, bool)   ids: left right steer sheet hike spi throttle wheel joystick pause <extra ids>
+//   opts.smartInfo() → {twaDeg, tws (m/s), heelDeg, depth, boardDepth, spiUp, spiKind, doneWanted}: on phones in the two-thumb
+//     layout HÆNG UD / SPI / SVÆRD / ✓ (extra id 'done') show only when they matter now (KOS.Input.smartRail, spec C); missing = show
+//   opts.smartPin() → {hike, spi, board}: those buttons always show (a lesson that teaches them)
 //   ctrl.setLayout(layout, opts), ctrl.detach()
 //   KOS.Input.toControls(state, boat, prevControls[, dt]) → physics controls with smooth rudder
 //   KOS.Input.haptic(pattern)
@@ -20,6 +23,8 @@
   const KOS = (root.KOS = root.KOS || {});
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const NBAND = 0.18; // throttle neutral band each side of the middle, as a fraction of the lever's half travel (css .kc-nband)
+  const SMART_TEACH_MS = 4000; // smart rail: a taught (highlighted) button stays shown this long after the highlight ends
+  const nowMs = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now());
 
   // ---------------------------------------------------------------- strings
   const STR = {
@@ -182,6 +187,8 @@
     const src = { padL: new Set(), padR: new Set(), joyX: 0, wheel: 0, wheelHeld: false, hikeHeld: new Set(),
       sheetDrag: null, nudge: null, nudgeHold: 0, jibDrag: null, thrDrag: null, keyHike: false, keyAction: false, detentHold: false };
     let curLayout = null, ideal = null, enabled = {}, lastSteerSign = 0, raf = 0, lastT = 0, dead = false;
+    const hlUntil = {}; // smart rail: a highlighted button (ctrl.highlight) stays shown until this time (ms), Infinity while on
+    let smartPrev = null, smartT = -1e9;
 
     const ctrl = {
       state, el: null, opts,
@@ -207,9 +214,10 @@
       showBoard(v) { const nv = clamp(+v, 0, 1); if (Math.abs(nv - boardShown) > 0.01) { boardShown = nv; paintBoard(); } },
       cycleBoard() { cycleBoard(); },
       setEnabled(id, on) { enabled[id] = on !== false; const el = find(id); if (el) el.classList.toggle('kc-disabled', on === false); },
-      highlight(id, on) { const el = find(id); if (el) el.classList.toggle('kc-highlight', on !== false); },
+      highlight(id, on) { const el = find(id); if (el) el.classList.toggle('kc-highlight', on !== false); hlUntil[id] = on !== false ? Infinity : nowMs() + SMART_TEACH_MS; },
       setLayout(layout, o) { Object.assign(opts, o || {}, { layout }); render(); },
       poll() { return state; },
+      smartOn() { return tillerOn() && isPhone(); }, // the smart rail is in use (phone, two-thumb layout): the mode may move ✓ to the ••• menu
       detach,
     };
 
@@ -311,6 +319,30 @@
       orient();
       paintSheet(); paintThrottle(); paintToggles(); paintSteer(); paintJib(); paintBoard();
       Object.keys(enabled).forEach(id => ctrl.setEnabled(id, enabled[id]));
+      smartPrev = null; smartTick(true);
+    }
+
+    // ------------------------------------------------ smart rail (spec C): phones in the two-thumb layout show only what matters now
+    // opts.smartInfo() (from the mode, no layout reads) gives {twaDeg, tws (m/s), heelDeg, depth, boardDepth, spiUp, spiKind, doneWanted};
+    // missing fields mean SHOW. Evaluated at most 4 times a second; off everywhere else, where every button stays as it is.
+    function smartTick(force) {
+      const now = nowMs();
+      if (!force && now - smartT < 250) return;
+      smartT = now;
+      const els = { hike: rootEl.querySelector('.kc-hike'), spi: rootEl.querySelector('.kc-spi'), board: rootEl.querySelector('.kc-board'), done: rootEl.querySelector('.kc-extra[data-btn="done"]') };
+      const info = tillerOn() && isPhone() && opts.smartInfo ? opts.smartInfo() : null;
+      if (!info) { smartPrev = null; for (const k in els) if (els[k]) els[k].classList.remove('kc-smart-off'); return; }
+      const pin = (opts.smartPin && opts.smartPin()) || {}; // a lesson that teaches hiking / the spinnaker keeps that button shown for its whole length
+      const s = Object.assign({}, info, {
+        t: now / 1000, boardIdx,
+        hiking: src.hikeHeld.size > 0 || src.keyHike,
+        hasSpi: !!els.spi, hasHike: !!els.hike, hasBoard: !!els.board, hasDone: !!els.done,
+        held: { hike: !!(els.hike && els.hike.__held), spi: !!(els.spi && els.spi.__held), board: !!(els.board && els.board.__held), done: !!(els.done && els.done.__held) },
+        taught: { hike: pin.hike || now < hlUntil.hike, spi: pin.spi || now < hlUntil.spi, board: pin.board || now < hlUntil.board, done: now < hlUntil.done },
+      });
+      const r = smartRail(smartPrev, s);
+      smartPrev = r;
+      for (const k in els) if (els[k]) els[k].classList.toggle('kc-smart-off', !r[k]);
     }
 
     // ------------------------------------------------ pointer plumbing (multi-touch: one capture per pointer)
@@ -321,11 +353,11 @@
         if (e.button > 0) return;
         e.preventDefault(); e.stopPropagation();
         try { el.setPointerCapture(e.pointerId); } catch (er) {}
-        ptrs.add(e.pointerId);
+        ptrs.add(e.pointerId); el.__held = ptrs.size; // a finger is on it (the smart rail never hides it)
         if (h.down) h.down(e, ptrs);
       });
       el.addEventListener('pointermove', e => { if (ptrs.has(e.pointerId) && h.move) h.move(e, ptrs); });
-      const up = e => { if (!ptrs.has(e.pointerId)) return; ptrs.delete(e.pointerId); if (h.up) h.up(e, ptrs); };
+      const up = e => { if (!ptrs.has(e.pointerId)) return; ptrs.delete(e.pointerId); el.__held = ptrs.size; if (h.up) h.up(e, ptrs); };
       el.addEventListener('pointerup', up);
       el.addEventListener('pointercancel', up);
       el.addEventListener('lostpointercapture', up);
@@ -669,6 +701,7 @@
       raf = requestAnimationFrame(tick);
       const dt = Math.min(0.05, lastT ? (now - lastT) / 1000 : 0.016); lastT = now;
       step(dt);
+      smartTick(false);
     }
     function step(dt) {
       const kl = keys.has('L'), kr = keys.has('R');
@@ -758,6 +791,49 @@
     try { if (KOS.Physics && KOS.Physics.controls) return KOS.Physics.controls(); } catch (e) {}
     return { rudder: 0, sheet: 0.5, hike: 0, spinnaker: false, throttle: 0, autoTrim: true, autoHike: false };
   }
+  // ---------------------------------------------------------------- smart rail (phone two-thumb layout: only what matters right now)
+  // smartRail(prev, s) -> {spi, hike, board, done, since}: which smart buttons show. Pure: no DOM, no Date, call it at most 4 times a second.
+  //   prev  = the value returned last time (null at the start); pass it back unchanged
+  //   s     = {t (seconds), twaDeg (true wind angle, degrees), tws (true wind, m/s), heelDeg, depth (water, m), boardDepth (draught
+  //           with the board fully down, m), boardIdx (0 = board down, 1 = half, 2 = up), spiUp, spiKind ('sym'|'asym'),
+  //           hiking, hasSpi, hasHike, hasBoard, hasDone, doneWanted (all goals met), held {spi, hike, board, done}, taught {…}}
+  //   Missing numbers (null, undefined, NaN) mean SHOW. held = a finger is on it (never hides). taught = a lesson, the coach
+  //   or the intro points at it (shown while so and 4 s after; the caller tracks that). A shown button stays 4 s at least.
+  const SMART = { minShow: 4,
+    spiTwa: 100, spiTwaAsym: 80, spiMargin: 12,                      // SPI / GEN: |twa| >= 100 (sym) / 80 (asym); off again 12 deg lower
+    hikeWind: 5, hikeWindOff: 4, hikeHeel: 8, hikeHeelOff: 5,       // HÆNG UD: wind >= 5 m/s or |heel| >= 8; off below 4 m/s AND 5 deg
+    boardMargin: 0.8, boardMarginOff: 1.2, boardTwa: 120, boardTwaOff: 108 }; // SVÆRD: shallow (draught + 0.8 m) or |twa| >= 120; margin 0.4 m / 12 deg
+  function smartRail(prev, s) {
+    s = s || {};
+    const isNum = v => typeof v === 'number' && isFinite(v);
+    const t = isNum(s.t) ? s.t : 0;
+    const held = s.held || {}, taught = s.taught || {}, pv = prev || {}, ps = pv.since || {};
+    const twa = isNum(s.twaDeg) ? Math.abs(s.twaDeg) : null;
+    const wind = isNum(s.tws) ? s.tws : null, heel = isNum(s.heelDeg) ? Math.abs(s.heelDeg) : null;
+    const depth = isNum(s.depth) ? s.depth : null, draught = isNum(s.boardDepth) ? s.boardDepth : null;
+    const noTwa = twa == null, noWind = wind == null || heel == null, noDepth = depth == null || draught == null;
+    const spiT = s.spiKind === 'asym' ? SMART.spiTwaAsym : SMART.spiTwa;
+    const notDown = (s.boardIdx | 0) > 0;
+    const rule = {
+      spi: { has: !!s.hasSpi, on: !!s.spiUp || noTwa || twa >= spiT, keep: !!s.spiUp || noTwa || twa >= spiT - SMART.spiMargin },
+      hike: { has: !!s.hasHike, on: !!s.hiking || noWind || wind >= SMART.hikeWind || heel >= SMART.hikeHeel,
+        keep: !!s.hiking || noWind || wind >= SMART.hikeWindOff || heel >= SMART.hikeHeelOff },
+      board: { has: !!s.hasBoard, on: notDown || noDepth || noTwa || depth < draught + SMART.boardMargin || twa >= SMART.boardTwa,
+        keep: notDown || noDepth || noTwa || depth < draught + SMART.boardMarginOff || twa >= SMART.boardTwaOff },
+      done: { has: !!s.hasDone, on: !!s.doneWanted, keep: !!s.doneWanted },
+    };
+    const out = { spi: false, hike: false, board: false, done: false, since: { spi: null, hike: null, board: null, done: null } };
+    for (const k of Object.keys(rule)) {
+      const r = rule[k], was = !!pv[k];
+      if (!r.has) continue;
+      let show = !!held[k] || !!taught[k] || (was ? r.keep : r.on);
+      if (!show && was && t - (ps[k] == null ? t : ps[k]) < SMART.minShow) show = true; // a shown button stays at least 4 s
+      out[k] = show;
+      out.since[k] = show ? (was && ps[k] != null ? ps[k] : t) : null;
+    }
+    return out;
+  }
+
   function toControls(state, boat, prev, dt) {
     const c = prev ? Object.assign({}, prev) : defaults();
     dt = dt || KOS.DT || 1 / 60;
@@ -788,5 +864,5 @@
     return c;
   }
 
-  KOS.Input = { attach, toControls, haptic, icons: ICON, isTouchDevice, isPhone, resolveControls, sideR, nudgeBias, nudgeDecay, NUDGE_MAX, get active() { return active; } };
+  KOS.Input = { attach, toControls, smartRail, haptic, icons: ICON, isTouchDevice, isPhone, resolveControls, sideR, nudgeBias, nudgeDecay, NUDGE_MAX, get active() { return active; } };
 })(typeof window !== 'undefined' ? window : globalThis);

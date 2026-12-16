@@ -11,6 +11,7 @@ const SHOTS = [
   { w: 412, h: 915, mode: '3d', boat: 'opti' }, { w: 412, h: 915, mode: '2d', boat: 'opti' },
   { w: 412, h: 915, mode: '3d', boat: '29er' }, { w: 412, h: 915, mode: '2d', boat: '29er' },
   { w: 360, h: 740, mode: '3d', boat: '29er' }, { w: 915, h: 412, mode: '3d', boat: 'opti' },
+  { w: 915, h: 412, mode: '3d', boat: '29er' }, { w: 740, h: 360, mode: '3d', boat: '29er' },
   { w: 412, h: 915, mode: 'menu', boat: 'opti' },
 ];
 (async () => {

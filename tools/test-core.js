@@ -1842,6 +1842,103 @@ test('mobile: physics - trimBias eases (+) or tightens (-) the auto-trimmed shee
   ok(tight.sheet < base.sheet - 0.1, 'pulled in: ' + tight.sheet.toFixed(2) + ' vs ' + base.sheet.toFixed(2));
   ok(base.speed > tight.speed * 1.02, 'the auto trim is faster than being sheeted in hard (so the stall tip in nudge mode is warranted)');
 });
+// smart rail (phone two-thumb layout, spec 2026-12-15 section C): KOS.Input.smartRail(prev, s), pure
+const SR = KOS.Input.smartRail;
+function srSim(steps) { // steps: [{t, ...fields}] applied in order, each one fed the previous result; returns the list of results
+  let prev = null; return steps.map(s => (prev = SR(prev, s)));
+}
+const SR_BASE = { hasSpi: true, spiKind: 'sym', hasHike: true, hasBoard: true, hasDone: true, twaDeg: 40, tws: 3, heelDeg: 2, depth: 10, boardDepth: 0.8, boardIdx: 0, spiUp: false, hiking: false, doneWanted: false };
+const srS = (o) => Object.assign({}, SR_BASE, o);
+test('smart rail: SPI / GEN on from |twa| 100 deg (sym) or 80 deg (asym), off again 12 deg lower', () => {
+  ok(!SR(null, srS({ t: 0, twaDeg: 99 })).spi, 'sym: 99 deg is not yet');
+  ok(SR(null, srS({ t: 0, twaDeg: 100 })).spi, 'sym: 100 deg shows');
+  ok(SR(null, srS({ t: 0, twaDeg: -150 })).spi, 'the sign does not matter');
+  ok(SR(null, srS({ t: 0, twaDeg: 85, spiKind: 'asym' })).spi, 'asym: 85 deg shows');
+  ok(!SR(null, srS({ t: 0, twaDeg: 79, spiKind: 'asym' })).spi, 'asym: 79 deg does not');
+  // hysteresis: on at 100, still on at 88 (100 - 12), off at 87 after 4 s
+  const r = srSim([{ t: 0, twaDeg: 100 }, { t: 10, twaDeg: 88 }, { t: 11, twaDeg: 87 }, { t: 20, twaDeg: 87 }].map(o => srS(o)));
+  ok(r[0].spi && r[1].spi, 'stays on at 88 deg');
+  ok(!r[3].spi, 'off at 87 deg once the 4 s are over');
+});
+test('smart rail: SPI always shown while the sail is up, whatever the angle', () => {
+  ok(SR(null, srS({ t: 0, twaDeg: 20, spiUp: true })).spi, 'spi up at 20 deg');
+  ok(SR(null, srS({ t: 0, twaDeg: 20, spiUp: true, hasSpi: true })).spi, 'spi up, has spi');
+  ok(!SR(null, srS({ t: 0, twaDeg: 180, hasSpi: false })).spi, 'no spinnaker on this boat: never shown');
+});
+test('smart rail: HÆNG UD on from 5 m/s true wind or |heel| 8 deg, off only below 4 m/s AND 5 deg', () => {
+  ok(!SR(null, srS({ t: 0, tws: 4.9, heelDeg: 7 })).hike, 'quiet: not shown');
+  ok(SR(null, srS({ t: 0, tws: 5 })).hike, '5 m/s shows');
+  ok(SR(null, srS({ t: 0, tws: 1, heelDeg: -8 })).hike, '|heel| 8 deg shows (either side)');
+  const r = srSim([{ t: 0, tws: 6 }, { t: 5, tws: 3.5, heelDeg: 6 }, { t: 6, tws: 3.5, heelDeg: 4.9 }, { t: 7, tws: 3.9, heelDeg: 4 }].map(o => srS(o)));
+  ok(r[1].hike, 'wind under 4 but heel 6: stays (the off rule needs BOTH under)');
+  ok(!r[2].hike, 'wind 3.5 and heel 4.9 at 6 s: off (shown since 0, so the 4 s are over)');
+  ok(!r[3].hike, 'wind 3.9 and heel 4 at 7 s: still off');
+  const w = srSim([{ t: 0, tws: 5 }, { t: 1, tws: 3, heelDeg: 0 }, { t: 2, tws: 3.9, heelDeg: 4 }].map(o => srS(o)));
+  ok(w[1].hike && w[2].hike, 'a shown button stays 4 s even when the wind drops at once');
+});
+test('smart rail: HÆNG UD stays while hiking, whatever the wind', () => {
+  ok(SR(null, srS({ t: 0, tws: 0, heelDeg: 0, hiking: true })).hike, 'hiking now shows it');
+  const r = srSim([{ t: 0, tws: 0, heelDeg: 0, hiking: true }, { t: 9, tws: 0, heelDeg: 0, hiking: false }].map(o => srS(o)));
+  ok(r[0].hike, 'on while hiking');
+  ok(!r[1].hike, 'released after 9 s in calm air: off');
+});
+test('smart rail: SVÆRD on when the board is not fully down, or shallow (draught + 0.8 m), or |twa| >= 120', () => {
+  ok(!SR(null, srS({ t: 0, boardIdx: 0, depth: 10, twaDeg: 60 })).board, 'board down, deep, reaching: hidden');
+  ok(SR(null, srS({ t: 0, boardIdx: 1 })).board, 'half up: shown');
+  ok(SR(null, srS({ t: 0, boardIdx: 2 })).board, 'up: shown');
+  ok(SR(null, srS({ t: 0, depth: 1.5, boardDepth: 0.8 })).board, 'depth 1.5 < 0.8 + 0.8: shown');
+  ok(!SR(null, srS({ t: 0, depth: 1.61, boardDepth: 0.8 })).board, 'depth 1.61 is enough: hidden');
+  ok(SR(null, srS({ t: 0, twaDeg: 120 })).board, '|twa| 120 shows');
+  ok(!SR(null, srS({ t: 0, twaDeg: 119 })).board, '|twa| 119 does not');
+  ok(!SR(null, srS({ t: 0, boardIdx: 0, hasBoard: false, twaDeg: 170 })).board, 'no board on this boat: never shown');
+});
+test('smart rail: SVÆRD hysteresis - 0.4 m deeper / 12 deg lower before it hides (after 4 s)', () => {
+  const r = srSim([{ t: 0, depth: 1.0 }, { t: 10, depth: 1.5 }, { t: 11, depth: 1.9 }, { t: 20, depth: 2.0 }].map(o => srS(o)));
+  ok(r[0].board, 'shallow at start: shown');
+  ok(r[1].board, '1.5 m: margin not cleared yet, still shown');
+  ok(!r[3].board, '2.0 m: cleared, hidden after the 4 s');
+  const q = srSim([{ t: 0, twaDeg: 125 }, { t: 10, twaDeg: 110 }, { t: 20, twaDeg: 107 }].map(o => srS(o)));
+  ok(q[1].board, '110 deg: still shown (120 - 12 = 108 is the off line)');
+  ok(!q[2].board, '107 deg after the 4 s: hidden');
+});
+test('smart rail: a shown button stays at least 4 s, then may hide', () => {
+  const r = srSim([{ t: 0, twaDeg: 130 }, { t: 3.9, twaDeg: 40 }, { t: 4.0, twaDeg: 40 }, { t: 6, twaDeg: 40 }].map(o => srS(o)));
+  ok(r[1].board && r[1].spi, 'still shown at 3.9 s');
+  ok(!r[2].board, 'hidden at 4.0 s'); // since = 0, 4.0 - 0 >= 4
+  ok(r[0].since.board === 0 && r[0].since.spi === 0, 'since is recorded');
+  ok(r[2].since.board === null, 'since cleared when hidden');
+});
+test('smart rail: a button never hides while a finger is on it (held)', () => {
+  const r = srSim([{ t: 0, tws: 6 }, { t: 30, tws: 0, heelDeg: 0, held: { hike: true } }].map(o => srS(o)));
+  ok(r[1].hike, 'held keeps HÆNG UD shown in calm air');
+  const r2 = srSim([{ t: 0, twaDeg: 130 }, { t: 30, twaDeg: 40, held: { board: true } }].map(o => srS(o)));
+  ok(r2[1].board, 'held keeps SVÆRD shown');
+});
+test('smart rail: teaching wins - taught buttons show; missing data means SHOW', () => {
+  ok(SR(null, srS({ t: 0, twaDeg: 40, tws: 0, taught: { spi: true } })).spi, 'taught spi shows at 40 deg');
+  ok(SR(null, srS({ t: 0, tws: 0, heelDeg: 0, taught: { hike: true } })).hike, 'taught hike shows in calm air');
+  ok(SR(null, {}).spi === false, 'no hasSpi flag: no SPI button, so never shown');
+  ok(SR(null, { t: 0, hasSpi: true, hasHike: true, hasBoard: true }).spi, 'no wind, no angle: SPI shows');
+  ok(SR(null, { t: 0, hasHike: true }).hike, 'no wind data: HÆNG UD shows');
+  ok(SR(null, { t: 0, hasBoard: true, boardIdx: 0, twaDeg: 40 }).board, 'no depth data: SVÆRD shows');
+  ok(!SR(null, { t: 0, hasBoard: true, boardIdx: 0, depth: 9, boardDepth: 0.8, twaDeg: 40 }).board, 'depth known and fine: SVÆRD hidden');
+});
+test('smart rail: done (✓) follows doneWanted with the same 4 s rule; no has = never shown', () => {
+  ok(!SR(null, srS({ t: 0, doneWanted: false })).done, 'goals not met: no rail ✓');
+  ok(SR(null, srS({ t: 0, doneWanted: true })).done, 'all goals met: ✓ back in the rail');
+  const r = srSim([{ t: 0, doneWanted: true }, { t: 1, doneWanted: false }, { t: 5, doneWanted: false }].map(o => srS(o)));
+  ok(r[1].done, 'still shown 1 s later (4 s minimum)');
+  ok(!r[2].done, 'hidden after 5 s');
+  ok(!SR(null, srS({ t: 0, hasDone: false, doneWanted: true })).done, 'no ✓ button on this screen: never shown');
+});
+test('smart rail: a pure function - the same input gives the same output, and prev is not changed', () => {
+  const prev = SR(null, srS({ t: 0, twaDeg: 130 }));
+  const snap = JSON.stringify(prev);
+  const a = SR(prev, srS({ t: 1, twaDeg: 40 })), b = SR(prev, srS({ t: 1, twaDeg: 40 }));
+  ok(JSON.stringify(a) === JSON.stringify(b), 'deterministic');
+  ok(JSON.stringify(prev) === snap, 'prev unchanged');
+  ok(SR(null, null) && SR(undefined, undefined).spi === false, 'null input does not throw');
+});
 
 // ====================================================================== boat pick (docs/specs/boat-pick.md)
 test('boatpick: offered = default + boats sailed before; nothing else', () => {

@@ -135,6 +135,45 @@ async function phone(browser, w, h) {
   await ctx.close();
 }
 
+// smart rail (spec 2026-12-15 section C): on a phone in the two-thumb layout the buttons that do not matter now keep their slot but are hidden and
+// take no taps; ✓ is a row in the ••• menu (it comes back on the rail when highlighted, as at all goals met)
+async function smartRail(browser) {
+  for (const [w, h] of [[412, 915], [915, 412]]) {
+    console.log('smart rail ' + w + 'x' + h + ' (free sail, opti)');
+    const { ctx, page, errs } = await open(browser, w, h, { assist: 'normal', tilt: 'off' }, 'sail.free.opti');
+    ok(await page.evaluate(() => KOS.App.run.inst.ctrl.smartOn() === true), 'smart rail is on for a phone in the two-thumb layout');
+    ok(await page.evaluate(() => getComputedStyle(document.querySelector('.kc-extra[data-btn="done"]')).display === 'none'), '✓ is not a rail button while the goals are not met');
+    // every hideable button keeps its slot: hidden = visibility hidden with a real box, shown = visible; a hidden one is never hit
+    const slots = await page.evaluate(() => ['.kc-hike', '.kc-board', '.kc-spi'].map(sel => {
+      const el = document.querySelector(sel); if (!el) return { sel, none: true };
+      const r = el.getBoundingClientRect(), vis = getComputedStyle(el).visibility, hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return { sel, off: el.classList.contains('kc-smart-off'), vis, h: r.height, hit: !!(hit && hit.closest(sel)) };
+    }));
+    slots.forEach(s => {
+      if (s.none) return;
+      ok(s.h > 0, s.sel + ' keeps its box');
+      ok((s.off && s.vis === 'hidden') || (!s.off && s.vis === 'visible'), s.sel + ' visibility follows the smart rule (' + s.vis + ')');
+      if (s.off) ok(!s.hit, s.sel + ' hidden: not tappable (nothing hit at its centre)');
+    });
+    // ✓ returns to the rail when highlighted (the teaching rule, as at all goals met)
+    await page.evaluate(() => KOS.App.run.inst.ctrl.highlight('done', true)); await page.waitForTimeout(400);
+    ok(await page.evaluate(() => getComputedStyle(document.querySelector('.kc-extra[data-btn="done"]')).display !== 'none'), '✓ back on the rail when highlighted');
+    await page.evaluate(() => KOS.App.run.inst.ctrl.highlight('done', false));
+    // ✓ in the ••• menu (free sail): the row is there in both orientations
+    await page.tap('.dots-btn'); await page.waitForTimeout(250);
+    const label = await page.evaluate(() => KOS.t('sail.btn.done'));
+    ok(await page.locator('.play-menu .pm-row', { hasText: label }).count() === 1, '✓ is a row in the ••• menu (' + label + ')');
+    if (w === 412) {
+      await page.locator('.play-menu .pm-row', { hasText: label }).first().tap(); await page.waitForTimeout(2500);
+      ok(await page.evaluate(() => !!KOS.App.run.finished || !KOS.App.run.running), 'the ✓ row ends free sail');
+    } else {
+      await page.tap('.play-menu-scrim', { position: { x: w - 10, y: h / 2 } }); await page.waitForTimeout(200);
+    }
+    ok(errs.length === 0, 'no page errors: ' + errs.join(' | '));
+    await ctx.close();
+  }
+}
+
 async function pro(browser) {
   console.log('phone 852x393 (Pro assist: fully manual)');
   const { ctx, page, errs, touchEv } = await open(browser, 852, 393, { assist: 'pro', tilt: 'off' }, 'sail.free.opti');
@@ -233,6 +272,7 @@ async function topBars(browser) {
   try {
     await phone(browser, 852, 393);
     await phone(browser, 393, 852);
+    await smartRail(browser);
     await pro(browser);
     await bigScreens(browser);
     await settingsScreen(browser);

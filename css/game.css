@@ -381,6 +381,11 @@ body[data-screen="play"] .coach-bottom.coach-dodge { bottom: auto !important; to
   body[data-screen="play"] .coach-bottom.coach-dodge { top: auto !important; bottom: calc(var(--safe-b) + 10px) !important; left: calc(var(--safe-l) + 272px) !important;
     width: min(calc(100vw - 530px - var(--safe-l) - var(--safe-r)), 440px) !important; min-width: 0 !important; transform: none !important; }
 }
+/* landscape with the tiller layout: the rail stands right of the sheet and may wrap into a second column (up to 2 x --kc-rb + gap, plus the
+   jib column), so the low bubble ends 308 px from the right edge instead of 258 px. Keeps it off the laylines / HÆNG UD / SVÆRD buttons. */
+@media (orientation: landscape) and (max-height: 520px) {
+  body[data-screen="play"]:has(.kc-tillermode.kc-phone.kc-sail) .coach-bottom.coach-dodge { width: min(calc(100vw - 580px - var(--safe-l) - var(--safe-r)), 440px) !important; }
+}
 body[data-screen="play"] .coach.coach-ghost { opacity: .12 !important; transition: opacity .2s; }
 @media (max-width: 359px) and (orientation: portrait) {
   body.phone-ui.mode-sea[data-screen="play"] .coach-bottom, body.phone-ui.mode-sea[data-screen="play"]:has(.race-panel, .pc-chip:not(.pc-none)) .coach-bottom { top: calc(var(--safe-t) + 172px); }

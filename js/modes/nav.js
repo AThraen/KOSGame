@@ -405,6 +405,7 @@
       layout: 'sail', spinnaker: cls.hasSpinnaker !== 'none', spinnakerKind: cls.hasSpinnaker === 'asym' ? 'gennaker' : 'spi',
       hike: !easy, hikeKeel: !!cls.keel, autoTrim: controls.autoTrim, pauseButton: false,
       extraButtons: v3d ? [o3d.extraButton] : [],
+      smartInfo: () => ({ twaDeg: U.deg(boat.twa), tws: U.ms(boat.tws), heelDeg: U.deg(boat.heel), depth: KOS.World.depthAt(venue, boat.x, boat.y), boardDepth: cls.draft || 0.8, spiUp: !!boat.spinnaker, spiKind: cls.hasSpinnaker === 'asym' ? 'asym' : 'sym' }), // the smart rail (phones): what the boat already simulates
     }, KOS.SailAids.inputOpts(cls, assist))); // + daggerboard button / jib slider on Normal/Pro
     if (v3d) { o3d.bind(ctrl); host.menuItems = (host.menuItems || []).concat(o3d.menuItem); }
     const aids = KOS.SailAids.create({ ctrl, boat, assist, coach: txt => { S.tipT = S.time; KOS.UI.coach(txt, { ms: 5600 }); } });
