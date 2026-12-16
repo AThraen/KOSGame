@@ -426,7 +426,7 @@ function stepSailCore(a, dt, env) {
     { const L = Math.max(25, 3 * b.speed) + 15, sd = slotD > 1 ? slotD : 1, px = b.x + (tx - b.x) / sd * L, py = b.y + (ty - b.y) / sd * L;
       if (!okPoint(a, env, px, py) || a.fhPrev > 0) a.fT += dt; else a.fT = a.fT > 2 * dt ? a.fT - 2 * dt : 0;
       if (slotD > 80) a.farT += dt; else a.farT = 0; }
-    if (a.farT > 20) { a.leader = null; a.wn = 0; a.fT = 0; a.farT = 0; return stepSailCore(a, dt, env); }
+    if (a.farT > 20) { a.leader = null; a.wn = 0; a.fT = 0; a.farT = 0; initCourse(a, env); return stepSailCore(a, dt, env); }   // its own course at once: with wn = 0 the next waypoint index would be NaN
     if (a.fT > 3 && ld.wn > 0) { tx = ld.wpt[ld.wi].x; ty = ld.wpt[ld.wi].y; }
   } else { tx = a.wpt[a.wi].x; ty = a.wpt[a.wi].y; }
   let dx = tx - b.x, dy = ty - b.y;
