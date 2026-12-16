@@ -273,6 +273,9 @@ async function cameraNodeTests() {
     const want = k.model.head.clone(); k.model.root.localToWorld(want);
     ok(Math.abs(k.camera.position.x - want.x) < 1e-9 && Math.abs(k.camera.position.z - want.z) < 1e-9, 'the cockpit camera sits at the BoatView head');
     ok(Math.abs(k.camera.near - 0.08) < 1e-9, 'cockpit near plane 0.08');
+    // a boat with a crew: the camera stands above the helm's eyes (the crew sit right ahead), and is back at the eyes when the boat lies down
+    const up = roll => { const q = mk(); q.model.root.rotation.z = roll; q.model.root.updateMatrixWorld(true); q.cams.update(0.016, q.ctx); const y0 = q.camera.position.y; q.model.cockpitLift = 0.6; q.cams.update(0.016, q.ctx); return q.camera.position.y - y0; };
+    ok(Math.abs(up(0) - 0.6) < 1e-6 && Math.abs(up(-0.35) - 0.6) < 1e-6 && Math.abs(up(1.5)) < 1e-6, 'cockpitLift raises the cockpit camera upright (' + up(0).toFixed(2) + ' m) and not when capsized (' + up(1.5).toFixed(2) + ' m)');
   }
   { // chase: 6 m behind, 2.2 m up (heave 0.3 + 2.2 = 2.5 here); TV near 1.2
     const k = mk(); k.cams.setMode('chase'); for (let i = 0; i < 5; i++) k.cams.update(0.016, k.ctx);

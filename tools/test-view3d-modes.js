@@ -255,6 +255,7 @@ async function partA() {
       ok(am / A >= 0.92 && am / A <= 1.08 && ac / A >= 0.92 && ac / A <= 1.08, id + ' model: main area outline ' + am.toFixed(2) + ', cloth ' + ac.toFixed(2) + ' m2 within 8% of ' + A.toFixed(2));
       if (sh) { const AJ = cls.sailArea * sh, aj = v.info.jibArea, acj = v.info.jibMeshArea(); ok(aj / AJ >= 0.92 && aj / AJ <= 1.08 && acj / AJ >= 0.92 && acj / AJ <= 1.08, id + ' model: jib area outline ' + aj.toFixed(2) + ', cloth ' + acj.toFixed(2) + ' m2 within 8% of ' + AJ.toFixed(2)); }
       ok(near(v.info.mastTop, rows[id].mast, 1e-9) && near(v.info.boomLen, rows[id].boom, 1e-9), id + ' model: mast and boom from the rig row');
+      { const v0 = modules[id].build(null, { boat: b, isPlayer: true }), want = !(rows[id].crew && rows[id].crew.length > 1) ? 0 : v0.info.keelboat || ['hboat', 'j70'].includes(id) ? 0.6 : 0.45; ok(near(v0.cockpitLift, want, 1e-9), id + ': cockpit lift ' + v0.cockpitLift + ' m (over the heads of the crew; 0 when sailed alone)'); v0.dispose(); }
       // eye point at hike 0 and 1 (table 5.1), both tacks
       const E = rows[id].eye;
       for (const [hike, want] of [[0, E.h0], [1, E.h1]]) for (const tack of ['starboard', 'port']) {

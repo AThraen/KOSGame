@@ -529,6 +529,8 @@ export function trapezePose(p, u, hb, z, s, hook, roll) {
  * M.rudderZ / bladeY / rudderChord (a spade rudder under the hull), M.shrTop (shroud height as a fraction of the mast), M.backstay, M.kiteE1 / kiteCap / kiteRoach, M.poleLen (symmetric kite), M.turtle.
  * opts = { boat, isPlayer, index } as registry.make gives them. Returns the BoatView (modes spec 6.1).
  */
+// How far the cockpit camera stands above the helm's own eyes (m) in a boat with a crew: the crew sit 0.5 to 0.8 m straight ahead of the helm and would fill a phone screen.
+export const COCKPIT_LIFT = { keel: 0.6, dinghy: 0.45 };
 export function buildDinghy(opts, M) {
   opts = opts || {};
   const b0 = opts.boat || {}, cls = b0.cls || {}, isPlayer = !!opts.isPlayer;
@@ -829,7 +831,7 @@ export function buildDinghy(opts, M) {
   }
   const sailors = [fig, ...extras.map(e => e.fig)].filter(f => f && f.sailor).map(f => f.sailor);
   const view = {
-    root, pose: null, head, tiller: tillerEnd, isPlayer, lod: false, ghost: false, slam: 0, info: null,
+    root, pose: null, head, cockpitLift: !extras.length ? 0 : M.keelboat ? COCKPIT_LIFT.keel : COCKPIT_LIFT.dinghy, tiller: tillerEnd, isPlayer, lod: false, ghost: false, slam: 0, info: null,
     setHull(c) { mats.hull.color.set(c); lod.children[0].material.color.set(c); },
     setSailNo(text) { SAIL.setNumber(text); },
     setGhost(on) { if (on === ghostOn) return; ghostOn = on; view.ghost = on; ghostTree(root, on); sailors.forEach(sl => sl.setGhost(on)); },

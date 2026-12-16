@@ -186,12 +186,15 @@
   const feedOf = () => { try { return cur && cur.inst && cur.inst.view3dFeed ? cur.inst.view3dFeed() : null; } catch (e) { return null; } };
   // the cameras this run offers, in cycle order (feed.cam.allow filters the C key and the chip)
   const allowed = f => { const al = f && f.cam && Array.isArray(f.cam.allow) ? CAMS.filter(c => f.cam.allow.indexOf(c) >= 0) : CAMS; return al.length ? al : CAMS; };
-  // stored per-family pick > feed.cam.default > 'cockpit' (sail and race also read the legacy single view3dCam); always one of the allowed cameras
+  // an upright phone starts free sailing and races in the chase view (the phone layout is made for it: the boat above the thumb controls, water ahead); a pick the player made for the family wins
+  const upright = () => { try { return document.body.classList.contains('phone-ui') && root.innerHeight > root.innerWidth; } catch (e) { return false; } };
+  // stored per-family pick > feed.cam.default > the phone's chase > 'cockpit' (sail and race also read the legacy single view3dCam); always one of the allowed cameras
   V.cam = function () {
     const f = feedOf(), al = allowed(f), fam = curFamily(), st = settings();
     const mine = fam && st.view3dCamBy && st.view3dCamBy[fam];
     const rib = f && f.me && f.me.cls && f.me.cls.id === 'rib' ? 'chase' : null; // a RIB (M4) starts in the chase view (from the helm the hull is hardly seen); a pick the player made for this family still wins
-    let c = mine || (f && f.cam && f.cam.default) || rib || ((fam === 'sail' || fam === 'race' || !fam) ? st.view3dCam : null) || 'cockpit';
+    const ph = (fam === 'sail' || fam === 'race') && (!st.view3dCam || st.view3dCam === 'cockpit') && upright() ? 'chase' : null; // 'cockpit' is also the stored default of the legacy field, so it is no pick
+    let c = mine || (f && f.cam && f.cam.default) || rib || ph || ((fam === 'sail' || fam === 'race' || !fam) ? st.view3dCam : null) || 'cockpit';
     if (CAMS.indexOf(c) < 0) c = 'cockpit';
     return al.indexOf(c) >= 0 ? c : (f && f.cam && al.indexOf(f.cam.default) >= 0 ? f.cam.default : al[0]);
   };

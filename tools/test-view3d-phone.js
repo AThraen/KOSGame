@@ -85,6 +85,7 @@ const ok = (c, msg) => { if (!c) { fails++; console.error('FAIL ' + msg); } else
       const cams = await page.evaluate(() => ({ btns: [...document.querySelectorAll('.play-menu .pm-cam button')].map(b => b.textContent), pressed: [...document.querySelectorAll('.play-menu .pm-cam button[aria-pressed="true"]')].map(b => b.textContent), v: [...document.querySelectorAll('.play-menu .pm-view button[aria-pressed="true"]')].map(b => b.textContent) }));
       ok(cams.v.join() === '3D' && cams.btns.join() === 'Følg,Cockpit,Fri', 'with 3D chosen a Kamera row appears: Følg, Cockpit, Fri (' + cams.btns + '), 3D is pressed');
       ok(cams.pressed.length === 1, 'exactly one camera is pressed (' + cams.pressed + ')');
+      ok(await page.evaluate(() => KOS.View3D.cam()) === 'chase' && cams.pressed[0] === 'Følg', 'an upright phone starts in the chase view when no camera was picked (' + cams.pressed + ')');
       await page.tap('.play-menu [data-cam="tv"]'); await page.waitForTimeout(500);
       s = await settings(page);
       ok(await page.evaluate(() => KOS.View3D.cam()) === 'tv' && s.view3dCamBy && s.view3dCamBy.sail === 'tv' && await page.evaluate(() => window.__v3dView.debug.cam.mode) === 'tv', 'Fri -> the TV camera, remembered per family');

@@ -88,6 +88,7 @@ export function createCameras({ camera, waves, isLand, reduced }) {
     const root = model.root, heave = model.pose ? model.pose.heave : 0;
     if (eff === 'cockpit') {
       tmp.copy(model.head); root.localToWorld(tmp);
+      if (model.cockpitLift) tmp.y += model.cockpitLift * clamp((Math.cos(root.rotation.z) - 0.3) / 0.4, 0, 1); // a crew sits right in front of the helm: look over their heads (not when capsized: the eye stays with the swimmer)
       const g = st.reduced ? ROLL_GAIN_REDUCED : ROLL_GAIN;
       euler.set(root.rotation.x * g + st.lookPitch, -me.heading - st.lookYaw, root.rotation.z * g, 'YXZ');
       camera.position.copy(tmp);
