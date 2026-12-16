@@ -395,7 +395,8 @@ const TUNED = {
     dFetchSector: 15500, dFetchDeg: 800, basinEMax: 0.45 },
 };
 // the fingerprint literals (spec 9 item 1): 64 sampled points on the tuned lattice, per map
-const FINGERPRINT = { legacy: 'a12641ef', true: '39391d23' };
+// true: 39391d23 -> 31d75ad7 with the bathing pier fix (2f19048: the land spit under Badebroen became water; wave heights moved by under 2 mm, at 346 of 464 648 sampled points)
+const FINGERPRINT = { legacy: 'a12641ef', true: '31d75ad7' };
 // the 2.2 reference table (Hs for F, 6 / 10 / 14 / 22 kn), interpolated log-linearly in F and linearly in the wind
 const TABLE_F = [250, 700, 2500, 6000, 18000], TABLE_KN = [6, 10, 14, 22];
 const TABLE_HS = [[0.037, 0.06, 0.09, 0.14], [0.06, 0.11, 0.15, 0.23], [0.12, 0.20, 0.27, 0.44], [0.18, 0.30, 0.42, 0.68], [0.30, 0.52, 0.74, 1.17]];
