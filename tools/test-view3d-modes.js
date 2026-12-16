@@ -5351,7 +5351,7 @@ async function partB() {
           const { cx, p } = await newPage({ width: 1100, height: 650 });
           const r = await p.evaluate(async on => {
             KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, assist: 'easy', view3dBy: {} });
-            KOS.Activities.get('soslag.duel1').params.seed = 11; KOS.Activities.get('soslag.duel1').params.venue = 'pier'; // the true-map bay finds no water arena (fallback on land): the pier venue has one
+            KOS.Activities.get('soslag.duel1').params.seed = 11; KOS.Activities.get('soslag.duel1').params.venue = 'pier'; KOS.Activities.get('soslag.duel1').params.windKn = 2; /* the pier venue holds the marina now, so the arena is open water: at 9 kn the boats sail out of each other's jets (0 hits); 2 kn keeps the duel close, so jets land and the wet meters move */ // the true-map bay finds no water arena (fallback on land): the pier venue has one
             KOS.App.play('soslag.duel1', { force: true }); const i = KOS.App.run.inst; i.skipIntro(); cancelAnimationFrame(KOS.App.run.raf); KOS.App.run.host.finish = () => {};
             i.setAutopilot(true, { fire: false });
             if (on) { KOS.View3D.set(true); for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50)); for (let k = 0; k < 6; k++) { await new Promise(q => requestAnimationFrame(q)); KOS.View3D.frame(0.5); } for (let k = 0; k < 200 && window.__v3dView.debug.layers.size < 2; k++) await new Promise(q => setTimeout(q, 50)); }

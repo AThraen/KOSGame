@@ -457,6 +457,7 @@
       const r0 = (n) => (Math.sin(n * 12.9898) * 43758.5453) % 1;
       for (let i = 0; i < 5; i++) for (let j = 0; j < 11; j++) {
         const x = 180 + j * 26, y = 150 + i * 70 + (j % 2 ? 8 : -8);
+        if (KOS.World.variant === 'true' && KOS.World.util.pointInPoly(x, y, G.coast)) continue; // the true quay runs through the block: no masts on land
         const q = P.p(x, y);
         push(`<rect x="${f1(q[0] - 2.4)}" y="${f1(q[1] - 1.2)}" width="4.8" height="2.4" rx="1.2" fill="${Math.abs(r0(i * 11 + j)) > 0.7 ? '#e9eef6' : '#fff'}" stroke="#4b5b72" stroke-width=".4"/>`);
       }
@@ -568,9 +569,10 @@
 
   // ------------------------------------------------------------------ DOM / state
   let state = null;
-  const BASE = 'assets/hub/hub-map'; // pre-rendered static map: tools/render-hub.js
+  // pre-rendered static map: tools/render-hub.js (legacy: hub-map-*, true variant: hub-map-true-*; the true files are runtime-cached, not precached)
+  const baseOf = () => (KOS.World && KOS.World.variant === 'true' ? 'assets/hub/hub-map-true' : 'assets/hub/hub-map');
   let mapCache = null, cloudsCache = null;
-  const baseHtml = (small) => `<picture><source type="image/webp" srcset="${BASE}-1x.webp 1x${small ? '' : ', ' + BASE + '-2x.webp 2x'}"><img class="hub-base" alt="" width="${PROJ.W}" height="${PROJ.H}" decoding="async" draggable="false" src="${BASE}-1x.jpg"></picture>`;
+  const baseHtml = (small) => { const BASE = baseOf(); return `<picture><source type="image/webp" srcset="${BASE}-1x.webp 1x${small ? '' : ', ' + BASE + '-2x.webp 2x'}"><img class="hub-base" alt="" width="${PROJ.W}" height="${PROJ.H}" decoding="async" draggable="false" src="${BASE}-1x.jpg"></picture>`; };
 
   function pinHtml(a) {
     return `<button class="hub-pin" type="button" data-area="${a.id}" style="--c:${a.color}">
@@ -813,7 +815,7 @@
     if (!KOS.World) { sectionEl.textContent = 'KOS.World missing'; return; }
     const mountT0 = performance.now();
     KOS.Diag && KOS.Diag.mark('hub mount start');
-    const dev = /hubsvg=1/.test((root.location && root.location.hash) || '') || (root.KOS.World && root.KOS.World.variant !== 'legacy'); // dev: rebuild the full vector map instead of the image
+    const dev = /hubsvg=1/.test((root.location && root.location.hash) || ''); // dev: rebuild the full vector map instead of the image (the only vector path, both variants)
     const isLite = lite.effective();
     if (!mapCache) mapCache = buildMap(dev ? 'full' : 'live');
     setRich();
@@ -1387,5 +1389,7 @@
     get probeInfo() { return state ? { firstFrameMs: state.firstFrameMs, medianMs: state.medianMs, why: state.liteWhy } : null; },
     staticSvg: () => buildMap('static'),
     _project: (x, y) => { PROJ = PROJ || makeProj(); return PROJ.p(x, y); },
+    // pans the mounted hub so a world point is in the middle of the viewport (what a swipe does; used by tools/true-walk.js to reach an elf off the first view)
+    panTo: (wx, wy) => { if (state) { centerOn(wx, wy); return true; } return false; },
   };
 })(typeof window !== 'undefined' ? window : globalThis);

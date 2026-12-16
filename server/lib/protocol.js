@@ -50,6 +50,7 @@ function sanitizeCfg(cfg, base, hardMaxP) {
   if (c.rain !== undefined) out.rain = Math.round(clampNum(c.rain, 0, 2, b.rain));
   if (c.finishS !== undefined) out.finishS = c.finishS === 0 ? 0 : Math.round(clampNum(c.finishS, 5, 1800, b.finishS)); // 0 = no limit
   if (c.vis === 'private' || c.vis === 'open') out.vis = c.vis;
+  if (c.world === 'true' || c.world === 'legacy') out.world = c.world; // the map the race is sailed on (js/net/lobby.js worldHold)
   if (typeof c.pen === 'boolean') out.pen = c.pen;
   if (typeof c.contact === 'boolean') out.contact = c.contact;
   if (c.help === 'locked' || c.help === 'free') out.help = c.help;

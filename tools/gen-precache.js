@@ -20,6 +20,8 @@ const TOP_FILES = ['index.html', 'manifest.webmanifest'];
 const DIRS = ['css', 'js', 'assets'];
 const SKIP_DIRS = new Set(['tools', 'node_modules', '.worktrees', '.git', '.github']);
 const SKIP_EXT = new Set(['.md', '.txt', '.map', '.psd', '.xcf', '.log']);
+// runtime-cached, not in the install precache: the true-variant hub images (~0.6 MB, only the test site's default map uses them; sw.js caches them on first use)
+const RUNTIME_ONLY = /^assets\/hub\/hub-map-true/;
 const TEXT_EXT = new Set(['.html', '.css', '.js', '.json', '.svg', '.webmanifest']);
 const RE = /\/\/ <precache>[\s\S]*?\/\/ <\/precache>/;
 const lf = s => s.split('\r\n').join('\n');
@@ -30,7 +32,7 @@ function walk(rel, out) {
     if (ent.name.startsWith('.')) continue;
     const r = rel + '/' + ent.name;
     if (ent.isDirectory()) { if (!SKIP_DIRS.has(ent.name)) walk(r, out); }
-    else if (ent.isFile() && !SKIP_EXT.has(path.extname(ent.name).toLowerCase())) out.push(r);
+    else if (ent.isFile() && !SKIP_EXT.has(path.extname(ent.name).toLowerCase()) && !RUNTIME_ONLY.test(r)) out.push(r);
   }
   return out;
 }

@@ -389,6 +389,9 @@ a current iPhone (WebKit). Only the interactive/moving bits stay live SVG on top
 - Regenerate the images after any change to the static art: `node tools/render-hub.js` (headless Chrome; `--q=0.86` webp quality),
   then `node tools/gen-precache.js`. `hub-map.json` stores a hash of the static markup; `node tools/render-hub.js --check`
   (suite `hubimg` of `tools/run-tests.js`) fails if the art changed but the images were not regenerated.
+- True map (`?world=true`, the test-site default): the hub base images are `assets/hub/hub-map-true-1x.webp`, `-2x.webp`,
+  `-1x.jpg` and `hub-map-true.json`. `gen-precache.js` lists them in `RUNTIME_ONLY`: they are not in the install precache, and
+  `sw.js` caches them on first use. Regenerate them with `render-hub.js` as for the legacy set. On phones (412x915, 320x568) the default hub view is the bay and the club and cuts off some true-map pins (Broen, Klubhuset, Kapsejladsbanen) and most Julekalender elves. Decision: pan-and-hint, not re-authored offsets. The first-visit swipe tip (`hub.swipeTip`, shown when any pin is not fully on screen) tells the player to swipe, every elf is reached by panning (`KOS.Hub.panTo`), and shrinking the first view to fit every pin was tried and dropped because the true-map pins then overlap (suite `xmas`). `tools/true-walk.js` reports the framing, pans to every elf that is off the first view and requires it fully on screen and tappable after the pan.
 - Lite mode (`KOS.Hub.lite`): map animations stopped, no clouds, 1x image, only the next-challenge pin moves. Automatic when
   reduced motion is on, when a previous visit was slow (`kos.hubLite`, 30 days), when the device looks weak (<= 2 cores,
   deviceMemory <= 2, `KOS.Perf.level` <= 1), or at runtime when the first painted frame takes > 1.5 s or the median frame in
