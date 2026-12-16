@@ -10,6 +10,7 @@
 import * as THREE from '../vendor/three.module.min.js';
 import { stretch, hullPose, sailState, createCockpitBody, createSailorBody, OPTI_BODY } from '../rig.js';
 import { lowModel as kitLow } from './lowmodel.js';
+import { clothGrain } from './grain.js';
 import { looksFor, helmHike, lodFor, beyondCrew } from '../sailors/index.js';
 
 export const OPTI = {
@@ -73,11 +74,7 @@ function sailTexture(sailNo, accent, back) {
   const c = document.createElement('canvas');
   c.width = 512; c.height = 512;
   const g = c.getContext('2d');
-  g.fillStyle = '#f7f7f2'; g.fillRect(0, 0, 512, 512);
-  // cloth weave noise
-  const img = g.getImageData(0, 0, 512, 512);
-  for (let i = 0; i < img.data.length; i += 4) { const n = (Math.random() - 0.5) * 10; img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n; }
-  g.putImageData(img, 0, 0);
+  g.drawImage(clothGrain('#f7f7f2'), 0, 0);   // cloth weave grain: cached per colour (grain.js)
   // crosscut panel seams (u = chord, v = height; canvas y = 512 - v)
   g.strokeStyle = 'rgba(150,150,140,0.55)'; g.lineWidth = 2.5;
   for (let k = 1; k < 7; k++) { const y = 512 - k * 72; g.beginPath(); g.moveTo(0, y + 18); g.lineTo(512, y - 10); g.stroke(); }
@@ -344,7 +341,7 @@ export const dims = { length: 2.31, beam: 1.13 };
 const SWAMP_TINT = new THREE.Color(0x2f8fd0), layB = {};
 
 /** The low model for AI boats far away (and for every AI boat at the 'low' preset): the shared kit low model (pointed bow, mast, one sail). */
-function lowModel(color) { return kitLow({ L: 2.31, B: 1.13, color, sailH: 2.3, sailLen: 1.9, mastZ: -0.8, hullH: 0.3 }); }
+function lowModel(color) { return kitLow({ L: 2.31, B: 1.13, color, sailH: 2.3, sailLen: 1.9, mastZ: -0.8, hullH: 0.3, sprit: true }); }
 
 /** build(THREE, opts) -> BoatView. opts: { boat: the physics boat (colors.hull, sailNo), isPlayer, detail: 'full'|'low' }. */
 export function build(_THREE, opts) {
@@ -401,9 +398,9 @@ export function build(_THREE, opts) {
       view.slam = st.slam;
       const low = !isPlayer && (ctx.quality.aiDetail === 'low' || (ctx.quality.aiDetail === 'lod120' && ctx.dist > 120) || beyondCrew(ctx.dist, ctx.quality, view.lod));
       if (low !== view.lod) { view.lod = low; lod.visible = low; full.boat.visible = !low; }
-      if (low) { lod.userData.pivot.rotation.y = b.boom || 0; if (!isPlayer) sailor.setLod(3); return; } // 12 triangles: the boom angle is all it shows
+      if (low) { lod.userData.setBoom(b.boom || 0); if (!isPlayer) sailor.setLod(3); return; } // 12 triangles: the boom angle is all it shows
       const t = ctx.t;
-      if (!isPlayer) { const lv = ctx.quality.crew === false ? 3 : lodFor(ctx.dist || 0, ctx.quality, false); sailor.setLod(lv); sailor.mesh.castShadow = !!(ctx.quality && ctx.quality.shadows); }
+      if (!isPlayer) { const lv = ctx.quality && ctx.quality.crew === false ? 3 : lodFor(ctx.dist || 0, ctx.quality, false); sailor.setLod(lv); sailor.mesh.castShadow = !!(ctx.quality && ctx.quality.shadows); }
       const sp = body.pose(b, dt, st);
       if (cockpit) head.copy(sp.head);
       full.updateSail(sailState(b), t, { sheet: sp.sheetHand });

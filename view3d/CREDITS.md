@@ -61,3 +61,7 @@ The wave and fetch relations in `js/core/sea.js` and `waves.js` are standard pub
 ## The club's boats (B3; `club.js`, `boats/static.js`)
 
 The Optimists, Zests, trolleys, steel racks, RIBs, the small keelboat and the H-boat of the club area are built in code (`boats/static.js`) from the builder's own rounded dimensions. No photograph, imagery, texture or third-party model was used; the reference photographs of the club are appearance references only and nothing was copied or traced from them.
+
+## Scenery sailors (B4a-B5; `view3d/boatlife.js`, `boatscenery.js`)
+
+The sailing agents of the bay and the Sound are built in code from `KOS.Boats` class dimensions and the sail number (no photograph, no imagery, no third-party model). Their hull, rig and crew figures reuse the procedural models of the classes above.

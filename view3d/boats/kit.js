@@ -14,6 +14,7 @@
 // Boat-local frame: origin mid-hull on the waterline, -Z = bow, +X = starboard, +Y = up.
 import * as THREE from '../vendor/three.module.min.js';
 import { lowModel } from './lowmodel.js';
+import { clothGrain } from './grain.js';
 import { stretch, hullPose, sailState, createCockpitBody, createBodyPoser, shoulderHand } from '../rig.js';
 import { createSailor, looksFor, poseAnchors, newAnchors, newTargets, newPoseState, helmHike, railSit, crewSide, crossing, trapeze, bowHoist, floating, waveCoupling, lodFor, beyondCrew } from '../sailors/index.js';
 
@@ -149,10 +150,7 @@ export function numberTexture(text, trim, back, o) {
   const nat = sm ? sm[1].toUpperCase() : 'DEN', num = sm ? sm[2] : raw;
   const c = document.createElement('canvas'); c.width = 512; c.height = 512;
   const g = c.getContext('2d');
-  g.fillStyle = o.cloth || '#f7f7f2'; g.fillRect(0, 0, 512, 512);
-  const img = g.getImageData(0, 0, 512, 512);
-  for (let i = 0; i < img.data.length; i += 4) { const n = (Math.random() - 0.5) * 10; img.data[i] += n; img.data[i + 1] += n; img.data[i + 2] += n; }
-  g.putImageData(img, 0, 0);
+  g.drawImage(clothGrain(o.cloth || '#f7f7f2'), 0, 0);   // the cloth and its grain: built once per colour (per-pixel noise on every sail cost ~10 ms a sail, the agent spawn hitch of B4b)
   g.strokeStyle = 'rgba(150,150,140,0.55)'; g.lineWidth = 2.5;
   for (let k = 1; k < 7; k++) { const y = 512 - k * 72; g.beginPath(); g.moveTo(0, y + 18); g.lineTo(512, y - 10); g.stroke(); }
   g.fillStyle = 'rgba(200,200,190,0.9)'; g.fillRect(0, 0, 10, 512);
@@ -709,7 +707,7 @@ export function buildDinghy(opts, M) {
     }
     return shiftPose(p, 1 - 0.65 * st.fwd, -0.14 * st.crouch - 0.05 * st.fwd, -(e.spec.hoistZ || M.hoistZ || 0.9) * st.fwd);
   }
-  const lod = lowModel({ L, B, color: col.hull || '#ffffff', sailH: mastTop - 0.1, sailLen: boomLen * 0.9, mastZ, hullH: M.lowH });
+  const lod = lowModel({ L, B, color: col.hull || '#ffffff', sailH: mastTop - 0.1, sailLen: boomLen * 0.9, mastZ, hullH: M.lowH, hasJib: !!JIB });
   lod.visible = false; root.add(lod);
   const head = new THREE.Vector3(spec.head.x, spec.head.y, spec.head.z);
   const handA = new THREE.Vector3(), handB = new THREE.Vector3(), p1 = new THREE.Vector3(), p2 = new THREE.Vector3(), v3 = new THREE.Vector3();
@@ -852,9 +850,9 @@ export function buildDinghy(opts, M) {
       floatW = turtleK > 0.02 ? smooth01(0.2, 0.9, turtleK) : 0;
       const low = !isPlayer && (ctx.quality.aiDetail === 'low' || (ctx.quality.aiDetail === 'lod120' && ctx.dist > 120) || beyondCrew(ctx.dist, ctx.quality, view.lod));
       if (low !== view.lod) { view.lod = low; lod.visible = low; boat.visible = !low; }
-      if (low) { lod.userData.pivot.rotation.y = b.boom || 0; for (const sl of sailors) sl.setLod(3); return; }
+      if (low) { lod.userData.setBoom(b.boom || 0); for (const sl of sailors) sl.setLod(3); return; }
       const t = ctx.t;
-      if (sailors.length) { const lv = ctx.quality.crew === false ? 3 : lodFor(ctx.dist || 0, ctx.quality, false), sh = !!(ctx.quality && ctx.quality.shadows); for (const sl of sailors) { sl.setLod(lv); sl.mesh.castShadow = sh; } }
+      if (sailors.length) { const lv = ctx.quality && ctx.quality.crew === false ? 3 : lodFor(ctx.dist || 0, ctx.quality, false), sh = !!(ctx.quality && ctx.quality.shadows); for (const sl of sailors) { sl.setLod(lv); sl.mesh.castShadow = sh; } }
       if (cockpit) {
         const sp = cockpit.pose(b, dt, hull); head.copy(sp.head); lastPose = sp;
         const st = updateRig(b, t, { sheet: sp.sheetHand });

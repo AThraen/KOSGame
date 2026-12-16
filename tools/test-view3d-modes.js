@@ -298,10 +298,53 @@ async function partA() {
       vo.update(bo, 0.016, ctx({ isPlayer: false, quality: { aiDetail: 'low' } }));
       ok(vo.lod === true && vo.root.children.some(c => c.visible && c.userData.pivot), id + ' low detail: the low model is shown for AI at the low preset');
       let tris = 0; vo.root.children.find(c => c.userData.pivot).traverse(o => { if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
-      ok(tris < 40, id + ' low model: ' + tris + ' triangles (< 40)');
+      ok(tris < 60, id + ' low model: ' + tris + ' triangles (< 60)');
       vo.setHull('#ff0000'); vo.setSailNo('DEN 99');
       vo.dispose(); other.dispose(); vc.dispose(); v.dispose();
       ok(true, id + ': setHull, setSailNo and dispose run');
+    }
+    // ---- boat traffic: the scenery agents' merged models (view3d/boats/agentmerge.js): a handful of meshes, every part that moves still moves, nothing leaks, shared sailor caches are left alone
+    {
+      const AM = await loadEsm('view3d/boats/agentmerge.js'), T3 = await loadEsm('view3d/vendor/three.module.min.js'), SI = await loadEsm('view3d/sailors/index.js');
+      const prevDocAM = globalThis.document, gAM = new Proxy({}, { get: (t, k) => (k in t ? t[k] : k === 'measureText' ? () => ({ width: 10 }) : k === 'getImageData' ? (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : k === 'createImageData' ? (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
+      globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => gAM }) };
+      const builders = Object.assign({ opti: await loadEsm('view3d/boats/opti.js') }, modules);
+      const AMW = { waves: { height: () => 0 }, quality: { aiDetail: 'full' }, dist: 10, isPlayer: false };
+      const STATES = [{ boom: -0.6, rudder: 0.1, board: 1, aws: 7, heel: 0.2, tack: 'starboard' }, { boom: 0.9, rudder: -0.35, board: 0.4, aws: 12, heel: -0.3, tack: 'port' }, { boom: 0.1, rudder: 0.5, board: 0, aws: 3, heel: 0, tack: 'starboard' }];
+      const cell = (x, y, z) => Math.round(x / 0.004) + ',' + Math.round(y / 0.004) + ',' + Math.round(z / 0.004), cellN = (i, j, k) => i + ',' + j + ',' + k;
+      const boatOf = v => (v.info && v.info.rootGroup) || v.full.boat;
+      /** every vertex (boat space) of the meshes of the model the filter accepts, as a Map of 4 mm cells (each a list of points) */
+      const cloud = (v, pred) => {
+        const boat = boatOf(v), out = new Map(), inv = new T3.Matrix4(), m = new T3.Matrix4(), p = new T3.Vector3(); v.root.updateMatrixWorld(true); inv.copy(boat.matrixWorld).invert();
+        v.root.traverse(o => { if (!o.isMesh || (o.userData && o.userData.sailor) || !pred(o)) return; m.multiplyMatrices(inv, o.matrixWorld); const a = o.geometry.attributes.position; for (let i = 0; i < a.count; i++) { p.fromBufferAttribute(a, i).applyMatrix4(m); const k = cell(p.x, p.y, p.z); (out.get(k) || out.set(k, []).get(k)).push(p.clone()); } });
+        return out;
+      };
+      const has = (cl, p) => { const i0 = Math.round(p.x / 0.004), j0 = Math.round(p.y / 0.004), k0 = Math.round(p.z / 0.004); for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) { const q = cl.get(cellN(i0 + dx, j0 + dy, k0 + dz)); if (q) for (const r of q) if (r.distanceTo(p) < 0.005) return true; } return false; };
+      for (const id of MOD) {
+        const mk = () => builders[id].build(null, { boat: mkBoat(id), isPlayer: false, index: 1 }), caches0 = JSON.stringify(SI.cacheStats());
+        const raw = mk(), watched = [], seen = new Set();
+        const watch = root => root.traverse(o => { if (!o.isMesh || (o.userData && o.userData.sailor)) return; for (const x of [o.geometry, o.material]) if (x && !seen.has(x)) { seen.add(x); let n = 0; x.addEventListener('dispose', () => n++); watched.push(() => n > 0); } });
+        watch(raw.root);
+        const P = mk(), M = AM.mergeAgent(T3, raw), bP = mkBoat(id), bM = mkBoat(id);
+        watch(M.root);
+        const calls = v => { let n = 0; v.root.traverseVisible(o => { if (o.isMesh && !(o.userData && o.userData.sailor)) n++; }); return n; };
+        ok(M.merged && M.merged.parts >= 10 && calls(M) <= 9 && calls(M) * 3 < calls(P), id + ' agent merge: ' + calls(P) + ' meshes become ' + calls(M) + ' (' + M.merged.keys.join(', ') + '; ' + M.merged.cloths + ' cloths, ' + M.merged.live + ' live parts, ' + M.merged.dropped + ' dropped)');
+        let miss = 0, probeMiss = 0, probes = 0, dropsSeen = 0;
+        for (const S of STATES) {
+          Object.assign(bP, S); Object.assign(bM, S);
+          for (let i = 0; i < 30; i++) { P.update(bP, 0.05, Object.assign({ t: 1 + i * 0.05 }, AMW)); M.update(bM, 0.05, Object.assign({ t: 1 + i * 0.05 }, AMW)); }
+          const A = cloud(P, () => true), B = cloud(M, o => o.userData.agentMerged);
+          for (const p of [].concat(...B.values())) if (p.length() > 1e-6 && !has(A, p)) miss++;
+          // the parts that move (everything under the boom and rudder pivots, the rudder blade, the board while it shows) are in the merged meshes at their new places
+          const bP3 = boatOf(P), live = cloud(P, o => { let q = o.parent, pivot = false; while (q && q !== bP3) { if (q.isGroup && q.name !== 'sailor') pivot = true; q = q.parent; } if (q === bP3 && pivot) return true; return o === P.info.rudder || (P.info.board && o === P.info.board && o.visible); });
+          for (const p of [].concat(...live.values())) { probes++; if (!has(B, p)) probeMiss++; }
+        }
+        ok(miss === 0, id + ' agent merge: every vertex of the merged meshes sits on a vertex of the plain model after three different sail and rudder states (' + miss + ' off)');
+        ok(probes > 100 && probeMiss === 0, id + ' agent merge: the boom, rudder and board (' + probes + ' vertices over three states) are where the plain model has them (' + probeMiss + ' missing)');
+        M.dispose(); P.dispose();
+        ok(watched.every(f => f()) && JSON.stringify(SI.cacheStats()) === caches0, id + ' agent merge: dispose frees every geometry and material (' + watched.length + '), the sailor caches are back to ' + caches0);
+      }
+      globalThis.document = prevDocAM; if (prevDocAM === undefined) delete globalThis.document;
     }
     // ---- M2b: two-person crews, the jib, the gennaker and its bowsprit (zest.js, feva.js)
     {
@@ -569,7 +612,7 @@ async function partA() {
     // S1 review round: arms, cap peak, trapeze hands, keelboat hike. Behaviour on the built boats (the real IK), not a copy of a formula.
     {
       const T3 = await loadEsm('view3d/vendor/three.module.min.js'), Body = await loadEsm('view3d/sailors/body.js'), Sk = await loadEsm('view3d/sailors/skeleton.js');
-      const prevDocS1 = globalThis.document, gS1 = new Proxy({}, { get: (t, k) => (k in t ? t[k] : k === 'measureText' ? () => ({ width: 10 }) : k === 'getImageData' ? (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
+      const prevDocS1 = globalThis.document, gS1 = new Proxy({}, { get: (t, k) => (k in t ? t[k] : k === 'measureText' ? () => ({ width: 10 }) : k === 'getImageData' ? (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : k === 'createImageData' ? (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
       globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => gS1 }) };
       const optiMod = await loadEsm('view3d/boats/opti.js');
       const mods = Object.assign({ opti: optiMod }, modules);
@@ -1323,10 +1366,21 @@ async function partA() {
     {
       const root = new THREE.Group(), view = { root };
       NL.attachNavLights(THREE, view, { cls: { id: 'hboat', length: 8.28, beam: 2.18, keel: true } });
-      const g = view.navLights; let lights = 0, meshes = 0, sprites = 0; g.traverse(x => { if (x.isLight) lights++; if (x.isMesh) meshes++; if (x.isSprite) sprites++; });
+      const g = view.navLights; let lights = 0, meshes = 0, sprites = 0, clouds = 0, cores = [], glows = []; g.traverse(x => { if (x.isLight) lights++; if (x.isMesh) { meshes++; cores.push(x.name); } if (x.isSprite) { sprites++; glows.push(x.scale.x); } if (x.isPoints) clouds++; });
       view.setNight(0); const a0 = g.visible; view.setNight(0.3); const a1 = g.visible; view.setNight(0.31); const a2 = g.visible; view.setNight(1); const a3 = g.visible; view.setNight(0); const a4 = g.visible;
-      ok(!a0 && !a1 && a2 && a3 && !a4 && lights === 0 && meshes === 4 && sprites === 4 && root.children.length === 1, 'M8a nav lights: the group shows above night 0.3 only; four lamps and four glow sprites, no PointLight');
+      ok(!a0 && !a1 && a2 && a3 && !a4 && lights === 0 && clouds === 0 && root.children.length === 1, 'M8a nav lights: the group shows above night 0.3 only; no point cloud and no PointLight for the player\'s boat or a rival');
+      ok(meshes === 4 && sprites === 4 && cores.join() === 'navlight-r,navlight-g,navlight-w,navlight-w' && glows.length === 4 && Math.abs(glows[3] / glows[0] - 1.2) < 1e-9, 'M8a nav lights: the player\'s boat and the rivals keep a bright core and a glow sprite per lamp (4 cores, 4 sprites, masthead sprite 1.2x the side lights)');
       const again = NL.attachNavLights(THREE, view, {}); ok(again === view && root.children.length === 1, 'M8a nav lights: attaching twice adds nothing');
+    }
+    {
+      // agents: all four lamps in ONE point cloud (one draw call), the point size matches the sprite size at the typical fov, the masthead is 1.2x
+      const root = new THREE.Group(), view = { root };
+      NL.attachNavLights(THREE, view, { cls: { id: 'hboat', length: 8.28, beam: 2.18, keel: true } }, { agent: true });
+      const g = view.navLights; let meshes = 0, sprites = 0, clouds = 0, cloudPts = 0, sizes = [], mat = null; g.traverse(x => { if (x.isMesh) meshes++; if (x.isSprite) sprites++; if (x.isPoints) { clouds++; cloudPts = x.geometry.getAttribute('position').count; sizes = Array.from(x.geometry.getAttribute('aSize').array); mat = x.material; } });
+      ok(meshes === 0 && sprites === 0 && clouds === 1 && cloudPts === 4 && root.children.length === 1, 'M8a nav lights (agent): four lamps in one point cloud (one draw call), no mesh, no sprite');
+      ok(Math.abs(sizes[0] - 1.5 * NL.POINT_PER_METRE) < 1e-5 && Math.abs(sizes[3] / sizes[0] - 1.2) < 1e-5 && Math.abs(NL.POINT_PER_METRE - 1 / Math.tan(38 * Math.PI / 180)) < 1e-12, 'M8a nav lights (agent): each point has its own size (side lights ' + sizes[0].toFixed(3) + ', masthead ' + sizes[3].toFixed(3) + ' = 1.2x; a sprite of s m at 76 degrees is s / tan(38 degrees) points)');
+      const PS = THREE.ShaderLib.points.vertexShader, patched = NL.pointSizeShader(PS), shim = { vertexShader: PS }; mat.onBeforeCompile(shim);
+      ok(/attribute float aSize;/.test(patched) && /gl_PointSize = aSize;/.test(patched) && !/gl_PointSize = size;/.test(patched) && shim.vertexShader === patched, 'M8a nav lights (agent): the point material reads the per-point size in the built-in points shader');
     }
   }
 
@@ -2353,9 +2407,9 @@ async function partA() {
       ok(b('high').moored.frac === 1 && b('med').moored.frac === 0.55 && b('low').moored.frac === 0.28 && b('high').moored.near === 150 && b('med').moored.cull === 380 && b('low').moored.rock === 0 && b('high').moored.rock === 140 && ['high', 'med', 'low'].every(id => b(id).moored.frac === MO.MOORED_FRAC[id]), 'R4 B1b quality: moored frac 1 / 0.55 / 0.28 (= moorings.MOORED_FRAC) and the near / cull / rock distances of spec 11');
       ok(b('high').club.trolley === 64 && b('high').club.rack === 30 && b('med').club.slip === 3 && b('low').club.rack === 0 && b('high').club.ribs === 3 && b('low').club.buoy === 1 && b('high').club.cull === 700, 'R4 B1b quality: club counts (trolley / rack / slip, RIBs, buoy boats, cull) per preset');
       ok(b('high').agents.max === 7 && b('med').agents.max === 3 && b('low').agents.max === 2 && b('high').agents.crewed === 3 && b('low').agents.crewed === 0 && b('high').agents.wakes === 4 && b('low').agents.wakes === 0 && b('med').agents.lod2 === P.med.sailors.lod2 && b('high').agents.lod2 === P.high.sailors.lod2, 'R4 B1b quality: agent caps 7 / 3 / 2, crewed 3 / 1 / 0, wakes 4 / 3 / 0, lod2 equals the sailors column');
-      ok(b('high').caps.drawCalls === 60 && b('med').caps.drawCalls === 34 && b('low').caps.drawCalls === 14 && b('high').caps.triangles === 130000 && b('low').caps.triangles === 11000 && b('high').caps.cpuMs === 0.6 && b('low').caps.cpuMs === 0.12 && b('med').caps.spawnMs === 3, 'R4 B1b quality: draw call, triangle, CPU and spawn caps per preset');
+      ok(b('high').caps.drawCalls === 60 && b('med').caps.drawCalls === 34 && b('low').caps.drawCalls === 14 && b('high').caps.triangles === 130000 && b('low').caps.triangles === 11000 && b('high').caps.cpuMs === 0.6 && b('low').caps.cpuMs === 0.12 && b('med').caps.spawnMs === 7 && b('high').caps.spawnMs === 8 && b('low').caps.spawnMs === 5 && b('high').caps.agentCalls === 75 && b('med').caps.agentCalls === 31 && b('low').caps.agentCalls === 12, 'R4 B1b quality: draw call, triangle, CPU and spawn caps per preset');
       const mono = f => f(b('high')) > f(b('med')) && f(b('med')) > f(b('low'));
-      ok(mono(x => x.caps.drawCalls) && mono(x => x.caps.triangles) && mono(x => x.caps.cpuMs) && mono(x => x.agents.max) && mono(x => x.moored.frac) && mono(x => x.club.trolley) && mono(x => x.moored.cull), 'R4 B1b quality: every cap shrinks high > med > low');
+      ok(mono(x => x.caps.drawCalls) && mono(x => x.caps.triangles) && mono(x => x.caps.cpuMs) && mono(x => x.caps.spawnMs) && mono(x => x.caps.agentCalls) && mono(x => x.agents.max) && mono(x => x.moored.frac) && mono(x => x.club.trolley) && mono(x => x.moored.cull), 'R4 B1b quality: every cap shrinks high > med > low');
     }
 
     // ---- 7. the policy table (spec 9.1), written out independently of boatpolicy.TABLE
@@ -3392,10 +3446,13 @@ async function partA() {
       { const a0 = bs.info.agentList[0], g = new T.Group(); for (let k = 0; k < 2; k++) g.add(new T.Mesh(new T.BoxGeometry(1, 1, 1), new T.MeshBasicMaterial())); const before = bs.stats(); a0.view = { root: g };
         const after = bs.stats(); ok(after.agentCalls === 2 && after.agentTriangles === 24 && after.drawCalls === before.drawCalls + 2 && after.agents === bs.info.agents, 'R4 B4a agents: the agents\' model meshes count in stats() draw calls and triangles (' + after.agentCalls + ' calls, ' + after.agentTriangles + ' triangles)'); a0.view = null; }
       // despawn: the camera leaves for the marina basin: the region goes inactive and the agents are freed after 10 s
-      const basin = { x: 90, y: 6, z: 345 };
+      const basin = { x: 90, y: 6, z: 345 }, spot = bs.info.agentList.find(a => a.kind === 'sail' && !a.ghost) || { b: { x: -20, y: -60, heading: 0.5 } };
       step(bs, basin, feed, 30 * 8); const still = bs.info.agents; step(bs, basin, feed, 30 * 6);
       ok(still > 0 && bs.info.agents === 0 && bs.agents.vessels.length === 0, 'R4 B4a agents: with the camera in the marina basin no region is active; the agents leave after 10 s (' + still + ' at 8 s, ' + bs.info.agents + ' at 14 s)');
       step(bs, basin, feed, 60); ok(bs.info.agents === 0, 'R4 B4a agents: and none is spawned while the camera stays in the basin');
+      // a kept agent (a tool hook: boatscenery spawnAgent with keep) outlives the inactive-region rule, an ordinary one does not
+      const kp = bs.spawnAgent({ classId: 'opti', region: 'bay', x: spot.b.x, y: spot.b.y, heading: spot.b.heading, keep: true }), kpBefore = bs.agents.list.length;
+      step(bs, basin, feed, 30 * 14); ok(bs.agents.list.includes(kp) && bs.agents.list.length === kpBefore && kp.ghostWhy !== 'stuck', 'R4 B4a agents: a kept agent stays in the basin after 14 s (inactive ' + kp.inactiveT.toFixed(1) + ' s, ghost ' + (kp.ghost ? kp.ghostWhy : 'no') + ')');
       bs.dispose(); bs.dispose(); ok(bs.info.agentList.length === 0, 'R4 B4a agents: dispose twice is safe and frees the lists');
     }
     // 2. the Sound: motor and fishing boats are vessels (elements with L, B, kind, colour, the same object as the agent's b), sailing classes wait for their model
@@ -3480,6 +3537,27 @@ async function partA() {
     }
     // 8. no registry (node tests, the legacy map): no agents at all
     { const bs = mk('high', null), me = mkMe(-40, -150, 0); step(bs, camBay, feedOf('sail', me), 300); ok(bs.info.agents === 0 && bs.agents.list.length === 0 && bs.stats().agents === 0, 'R4 B4a agents: without a registry the part has no agents'); bs.dispose(); }
+    // 9. R4 B4b (pure): the crews and wakes go to the nearest K sailing agents within enter m, a kept one stays to stay m (no pop at the edge); ghosts and vessels never; the model pool keeps 2 per key
+    {
+      const mkA = (id, x, y, kind) => { const a = BL.createAgent({ classId: 'opti', region: 'bay', n: id, x, y, heading: 0 }); if (kind) a.kind = kind; return a; };
+      const list = [mkA(1, 0, 0), mkA(2, 10, 0), mkA(3, 0, 20), mkA(4, 0, 60), mkA(5, 5, 5), mkA(6, 0, 3), mkA(7, 0, 0, 'vessel')];
+      list[5].ghost = true;
+      const on = () => list.filter(a => a.crewOn).map(a => a.n).sort((p, q) => p - q).join(',');
+      const n3 = BL.pickNearest(list, 0, 0, 'crewOn', 3, 96, 110);
+      ok(n3 === 3 && on() === '1,2,5', 'R4 B4b crews: the nearest 3 sailing agents within 96 m get the crew (' + on() + '; a ghost and a vessel never)');
+      list[1].b.x = 90; list[4].b.x = 0; list[4].b.y = 130;   // agent 2 drifts to 90 m (inside the stay radius 110: kept), agent 5 goes to 130 m (beyond it: drops); 3 (20 m) takes its place
+      BL.pickNearest(list, 0, 0, 'crewOn', 3, 96, 110);
+      ok(on() === '1,2,3', 'R4 B4b crews: a crew stays on until the stay radius, and the nearest one in enter takes the free place (' + on() + ')');
+      const zero = BL.pickNearest(list, 0, 0, 'crewOn', 0, 96, 110);
+      ok(zero === 0 && !list.some(a => a.crewOn), 'R4 B4b crews: at low (K 0) nobody has a crew');
+      const w = [mkA(8, 0, 0), mkA(9, 0, 120)]; BL.pickNearest(w, 0, 0, 'wakeOn', 4, 90, 99);
+      ok(w[0].wakeOn && !w[1].wakeOn, 'R4 B4b wakes: beyond the wake distance no agent has a wake, inside it the nearest do');
+      const pool = BL.createModelPool(2), mdl = [{ n: 1 }, { n: 2 }, { n: 3 }];
+      const over = [BL.poolPut(pool, 'k', mdl[0]), BL.poolPut(pool, 'k', mdl[1]), BL.poolPut(pool, 'k', mdl[2])];
+      ok(over[0] === null && over[1] === null && over[2] === mdl[2] && BL.poolCount(pool, 'k') === 2 && BL.poolTake(pool, 'k') === mdl[1], 'R4 B4b pool: two models per look are kept, the third goes back to be disposed');
+      const src = read('view3d/index.js');
+      ok(/BL\.pickNearest\(L, cx, cz, 'crewOn'/.test(src) && /BL\.pickNearest\(L, cx, cz, 'wakeOn'/.test(src) && /BL\.poolPut\(agPool/.test(src) && /BL\.poolTake\(agPool/.test(src) && /pr\.boats\.agents/.test(src), 'R4 B4b view: index.js picks the crews and wakes with boatlife.pickNearest and pools the freed models with the boatlife pool');
+    }
     globalThis.KOS = prevK4;
   }
 
@@ -4750,7 +4828,8 @@ async function partB() {
         let water = null; sc.traverse(o => { if (!water && o.material && o.material.uniforms && o.material.uniforms.sunDirection) water = o; });
         const sprites = { glow: 0, all: 0 }; if (v.debug.scenery) v.debug.scenery.group.traverse(o => { if (o.isSprite && o.visible && /-glow$/.test(o.name)) sprites.glow++; });
         let win = 0; if (v.debug.scenery) v.debug.scenery.group.traverse(o => { if (o.isMesh && o.material && o.material.emissiveMap) win++; });
-        const boats = []; for (const [bb, vw] of v.debug.views) boats.push({ me: bb === i.boat, lit: !!(vw.model.navLights && vw.model.navLights.visible), has: !!vw.model.navLights });
+        const lampInfo = g => { const o = { cores: 0, glows: [], points: 0 }; if (g) g.traverse(x => { if (x.isPoints) o.points++; if (x.isMesh && /^navlight-[rgw]$/.test(x.name)) o.cores++; if (x.isSprite && /^navglow-/.test(x.name)) o.glows.push(x.scale.x); }); return o; };
+        const boats = []; for (const [bb, vw] of v.debug.views) boats.push({ me: bb === i.boat, lit: !!(vw.model.navLights && vw.model.navLights.visible), has: !!vw.model.navLights, lamps: lampInfo(vw.model.navLights) });
         return { preset: v.preset, calls: r.calls, tris: r.triangles, mean: m, sky: v.debug.sky, night: v.debug.night, pls, moonY: water ? water.material.uniforms.sunDirection.value.y : null, glow: sprites.glow, winLit: win, boats };
       }, [preset, n, lantern]);
       const lum = s => (s.mean[0] + s.mean[1] + s.mean[2]) / 3;
@@ -4767,6 +4846,10 @@ async function partB() {
       await pg.evaluate(() => { KOS.View3D.setCam('chase'); });
       const NC = await shot('high', 1, null);
       ok(NC.boats.every(x => x.lit), 'M8a B: night, chase camera: the player\'s boat shows its lights too');
+      // the player's boat keeps the look it always had (a bright core and a glow sprite per lamp, the masthead sprite 1.2x); the agents are the one point cloud, the rivals the cores
+      const me = NC.boats.find(x => x.me), mine = me && me.lamps;
+      ok(!!mine && mine.points === 0 && mine.cores >= 3 && mine.glows.length === mine.cores && (mine.cores === 3 || (mine.cores === 4 && Math.abs(mine.glows[3] / mine.glows[0] - 1.2) < 1e-6)), 'M8a B: night, chase camera: the player\'s boat has ' + (mine ? mine.cores : 0) + ' bright cores with ' + (mine ? mine.glows.length : 0) + ' glow sprites and no point cloud (' + (mine ? mine.glows.map(x => x.toFixed(2)).join('/') : '-') + ' m)');
+      ok(NC.boats.filter(x => x.has && !x.me).every(x => x.lamps.points === 1 ? x.lamps.cores === 0 && x.lamps.glows.length === 0 : x.lamps.points === 0 && x.lamps.cores >= 3 && x.lamps.glows.length === x.lamps.cores), 'M8a B: night: every agent is one point cloud, every rival keeps its cores and sprites (' + NC.boats.filter(x => x.has && !x.me).map(x => x.lamps.points ? 'cloud' : 'cores ' + x.lamps.cores).join(', ') + ')');
       await pg.evaluate(() => { KOS.View3D.setCam('cockpit'); });
       const NL = await shot('high', 1, { r: 24, color: 0xffa74a });
       ok(NL.night.lantern && NL.night.lantern.light && NL.night.lantern.sprite && !NL.night.lantern.vignette && NL.pls.filter(n => n === 'lantern').length === 1 && lum(NL) > lum(N), 'M8a B: high with a lantern: one lantern PointLight, a glow sprite, no vignette; the frame gets brighter (' + lum(N).toFixed(1) + ' -> ' + lum(NL).toFixed(1) + ')');
@@ -6027,7 +6110,6 @@ const R4A_MODES = [
   ['rowschool.r10', 'rowschool'], ['school.steer', 'school'], ['nav.buoys', 'nav'], ['soslag.duel1', 'soslag'],
 ];
 async function partR4Agents(browser, srv, BASE, shotDir) {
-  BASE = BASE + (BASE.includes('#') ? '&' : '#') + 'v3dtraffic=1'; // traffic is off by default until the follow-up issue (crews) lands
   const errs = [], reqs = [];
   const open = async (url, actId, o) => {
     o = o || {};
@@ -6057,7 +6139,7 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
   // ---- 12. per mode
   const seenSail = { agents: 0, vessels: 0 };
   for (const [id, fam] of R4A_MODES) {
-    const { ctx, pg } = await open(BASE, id);
+    const { ctx, pg } = await open(BASE + '&v3dtraffic=1', id);
     const want = R4A_TABLE[fam], traffic = !!want[5];
     // sample for a few seconds of real frames; the dock scenes also look at the marina every sample
     const r = await pg.evaluate(async ([id, traffic, fam]) => {
@@ -6104,12 +6186,14 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
 
   // ---- the draw budget with agents, and the Sound with its vessels, in one session at ?world=true
   {
-    const { ctx, pg } = await open(BASE, 'sail.free.opti');
+    const { ctx, pg } = await open(BASE + '&v3dtraffic=1', 'sail.free.opti');
     const r = await pg.evaluate(async () => {
       const d = window.__v3dView.debug, bs = d.boatScenery;
       d.setPose({ x: -40, y: -180, eye: 6, tx: -40, ty: -420, th: 1, fov: 70 });
       const t0 = performance.now(); let st = bs.stats();
       while (performance.now() - t0 < 16000 && !(bs.info.agents >= 4 && st.agentCalls > 0)) { await new Promise(q => requestAnimationFrame(q)); st = bs.stats(); }
+      for (let k = 0; k < 30; k++) await new Promise(q => requestAnimationFrame(q));   // the views of the agents that came last are built a frame after their class is warmed: let the counts settle before comparing them with the renderer's
+      st = bs.stats();
       const bayStats = bs.stats(); const bayAgents = bs.info.agentList.map(a => a.cls);
       let calls = d.renderer.info; calls.autoReset = false; calls.reset(); d.renderer.render(d.scene, d.camera); const withA = calls.render.calls;
       const kept = bs.agents.list.slice(); const views = [...d.agentViews.values()]; views.forEach(v => { v.model.root.visible = false; }); calls.reset(); d.renderer.render(d.scene, d.camera); const withoutA = calls.render.calls; views.forEach(v => { v.model.root.visible = true; }); calls.autoReset = true;
@@ -6157,7 +6241,7 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
       await ctx.close();
       return r;
     };
-    const A = await run(BASE), B = await run(BASE + '&v3dboats=0');
+    const A = await run(BASE + '&v3dtraffic=1'), B = await run(BASE + '&v3dboats=0');
     ok(A.part && !B.part && A.maxAg >= 1, 'R4 B4a leakage: the on run has the part and agents (' + A.maxAg + ' at most), the off run has no part');
     ok(JSON.stringify(A.series) === JSON.stringify(B.series) && A.series.length === 600, 'R4 B4a leakage: the sim\'s boat.x / boat.y / heading series is identical with the part on and off over 600 frames');
     ok(JSON.stringify(A.lens) === JSON.stringify(B.lens) && A.feedBoats === B.feedBoats && A.boatsList === B.boatsList, 'R4 B4a leakage: KOS.Boats and feed.boats lengths are identical on and off (' + A.boatsList + ' classes, ' + A.feedBoats + ' feed boat(s))');
@@ -6168,7 +6252,7 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
   }
   // ---- 14. review fixes: the agents are the full hull and rig without a crew (the low model only far away or at the low preset); the lazy files of the default page; a ghosted vessel leaves the layer
   for (const q of ['high', 'low']) {
-    const { ctx, pg } = await open(BASE + '&v3dq=' + q, 'sail.free.opti');
+    const { ctx, pg } = await open(BASE + '&v3dtraffic=1&v3dq=' + q, 'sail.free.opti');
     const r = await pg.evaluate(async () => {
       const d = window.__v3dView.debug, bs = d.boatScenery, C = { x: 80, y: -380 };
       const reg = await import('/view3d/boats/registry.js'); await reg.preload(['opti', 'zest', 'feva']);
@@ -6176,13 +6260,82 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
       d.setPose({ x: C.x, y: C.y + 30, eye: 2.4, tx: C.x, ty: C.y - 50, th: 0, fov: 62 });
       bs.spawnAgent({ classId: 'opti', region: 'bay', x: C.x - 12, y: C.y - 10, heading: 0.5 }); bs.spawnAgent({ classId: 'zest', region: 'bay', x: C.x + 15, y: C.y - 14, heading: 2.0 });
       await fr(40);
-      const read = () => bs.info.agentList.filter(a => a.kind === 'sail' && !a.ghost && a.view).map(a => { const sg = a.view.info && (a.view.info.sailor || (a.view.info.sailors && a.view.info.sailors[0])); return { cls: a.cls, lod: !!a.view.lod, sailorShown: !!(sg && sg.group && sg.group.visible), dist: Math.hypot(a.b.x - d.camera.position.x, a.b.y - d.camera.position.z) }; });
+      const read = () => bs.info.agentList.filter(a => a.kind === 'sail' && !a.ghost && a.view).map(a => { const sg = a.view.info && (a.view.info.sailor || (a.view.info.sailors && a.view.info.sailors[0])); return { cls: a.cls, lod: !!a.view.lod, crew: a.crewOn, sailorShown: !!(sg && sg.group && sg.group.visible), dist: Math.hypot(a.b.x - d.camera.position.x, a.b.y - d.camera.position.z) }; });
       const near = read();
       d.setPose({ x: C.x, y: C.y + 400, eye: 2.4, tx: C.x, ty: C.y, th: 0, fov: 62 }); await fr(40);
       return { near, far: read() };
     });
-    ok(r.near.length >= 1 && r.near.every(a => a.dist < 120 && !a.sailorShown && (q === 'low' ? a.lod : !a.lod)), 'R4 B4a review (' + q + '): agents close to the camera show ' + (q === 'low' ? 'the low model' : 'the full hull and rig') + ' and no sailor (' + JSON.stringify(r.near) + ')');
+    // B4b: the nearest agents.crewed (3 at high) within lod2 carry their crew; a crewless one shows the hull and rig without a sailor (low: the low model, no crew)
+    ok(r.near.length >= 1 && r.near.every(a => a.dist < 120 && (q === 'low' ? a.lod && !a.sailorShown : !a.lod && a.sailorShown === !!a.crew)), 'R4 B4a review (' + q + '): agents close to the camera show ' + (q === 'low' ? 'the low model and no sailor' : 'the full hull and rig, with the crew only where the crew rule gives one') + ' (' + JSON.stringify(r.near) + ')');
     if (q === 'high') ok(r.far.length >= 1 && r.far.every(a => a.dist > 200 ? a.lod : true), 'R4 B4a review (high): beyond the agent lod2 distance the low model takes over (' + JSON.stringify(r.far) + ')');
+    await ctx.close();
+  }
+  // ---- 15. R4 B4b: crews (at most 3 / 1 / 0 crewed, the nearest, the ones drawn with a sailor), wakes (4 / 3 / 0), the pool of freed models (2 per look), spawn cost
+  for (const q of ['high', 'med', 'low']) {
+    const { ctx, pg } = await open(BASE + '&v3dtraffic=1&v3dq=' + q, 'sail.free.opti');
+    const r = await pg.evaluate(async () => {
+      const d = window.__v3dView.debug, bs = d.boatScenery, C = { x: 80, y: -380 };
+      const reg = await import('/view3d/boats/registry.js'); await reg.preload(['opti', 'zest', 'feva', 'ilca', 'hboat']);
+      const fr = async n => { for (let k = 0; k < n; k++) { await new Promise(q => requestAnimationFrame(q)); } };
+      d.setPose({ x: C.x, y: C.y + 30, eye: 2.4, tx: C.x, ty: C.y - 50, th: 0, fov: 62 });
+      [['opti', -12, -10], ['zest', 15, -14], ['feva', -30, -40], ['ilca', 40, -50], ['hboat', 5, -90], ['opti', -60, -20]].forEach(([c, dx, dy], k) => bs.spawnAgent({ classId: c, region: 'bay', x: C.x + dx, y: C.y + dy, heading: 0.5 + k * 0.7, keep: true }));
+      await fr(60);
+      const L = bs.info.agentList.filter(a => a.kind === 'sail' && !a.ghost && a.view);
+      const shown = L.filter(a => { const sg = a.view.info && (a.view.info.sailor || (a.view.info.sailors && a.view.info.sailors[0])); return !!(sg && sg.group && sg.group.visible); });
+      const r = { n: L.length, crewOn: L.filter(a => a.crewOn).length, sailorsShown: shown.length, sailorsOnNotShown: L.filter(a => a.crewOn && !shown.includes(a)).length, wakes: L.filter(a => a.wakeOn).length, wakesDrawn: L.filter(a => a.view.wake).length,
+        agentCalls: bs.stats().agentCalls, spawnMs: d.agentSpawnMs, warmMs: d.agentWarmMs, builds: d.agentBuilds, pooled: d.agentPooled, cls: L.map(a => a.cls) };
+      // the night worst case: every agent with its navigation lights on (the lights are one point cloud per boat; read synchronously, before the next frame resets them)
+      L.forEach(a => a.view.setNight(1)); r.agentCallsNight = bs.stats().agentCalls; L.forEach(a => a.view.setNight(0));
+      return r;
+    });
+    const K = { high: 3, med: 1, low: 0 }[q], W = { high: 4, med: 3, low: 0 }[q];
+    console.log('R4 B4b ' + q + ': ' + JSON.stringify(r));
+    ok(r.crewOn <= K && r.sailorsShown <= K && r.sailorsOnNotShown === 0 && (q !== 'high' || r.crewOn === Math.min(K, r.n)), 'R4 B4b crews (' + q + '): at most ' + K + ' crewed agent' + (K === 1 ? '' : 's') + ' drawn with a sailor (' + r.crewOn + ' crewed, ' + r.sailorsShown + ' with a sailor of ' + r.n + ' agents)');
+    ok(r.wakes <= W && r.wakesDrawn <= W && (q !== 'low' || r.wakesDrawn === 0), 'R4 B4b wakes (' + q + '): at most ' + W + ' wakes (' + r.wakesDrawn + ' drawn)');
+    ok(r.spawnMs <= { high: 8, med: 7, low: 5 }[q], 'R4 B4b spawn (' + q + '): the slowest agent model build took ' + r.spawnMs.toFixed(2) + ' ms after the class was warmed (cap ' + { high: 8, med: 7, low: 5 }[q] + ' ms, spec 11; the warm-up itself took ' + r.warmMs.toFixed(1) + ' ms, once per class)');
+    { const AMAX = { high: 7, med: 3, low: 2 }[q], worst = r.agentCalls / r.n * AMAX;   // this test keeps more agents than the preset allows alive (keep: true), so the cap is held against the mean per agent times the population cap
+      ok(r.agentCalls > 0 && worst <= { high: 75, med: 31, low: 12 }[q], 'R4 B4b agent draw calls (' + q + '): ' + r.agentCalls + ' calls for ' + r.n + ' agents in view = ' + (r.agentCalls / r.n).toFixed(1) + ' each, ' + worst.toFixed(0) + ' for ' + AMAX + ' alive (cap ' + { high: 75, med: 31, low: 12 }[q] + ', spec 11)');
+      const nightWorst = r.agentCallsNight / r.n * AMAX;   // the same cap at night, with the navigation lights of every agent on
+      ok(r.agentCallsNight >= r.agentCalls && nightWorst <= { high: 75, med: 31, low: 12 }[q], 'R4 B4b agent draw calls at night (' + q + '): ' + r.agentCallsNight + ' calls with the navigation lights for ' + r.n + ' agents = ' + (r.agentCallsNight / r.n).toFixed(1) + ' each, ' + nightWorst.toFixed(0) + ' for ' + AMAX + ' alive (cap ' + { high: 75, med: 31, low: 12 }[q] + ', spec 11)'); }
+    await ctx.close();
+  }
+  // ---- 15b. boat traffic: the merged agent models (boats/agentmerge.js). Draw calls per class, crewless (base) and with its crew; the worst case of a preset = its crewed agents of the dearest class + the rest crewless of the dearest class
+  //      (3 / 1 / 0 crewed of 7 / 3 / 2 alive); the cap in quality.js is that plus 15 percent (spec 11). Day: the navigation lights are off. Both views of a model count: the mesh calls of the hull group and the cloth, not the shared sailor meshes (counted as crew).
+  for (const q of ['high', 'med', 'low']) {
+    const { ctx, pg } = await open(BASE + '&v3dtraffic=1&v3dq=' + q, 'sail.free.opti');
+    const r = await pg.evaluate(async q => {
+      const d = window.__v3dView.debug, bs = d.boatScenery, C = { x: 80, y: -380 };
+      const BL = await import('/view3d/boatlife.js'), reg = await import('/view3d/boats/registry.js');
+      const cl = [...new Set(BL.REGION_IDS.flatMap(r => BL.classesFor(r, q)))].filter(c => !BL.VESSELS[c]);
+      await reg.preload(cl);
+      const fr = async n => { for (let k = 0; k < n; k++) { await new Promise(q => requestAnimationFrame(q)); } };
+      d.setPose({ x: C.x, y: C.y + 30, eye: 2.4, tx: C.x, ty: C.y - 50, th: 0, fov: 62 });
+      cl.forEach((c, k) => bs.spawnAgent({ classId: c, region: 'bay', x: C.x - 30 + k * 12, y: C.y - 20 - k * 6, heading: 0.5 + k * 0.7, keep: true }));
+      await fr(90);
+      const per = {};
+      for (const a of bs.info.agentList) {
+        if (a.kind !== 'sail' || a.ghost || !a.view) continue;
+        let calls = 0, crewMeshes = 0; a.view.root.traverseVisible(o => { if (o.isMesh) { if (o.userData && o.userData.sailor) crewMeshes++; else calls++; } });
+        const crew = a.c.crew, merged = !!a.view.merged, lod = !!a.view.lod;
+        const e = per[a.cls] || (per[a.cls] = { base: 0, crew, merged, lod });
+        e.base = Math.max(e.base, calls); e.merged = e.merged && merged; e.lod = e.lod && lod;
+      }
+      if (q === 'low') for (const c of cl) { // the agents alive at the low preset show the low model (4 meshes, 5 with a jib): every class of the preset through the registry, as an agent, updated at the low detail
+        if (per[c]) continue;
+        const b = BL.createAgent({ classId: c, region: 'bay', x: C.x, y: C.y, heading: 0.5 }).b, v = reg.make(b, { isPlayer: false, index: 0, sailor: null, agent: true });
+        v.update(b, 0.016, { waves: { height: () => 0 }, t: 1, quality: { aiDetail: 'low', sailors: { lod0: 0, lod1: 0, lod2: 0 } }, dist: 50, isPlayer: false });
+        let calls = 0; v.root.traverseVisible(o => { if (o.isMesh && !(o.userData && o.userData.sailor)) calls++; });
+        per[c] = { base: calls, crew: 0, merged: !!v.merged, lod: !!v.lod }; v.dispose();
+      }
+      return { per, cl, preset: q };
+    }, q);
+    const AMAX = { high: 7, med: 3, low: 2 }[q], K = { high: 3, med: 1, low: 0 }[q], cap = { high: 75, med: 31, low: 12 }[q], rows = Object.entries(r.per);
+    const maxBase = Math.max(...rows.map(([, e]) => e.base)), maxCrewed = Math.max(...rows.map(([, e]) => e.base + (e.lod ? 0 : e.crew)));
+    const worst = K * maxCrewed + (AMAX - K) * maxBase;
+    console.log('R4 B6 agent draw calls (' + q + '): ' + rows.map(([c, e]) => c + ' ' + e.base + (e.lod ? ' (low model)' : '') + ' + ' + (e.lod ? 0 : e.crew) + ' crew').join(', ') + '; worst of ' + AMAX + ' alive with ' + K + ' crewed = ' + worst + ' (cap ' + cap + ')');
+    ok(rows.length >= (q === 'low' ? 2 : 4) && rows.every(([, e]) => q === 'low' ? e.lod : e.merged), 'R4 B6 agent draw calls (' + q + '): ' + (q === 'low' ? 'low preset agents show the low model' : 'every agent model of ' + rows.map(([c, e]) => c + (e.merged ? '' : ' (NOT merged)')).join(', ') + ' is a merged model'));
+    if (q !== 'low') ok(rows.every(([c, e]) => e.base <= 8) && rows.every(([c, e]) => e.base + e.crew <= (c === 'hboat' || c === 'j70' ? 20 : 14)), 'R4 B6 agent draw calls (' + q + '): at most 8 crewless; 14 crewed single-hander / two-person boat, 20 crewed H-boat / J/70 (' + rows.map(([c, e]) => c + ' ' + e.base + '+' + e.crew).join(', ') + ')');
+    ok(worst <= cap && cap <= Math.ceil(worst * 1.15) + 1, 'R4 B6 agent draw calls (' + q + '): the measured worst case ' + worst + ' is within the cap ' + cap + ', which is at most the measured + 15 percent (' + Math.ceil(worst * 1.15) + ')');
     await ctx.close();
   }
   {
@@ -6193,6 +6346,15 @@ async function partR4Agents(browser, srv, BASE, shotDir) {
     ok(pg && ['tera.js', 'ilca.js', 'feva.js', 'skiff29.js', 'hboat.js', 'j70.js'].every(o => !mine.includes(o)), 'R4 B4a review: a school mode with traffic off requests no class file but its own on the default page (' + mine.join(',') + ')');
     await ctx.close();
   }
+  // ---- 12b. R4 B5 (on by default again with the merged agent models, boat traffic step): the sail block above has no flag; #v3dtraffic=0 keeps the moored and club boats and no sailing agent
+  { const { ctx, pg } = await open(BASE + '&v3dtraffic=0', 'sail.free.opti');
+    const r = await pg.evaluate(async () => { const d = window.__v3dView.debug, bs = d.boatScenery; let mx = 0; const t0 = performance.now(); while (performance.now() - t0 < 6000) { await new Promise(q => requestAnimationFrame(q)); mx = Math.max(mx, bs.stats().agents); } return { mx, cap: bs.info.agentCap, drawn: bs.stats().drawn }; });
+    ok(r.mx === 0 && r.cap === 0 && r.drawn > 0, 'R4 B5 traffic flag: #v3dtraffic=0 gives no sailing agent (' + r.mx + ' at most, cap ' + r.cap + ') and keeps the moored and club boats (' + r.drawn + ' drawn)');
+    await ctx.close(); }
+  { const { ctx, pg } = await open(BASE, 'sail.free.opti');
+    const r = await pg.evaluate(async () => { const d = window.__v3dView.debug, bs = d.boatScenery; let mx = 0; const t0 = performance.now(); while (performance.now() - t0 < 6000) { await new Promise(q => requestAnimationFrame(q)); mx = Math.max(mx, bs.stats().agents); } return { mx, cap: bs.info.agentCap }; });
+    ok(r.mx > 0 && r.cap > 0, 'R4 B5 traffic flag: traffic is on by default (no flag): the sailing agents appear (' + r.mx + ' at most, cap ' + r.cap + ')');
+    await ctx.close(); }
   ok(errs.length === 0, 'R4 B4a: no page errors or view3d / boatscenery warnings' + (errs.length ? ': ' + errs.slice(0, 3).join(' | ') : ''));
   ok(reqs.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')), 'R4 B4a: no cross-origin request (the lazy class files are same-origin)');
 }

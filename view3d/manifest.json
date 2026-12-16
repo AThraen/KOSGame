@@ -1,12 +1,14 @@
 {
- "v3": "52e4334068a3",
+ "v3": "63ffe3e808a3",
  "files": [
   "CREDITS.md",
   "boatlife.js",
   "boatpolicy.js",
+  "boats/agentmerge.js",
   "boats/classes.json",
   "boats/feva.js",
   "boats/generic.js",
+  "boats/grain.js",
   "boats/hboat.js",
   "boats/ilca.js",
   "boats/j70.js",

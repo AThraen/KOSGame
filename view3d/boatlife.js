@@ -79,7 +79,10 @@ export const VESSELS = {
   motor: { id: 'motor', name: 'Motor boat', length: 7, beam: 2.4, mass: 2200, maxKn: 12, crew: 0, noGo: 0, turnRate: 0.5, uRef: 3, accelT: 3.5, decelT: 4.5, tackTime: 0, heelAt10: 0, hikeRight: 0, optHeel: 0, hasJib: false, isMotor: true, keel: false, colors: { hull: '#f2f2f2', deck: '#c8ccd2', sail: '#f2f2f2', trim: '#1f4e79' }, kn: [4, 6] },
   fish: { id: 'fish', name: 'Fishing boat', length: 5.6, beam: 2.1, mass: 1500, maxKn: 10, crew: 0, noGo: 0, turnRate: 0.45, uRef: 3, accelT: 3.5, decelT: 4.5, tackTime: 0, heelAt10: 0, hikeRight: 0, optHeel: 0, hasJib: false, isMotor: true, keel: false, colors: { hull: '#2d6a8f', deck: '#d9d2c0', sail: '#2d6a8f', trim: '#e8e1cf' }, kn: [3.9, 5.6] },
 };
-const DINGHY_HULLS = ['#ffffff', '#f6c400', '#e3262e', '#1a5fb4', '#2ec27e', '#f57900'];   // club palette for the dinghies
+const DINGHY_HULLS = ['#ffffff', '#f6c400', '#e3262e', '#1a5fb4', '#2ec27e', '#f57900'];   // club palette for the Optimists (the training boats are bright)
+/** The hulls of the other sailing agents (Zest, Feva, ILCA, H-boat, J70): mostly white, some navy, dark green and a deep red (no lighter than #7a1e22), as on the Sound. */
+const AGENT_SAIL_NOS = 4;   // the agents' sail numbers are one of four (see createAgent): a small set, so pooled models of one look can be reused
+const CLUB_HULLS = ['#f4f4ef', '#f4f4ef', '#ecebe4', '#f4f4ef', '#ecebe4', '#f0efe8', '#1f3550', '#23443a', '#7a1e22', '#1f3550'];
 
 // ----------------------------------------------------------------------------- the agent record
 let _nextN = 1;   // only used when opts.n is not given; ids never touch KOS.Physics's counter
@@ -94,7 +97,7 @@ export function createAgent(o) {
   const cls = vessel ? VESSELS[classId] : K.Boats.get(classId);
   const seed = hashStr(region + ':' + (o.slot || 0) + ':' + n);
   const id = 'scn' + n;
-  const hull = !vessel && !cls.keel && cls.id !== 'rib' ? DINGHY_HULLS[(seed >>> 3) % DINGHY_HULLS.length] : undefined;
+  const hull = vessel || cls.id === 'rib' ? undefined : cls.id === 'opti' ? DINGHY_HULLS[(seed >>> 3) % DINGHY_HULLS.length] : CLUB_HULLS[(seed >>> 3) % CLUB_HULLS.length];
   const b = {
     id, cls, classId: cls.id,
     x: o.x || 0, y: o.y || 0, heading: o.heading || 0,
@@ -104,7 +107,7 @@ export function createAgent(o) {
     boom: 0, sheet: 0.5, trim: 1, luffing: false, stalled: false, inIrons: false, hike: 0,
     spinnaker: false, spiCollapsed: false, capsized: false, capsizeT: 0, capsizeSide: 0, planing: false,
     wake: [], distanceSailed: 0, tacks: 0, gybes: 0, t: 0,
-    sailNo: 'DEN ' + (100 + seed % 900), name: cls.name,
+    sailNo: 'DEN ' + (101 + 11 * (seed % AGENT_SAIL_NOS)), name: cls.name,   // four sail numbers per look: the sail number is baked into the sail texture, so the model pool (class, hull, sail number) only hits when the numbers repeat (B5 review)
     colors: Object.assign({}, cls.colors, hull ? { hull } : {}),
     isPlayer: false, crewNames: [],
     rudder: 0, throttle: 0, power: 0, targetKn: 0, seaF: 1, seaHs: 0,
@@ -118,10 +121,11 @@ export function createAgent(o) {
   const a = {
     id, n, region, cls: cls.id, kind: vessel ? 'vessel' : 'sail', c: cls, b,
     wpt, wn: 0, wi: 0, tackSide: 1, mode: 'cruise', state: 'cruise',
-    stateT: 0, tackT: 0, avoidT: 0, stuckT: 0, age: 0, seed, spawnN: n, view: null, ghost: false,
+    stateT: 0, tackT: 0, avoidT: 0, stuckT: 0, age: 0, seed, spawnN: n, view: null, ghost: false, keep: false,
     // private (plain numbers; the record never grows after creation)
     rs, minDepth: MIN_DEPTH[cls.id] || 2.5, ghostT: 0, inactiveT: 0, discT: 0, manT: 99, avoidSide: 0, avoidH: 0, avoidDec: 0, landSide: 1, hD: 0, holdH: 0, holdT: 0, fT: 0, farT: 0, fhPrev: 0,
     legX: 0, legY: 0, stuckX: 0, stuckY: 0, vcruise: 0, wander: 0, group: o.group || 0, leader: null, fBack: 0, fSide: 0, ghostWhy: '',
+    crewOn: false, wakeOn: false,   // set by pickNearest each frame (B4b): the crew is drawn, the wake is drawn
   };
   if (vessel) a.vcruise = cls.kn[0] + (cls.kn[1] - cls.kn[0]) * rnd(a);
   a.wander = rnd(a) * TAU;
@@ -581,15 +585,15 @@ export function spawnPoint(spec, env, out) {
   return false;
 }
 
-/** Why an agent should be freed (a reason string) or null: too far (preset despawn radius), age > 600 s, stuck / ghost for > 2 s, region inactive > 10 s, the population shrank (index >= cap). */
+/** Why an agent should be freed (a reason string) or null: too far (preset despawn radius), age > 600 s, stuck / ghost for > 2 s, region inactive > 10 s, the population shrank (index >= cap). A kept agent (a test or tool hook, `keep`) is exempt from the last two: its owner removes it. */
 export function shouldDespawn(a, env, presetId, index, cap) {
   const cam = env.camera;
   if (a.ghost && (a.ghostT > GHOST_FREE_T || a.ghostWhy === 'stuck')) return 'ghost';
   if (a.ghost) return null;
   if (Math.hypot(a.b.x - cam.x, a.b.y - cam.y) > (DESPAWN_R[presetId] || DESPAWN_R.low)) return 'far';
   if (a.age > MAX_AGE) return 'age';
-  if (a.inactiveT > INACTIVE_T) return 'inactive';
-  if (cap !== undefined && index >= cap) return 'shrink';
+  if (a.inactiveT > INACTIVE_T && !a.keep) return 'inactive';
+  if (cap !== undefined && index >= cap && !a.keep) return 'shrink';
   return null;
 }
 
@@ -603,3 +607,24 @@ export function poolPut(pool, key, model) {
   l.push(model); return null;
 }
 export function poolCount(pool, key) { const l = pool.by[key]; return l ? l.length : 0; }
+
+// ----------------------------------------------------------------------------- who gets a crew / a wake this frame (B4b, spec 10.4, 11): the nearest K sailing agents within `enter` m;
+// a kept one stays while it is within `stay` m (hysteresis: no pop at the edge). Sets a[key] (boolean). Allocation-free; vessels and ghosts never get one.
+export function pickNearest(list, cx, cy, key, K, enter, stay) {
+  let on = 0;
+  for (let i = 0; i < list.length; i++) {
+    const a = list[i];
+    const keep = a[key] && a.kind === 'sail' && !a.ghost && on < K && Math.hypot(a.b.x - cx, a.b.y - cy) <= stay;
+    a[key] = keep; if (keep) on++;
+  }
+  while (on < K) {
+    let best = null, bd = enter;
+    for (let i = 0; i < list.length; i++) {
+      const a = list[i]; if (a[key] || a.kind !== 'sail' || a.ghost) continue;
+      const d = Math.hypot(a.b.x - cx, a.b.y - cy); if (d <= bd) { bd = d; best = a; }
+    }
+    if (!best) break;
+    best[key] = true; on++;
+  }
+  return on;
+}

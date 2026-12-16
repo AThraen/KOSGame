@@ -17,7 +17,7 @@
 // cone, despawn rules, ONE class preloaded at a time through registry.preload: a class that is not loaded is never spawned, so the generic model is never shown) and steps them every frame; it draws nothing of them itself.
 // `agents.list` (every live Agent) and `agents.vessels` (the motor / fish agents' `b` as vessels-layer elements) are read by view3d/index.js, which builds the models with registry.make (a private view map keyed by the agent, sharing
 // boatView / wake / spray / dispose with the feed's boats) and renders the vessels through layers/vessels.js. An agent is never in feed.boats or KOS.Boats, emits no KOS.Events, touches no KOS.Rules / Track / Storage.
-// The first version is crewless: index.js asks the models for their own low model (sailors lod 0); the crews and their LOD come in B4b.
+// Step B4b: index.js draws the crews (the nearest agents.crewed agents within lod2 by boatlife.pickNearest, lodFor / beyondCrew as for the feed's boats), the wakes (agents.wakes), the 15 Hz pose beyond lod2 and the model pool; the part only supplies the agents and their flags.
 import { slotsFromBaked, placeMoorings, staticExclusions, applyExclusions, hiddenByExclusions, hashStr, mulberry32 } from './moorings.js';
 import { createPolicy, policyFor, createKeepClear, collectKeepClear, hideStatics, trafficBlocked } from './boatpolicy.js';
 import * as BL from './boatlife.js';
@@ -461,12 +461,15 @@ function build(o, warn) {
     for (let j = 0; j < AGL.length; j++) if (AGL[j].leader === a) { AGL[j].leader = null; AGL[j].wn = 0; }
     a.view = null;
   }
+  /** The registry's optional `warm(id)`: the first build of a class is the slow one, so it is done as soon as the class is here (in idle time, see index.js), before the first agent of it is due. */
+  function warm(id) { if (registry.warm) { try { registry.warm(id); } catch (e) { /* only an optimisation */ } } }
   /** A class is usable when it is loaded (vessels have no model file here). One class is requested at a time; a class that stays unloaded after its request is dropped for the session. */
   function loaded(id) {
-    if (BL.VESSELS[id] || registry.has(id)) return true;
+    if (BL.VESSELS[id]) return true;
+    if (registry.has(id)) { warm(id); return true; }
     if (!preloading && !badClass.has(id)) {
       let p; try { p = registry.preload([id]); } catch (e) { p = null; }
-      preloading = Promise.resolve(p).then(() => {}, () => {}).then(() => { preloading = null; if (!registry.has(id)) badClass.add(id); });
+      preloading = Promise.resolve(p).then(() => {}, () => {}).then(() => { preloading = null; if (!registry.has(id)) badClass.add(id); else warm(id); });
     }
     return false;
   }
@@ -519,14 +522,22 @@ function build(o, warn) {
   /** Tests and tools: an agent at a given place (no region, camera or cone rules); the model still needs its class to be loaded (index.js builds it on the next frame). */
   function spawnAgent(a) {
     const ag = BL.createAgent(Object.assign({ n: nextN++ }, a));
+    if (a && a.keep) ag.keep = true;
     addAgent(ag); return ag;
+  }
+  /** Tests and tools: an Optimist training group (a leader and nFollow followers, 1-2) through the same path as the automatic spawn; keep: the agents skip the cap shrink and the inactive-region rule. */
+  function spawnGroup(a, nFollow) {
+    const grp = BL.createGroup(Object.assign({ n: nextN, classId: 'opti', region: 'bay' }, a), nFollow || 1);
+    nextN += grp.length;
+    for (const g of grp) { if (a && a.keep) g.keep = true; addAgent(g); }
+    return grp;
   }
   function countRoot(root, out) {
     if (!root) return;
     root.traverseVisible(ob => {
       if (!(ob.isMesh || ob.isPoints || ob.isLine || ob.isSprite) || !ob.geometry && !ob.isSprite) return;
       out.calls++;
-      const g = ob.geometry; if (g) out.tris += (g.index ? g.index.count : g.getAttribute('position') ? g.getAttribute('position').count : 0) / 3;
+      const g = ob.geometry; if (g && !ob.isPoints) out.tris += (g.index ? g.index.count : g.getAttribute('position') ? g.getAttribute('position').count : 0) / 3;
     });
   }
 
@@ -588,5 +599,5 @@ function build(o, warn) {
     policy: pol,
     lodOf(id) { const c = clusters.find(q => q.id === id); return c ? c.applied : null; },
   };
-  return { group, update, setPreset, setNight, stats, info, dispose, agents: { list: AGL, vessels: VES }, spawnAgent, get disabled() { return disabled; } };
+  return { group, update, setPreset, setNight, stats, info, dispose, agents: { list: AGL, vessels: VES }, spawnAgent, spawnGroup, get disabled() { return disabled; } };
 }
