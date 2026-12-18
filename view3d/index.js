@@ -4,13 +4,14 @@
 //     feed   function returning the mode's view feed ({boats, me, wind, t, clsId, ...}); read every frame, never written
 //     opts   { canvas, preset: 'high'|'med'|'low', onGiveUp(reason), onQuality(id) (the FPS governor stepped down), govern (default true),
 //              preserveDrawingBuffer (tests only), probe (true: the GPU probe, see quality.js: the first PROBE.frames frames decide the preset,
-//              the governor sleeps meanwhile), onProbe(id) (the probe decided; the preset has been applied) }
+//              the governor sleeps meanwhile), onProbe(id) (the probe decided; the preset has been applied),
+//              sharp (open at this device pixel ratio or the next lower rung, see quality.js DPR_RUNGS), onSharp(id, dpr) (the rung changed) }
 // quality.js owns frame-cost control (spec 13.3): frame() feeds its governor. Scenery registers with parts.add({ setPreset(preset) }).
 // The bundle holds no simulation state. S4 draws sky and water; S6/S7 the scenery (scenery.js; its data is fetched lazily from ./data/, same origin);
 // S8 the boats (boats/registry.js models posed by rig.js, wake and spray from effects.js) and, in a race, the marks, lines and committee boats
 // (marks3d.js, read straight from feed.course); cameras, input and the 3D HUD come later.
 import * as THREE from './vendor/three.module.min.js';
-import { PRESETS, setPreset, createGovernor, createParts, createProbe } from './quality.js';
+import { PRESETS, setPreset, createGovernor, createParts, createProbe, buildLadder } from './quality.js';
 import { Waves, createOcean, createSky, sunDirection, NIGHT_SUN_EL } from './ocean.js';
 import { createScenery } from './scenery.js';
 import { createBoatScenery } from './boatscenery.js';
@@ -106,15 +107,21 @@ export function create(host, feed, opts) {
   const windTr = k => { const K = globalThis.KOS; return K && K.t ? String(K.t(k)) : 'WIND'; };
   const windFmt = v => { const K = globalThis.KOS; return K && K.U && K.U.windTxt ? K.U.windTxt(v) : Math.round(v) + ' kn'; };
   const parts = createParts(preset);
+  // the sharpness each preset starts at (a phone draws Medium close to its own resolution: dprCapMobile, the picture was blurry at 1.25)
+  const baseDpr = id => { const p = PRESETS[id], phone = !!(globalThis.KOS && globalThis.KOS.Perf && globalThis.KOS.Perf.mobile); return Math.min(globalThis.devicePixelRatio || 1, phone && p.dprCapMobile ? p.dprCapMobile : p.dprCap); };
+  const told = () => { if (opts.onSharp && gov) opts.onSharp(gov.preset, gov.dpr); }; // the app remembers the rung for the next open in this session
   const gov = opts.govern === false ? null : createGovernor({
-    preset: preset.id,
+    preset: preset.id, ladder: buildLadder(preset.id, baseDpr), startDpr: opts.sharp,
     // decisions are carried out after the frame has drawn: a give-up closes (destroys) this view, a step rebuilds the ocean
-    onStep: id => { pending = () => { setQuality(id); if (opts.onQuality) opts.onQuality(id); }; },
+    onStep: id => { pending = () => { setQuality(id); told(); if (opts.onQuality) opts.onQuality(id); }; },
+    // a slow view first draws fewer pixels (quality.js DPR_RUNGS): only a resize, no rebuild and no toast
+    onSharp: dpr => { pending = () => { sharp = dpr; resize(); told(); }; },
     // a desktop steps up again when the slow spell is over; a phone does not (it was slow from heat, and heats up again)
-    onRaise: opts.onRaise ? id => { pending = () => { setQuality(id); opts.onRaise(id); }; } : null,
+    onRaise: opts.onRaise ? id => { pending = () => { setQuality(id); told(); opts.onRaise(id); }; } : null,
     onHeld: id => { if (opts.onHeld) opts.onHeld(id); },
     onGiveUp: () => { pending = () => { if (opts.onGiveUp) opts.onGiveUp('slow'); }; },
   });
+  let sharp = gov ? gov.dpr : null; // the device pixel ratio drawn at; null = the preset's own cap
   let probe = opts.probe ? createProbe(preset.id) : null;
   const onVis = () => { if (gov) gov.reset(); if (probe) probe.reset(); lastWall = 0; };
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVis);
@@ -552,9 +559,8 @@ export function create(host, feed, opts) {
   function resize() {
     if (destroyed) return;
     const w = Math.max(1, canvas.clientWidth | 0), h = Math.max(1, canvas.clientHeight | 0);
-    // a phone draws Medium close to its own resolution (dprCapMobile, the picture was blurry at 1.25); the governor still steps the preset down when it is slow or hot
-    const phone = !!(window.KOS && window.KOS.Perf && window.KOS.Perf.mobile);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, phone && preset.dprCapMobile ? preset.dprCapMobile : preset.dprCap));
+    // the governor's rung (sharp), else the preset's own cap (baseDpr: a phone draws Medium close to its own resolution); never above the screen's
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, sharp > 0 ? sharp : baseDpr(preset.id)));
     renderer.setSize(w, h, false);
     if (minimap) minimap.resize();
     if (hud) hud.resize();
@@ -574,6 +580,7 @@ export function create(host, feed, opts) {
     if (next === preset) return preset.id;
     preset = next;
     if (gov && gov.preset !== next.id) gov.preset = next.id; // a step from outside (a Perf.level drop) restarts the window
+    sharp = gov ? gov.dpr : null;
     parts.apply(next);
     if (sun) sun.castShadow = next.shadows > 0 && renderer.shadowMap.enabled;
     if (scene) {
@@ -660,6 +667,7 @@ export function create(host, feed, opts) {
     get preset() { return preset.id; },
     get probing() { return !!probe; },
     debug: {
+      get dpr() { return renderer.getPixelRatio(); },
       get overview() { return ov; },
       get renderer() { return renderer; }, get scenery() { return scenery; }, get boatScenery() { return boatScenery; }, get sceneryReady() { return sceneryReady; }, get camera() { return camera; }, get marks() { return marks; }, get wind() { return windMark && windMark.debug; }, get views() { return views; }, get agentViews() { return agentViews; }, get agentSpawnMs() { return agSpawnMs; }, get agentWarmMs() { return agWarmMs; }, get agentBuilds() { return agBuilds.slice(); }, get agentPooled() { let n = 0; for (const k of Object.keys(agPool.by)) n += agPool.by[k].length; return n; }, get layers() { return layerHost; }, get cam() { return cams; }, get hud() { return hud; }, get minimap() { return minimap; }, get waves() { return waves; }, get sky() { return { on: skyOn, dark: skyDark, flash: flash.level, bg: scene ? scene.backgroundIntensity : 1, sun: sun ? sun.intensity : 0, hemi: hemi ? hemi.intensity : 0, fog: scene ? scene.fog.color.getHex() : 0, fogDensity: scene ? scene.fog.density : 0, night: nightK, exposure: renderer.toneMappingExposure }; },
       /** The night preset's parts (tests): stars / moon / lantern as the scene holds them. */

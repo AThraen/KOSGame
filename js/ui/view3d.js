@@ -69,6 +69,7 @@
   const presetFor = lvl => (lvl >= 3 ? 'high' : lvl === 2 ? 'med' : lvl === 1 ? 'low' : null);
 
   let failed = false;            // a failed load / draw this session: never persisted
+  let sharpMem = null;           // {id, dpr}: the sharpness rung the governor settled on this session (quality.js DPR_RUNGS); a page load starts sharp again
   let gaveUp = false;            // the FPS governor gave up on 3D (view3dQ = 'off' is remembered per device)
   let gl2 = null;                // cached WebGL2 probe
   let mod = null, loading = null; // the bundle module, and the in-flight import
@@ -377,6 +378,8 @@
           canvas, preset: pl.start, camera: V.cam(),
           windArrow: () => { const sc = mine.inst && mine.inst.scene; return !sc || sc.showWindArrow !== false; }, // the 2D setting: a mode that hides its wind arrow hides the 3D one
           preserveDrawingBuffer: !!root.__KOS_V3D_TEST, probe: probing,
+          sharp: sharpMem && sharpMem.id === pl.start ? sharpMem.dpr : undefined,
+          onSharp: (id, dpr) => { sharpMem = { id, dpr }; },
           onProbe: id => {
             if (cur !== mine || !mine.probing) return;
             mine.probing = false;

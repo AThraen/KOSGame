@@ -90,26 +90,50 @@ export const GOV = {
   windowMs: 2000,     // rolling mean of frame intervals
   overBudget: 1.25,   // mean above budget * 1.25 ...
   overMs: 3000,       // ... for this long steps down one preset
+  sharpOverMs: 1500,  // ... or, while the preset has a less sharp rung left, this long lowers the sharpness one rung (no rebuild, cheap to undo)
   cooldownMs: 5000,   // quiet time after opening and after each step
+  sharpCoolMs: 2500,  // quiet time after a sharpness step
   floorFps: 24,       // 'low' below this ...
   floorMs: 4000,      // ... for this long gives up on 3D
   raiseFps: 55,       // a stepped-down view that holds this rate ...
-  raiseMs: 20000,     // ... for this long goes one preset up again (never above the one it was opened at)
+  raiseMs: 20000,     // ... for this long goes one rung up again (never above the one it was opened at)
+  sharpRaiseMs: 8000, // ... or this long when the rung above is the same preset, only sharper (the same wrong-try rule)
   heldMs: 60000,      // a raise that lasts this long was right (onHeld); one that does not was wrong: the next try waits 3 times as long,
   raiseTries: 2,      // and after this many wrong ones the view stays where it is
   gapMs: 1000,        // an interval this long was a hidden tab / pause, not a slow frame: the window starts over
 };
 
+// The sharpness rungs (device pixel ratio): a slow view first draws fewer pixels, a little at a time, and only then gives up shadows,
+// trees and the mirror. Pixels per rung: 2 -> 1.5 = 56 %, 1.5 -> 1.25 = 69 %, 1.25 -> 1 = 64 %. Never below 1 (blurry text and rigging).
+export const DPR_RUNGS = [2, 1.5, 1.25, 1];
+
+/** The quality ladder from `top` down: each preset at its own sharpness baseOf(id), then at each lower DPR_RUNGS rung, before the next cheaper preset. */
+export function buildLadder(top, baseOf) {
+  const out = [];
+  for (let k = Math.max(0, ORDER.indexOf(top)); k < ORDER.length; k++) {
+    const id = ORDER[k], b = +baseOf(id) || 1;
+    out.push({ id, dpr: b });
+    for (const r of DPR_RUNGS) if (r < b - 0.01) out.push({ id, dpr: r });
+  }
+  return out;
+}
+
 /**
  * The FPS governor (spec 13.3), pure and clock-free: the caller feeds tick(intervalMs) once per drawn frame; time is the sum of the
- * intervals. onStep(nextId) / onGiveUp() are called at most once per decision. reset() = hidden tab / pause.
+ * intervals. It walks a ladder of rungs {id, dpr} (buildLadder; without one: one rung per preset, dpr null).
+ * onStep(nextId) = a cheaper preset, onRaise(id) = a dearer one, onSharp(dpr, id) = the same preset at another sharpness,
+ * onGiveUp() = too slow even on the last rung; each is called at most once per decision. reset() = hidden tab / pause.
  * A slow spell (another program, a background download) is not for good: with onRaise the governor steps up again, see GOV.raise*.
+ * startDpr: open on the preset's rung at or below this sharpness (remembered from earlier in the session); it may still climb back.
  */
-export function createGovernor({ preset, onStep, onGiveUp, onRaise, onHeld, cfg }) {
+export function createGovernor({ preset, ladder, startDpr, onStep, onGiveUp, onRaise, onHeld, onSharp, cfg }) {
   const C = Object.assign({}, GOV, cfg || {});
-  let id = preset, T = 0, coolUntil = C.cooldownMs, done = false;
+  const L = ladder && ladder.length ? ladder : ORDER.slice(Math.max(0, ORDER.indexOf(preset))).map(id => ({ id, dpr: null }));
+  const firstOf = v => { const k = ORDER.indexOf(v); for (let j = 0; j < L.length; j++) if (ORDER.indexOf(L[j].id) >= k) return j; return L.length - 1; };
+  const sharpOf = (v, d) => { let j = firstOf(v); if (d > 0) while (j + 1 < L.length && L[j + 1].id === L[j].id && L[j].dpr > d + 0.01) j++; return j; };
+  let i = sharpOf(preset, startDpr), max = firstOf(preset), T = 0, coolUntil = C.cooldownMs, done = false;
   let buf = [], sum = 0, overSince = -1, floorSince = -1, goodSince = -1;
-  let max = preset, raisedAt = -1, raiseWait = C.raiseMs, wrong = 0;
+  let raisedAt = -1, raisedPreset = false, raiseWait = C.raiseMs, wrong = 0;
   const reset = () => { buf = []; sum = 0; overSince = -1; floorSince = -1; goodSince = -1; };
   function tick(ms) {
     if (done || !(ms > 0)) return;
@@ -117,20 +141,36 @@ export function createGovernor({ preset, onStep, onGiveUp, onRaise, onHeld, cfg 
     T += ms; buf.push([T, ms]); sum += ms;
     while (buf.length && buf[0][0] <= T - C.windowMs) sum -= buf.shift()[1];
     if (T < coolUntil || T - buf[0][0] < C.windowMs * 0.6) { overSince = -1; floorSince = -1; return; } // not enough fresh frames yet
-    const mean = sum / buf.length, budget = 1000 / (PRESETS[id] || PRESETS.low).fps;
-    if (raisedAt >= 0 && T - raisedAt >= C.heldMs) { raisedAt = -1; wrong = 0; raiseWait = C.raiseMs; onHeld && onHeld(id); }
-    if (onRaise && wrong < C.raiseTries && ORDER.indexOf(id) > ORDER.indexOf(max) && mean <= 1000 / C.raiseFps) {
+    const id = L[i].id, mean = sum / buf.length, budget = 1000 / (PRESETS[id] || PRESETS.low).fps;
+    if (raisedAt >= 0 && T - raisedAt >= C.heldMs) { raisedAt = -1; wrong = 0; raiseWait = C.raiseMs; if (raisedPreset && onHeld) onHeld(id); }
+    if (onRaise && wrong < C.raiseTries && i > max && mean <= 1000 / C.raiseFps) {
       if (goodSince < 0) goodSince = T;
-      if (T - goodSince >= raiseWait) { id = ORDER[ORDER.indexOf(id) - 1]; raisedAt = T; coolUntil = T + C.cooldownMs; reset(); onRaise(id); return; }
+      if (T - goodSince >= (L[i - 1].id === id ? raiseWait * C.sharpRaiseMs / C.raiseMs : raiseWait)) {
+        i--; const up = L[i], same = up.id === id;
+        raisedAt = T; raisedPreset = !same; coolUntil = T + (same ? C.sharpCoolMs : C.cooldownMs); reset();
+        if (same) { if (onSharp) onSharp(up.dpr, up.id); } else onRaise(up.id);
+        return;
+      }
     } else goodSince = -1;
-    if (id === 'low') {
+    if (i === L.length - 1) {
       if (mean > 1000 / C.floorFps) { if (floorSince < 0) floorSince = T; if (T - floorSince >= C.floorMs) { done = true; onGiveUp && onGiveUp(); } } else floorSince = -1;
       return;
     }
     if (mean > budget * C.overBudget) {
+      const next = L[i + 1], same = next.id === id;
       if (overSince < 0) overSince = T;
-      if (T - overSince >= C.overMs) { const next = stepDown(id); id = next; if (raisedAt >= 0) { raisedAt = -1; wrong++; raiseWait *= 3; } coolUntil = T + C.cooldownMs; reset(); onStep && onStep(next); }
+      if (T - overSince >= (same ? C.sharpOverMs : C.overMs)) {
+        i++; if (raisedAt >= 0) { raisedAt = -1; wrong++; raiseWait *= 3; }
+        // far too slow: skip the sharpness rungs that cannot be enough even if every frame cost were pixels (they cost about dpr squared)
+        if (same && L[i].dpr > 0) { const d0 = L[i - 1].dpr; while (i + 1 < L.length && L[i + 1].id === id && mean * (L[i].dpr / d0) ** 2 > budget * C.overBudget) i++; }
+        coolUntil = T + (same ? C.sharpCoolMs : C.cooldownMs); reset();
+        if (same) { if (onSharp) onSharp(L[i].dpr, L[i].id); } else if (onStep) onStep(next.id);
+      }
     } else overSince = -1;
   }
-  return { tick, reset, get preset() { return id; }, get max() { return max; }, set max(v) { max = v; }, set preset(v) { id = max = v; raisedAt = -1; wrong = 0; raiseWait = C.raiseMs; coolUntil = T + C.cooldownMs; reset(); } };
+  return {
+    tick, reset,
+    get preset() { return L[i].id; }, get dpr() { return L[i].dpr; }, get max() { return L[max].id; }, set max(v) { max = firstOf(v); },
+    set preset(v) { i = max = firstOf(v); raisedAt = -1; wrong = 0; raiseWait = C.raiseMs; coolUntil = T + C.cooldownMs; reset(); },
+  };
 }

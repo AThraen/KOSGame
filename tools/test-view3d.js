@@ -227,6 +227,26 @@ async function partA() {
     s = sim(T => (T < 12000 ? 34 : 16.7), 120, 'high', { onRaise: null }); ok(names(s.ev) === '-med', 'governor: without onRaise (a phone) it only goes down (' + s.ev + ')');
     s = sim(T => (T > 10000 && T < 24000 ? 34 : 21), 200, 'high'); ok(names(s.ev) === '-med,-low', 'governor: 48 fps on low is not enough to go up (' + s.ev + ')');
   }
+  { // the sharpness ladder: fewer pixels first, a little at a time, before shadows, trees and the mirror go
+    const lad = Q.buildLadder('high', id => Math.min(2, Q.PRESETS[id].dprCap)), str = l => l.map(r => r.id + '@' + r.dpr).join();
+    ok(str(lad) === 'high@2,high@1.5,high@1.25,high@1,med@1.25,med@1,low@1', 'ladder: a dpr-2 screen walks high 2 / 1.5 / 1.25 / 1, then med 1.25 / 1, then low (' + str(lad) + ')');
+    ok(str(Q.buildLadder('med', id => Math.min(1, Q.PRESETS[id].dprCap))) === 'med@1,low@1', 'ladder: a dpr-1 screen has no sharpness rungs');
+    // frame cost roughly by pixels, like the AMD chip measured: high 25 fps at dpr 2, 66 fps at dpr 1
+    const cost = { high: d => 10 * d * d + 5, med: d => 8 * d * d, low: () => 3 };
+    const simL = (msOf, secs, o) => { const ev = []; let T = 0; const g = Q.createGovernor(Object.assign({ preset: 'high', ladder: lad, onStep: id => ev.push('-' + id), onRaise: id => ev.push('+' + id), onSharp: (d, id) => ev.push('~' + id + d), onHeld: id => ev.push('=' + id), onGiveUp: () => ev.push('off') }, o || {})); while (T < secs * 1000) { const ms = msOf(T, g.preset, g.dpr); T += ms; g.tick(ms); } return { ev: ev.join(), g, T }; };
+    let s = simL((T, id, d) => cost[id](d), 300);
+    ok(s.ev === '~high1.25' && s.g.preset === 'high' && s.g.dpr === 1.25, 'ladder: a chip that holds high at a lower sharpness keeps shadows, trees and the mirror, reached in one step (' + s.ev + ')');
+    s = simL((T, id, d) => ({ high: 22 + 10 * d * d, med: 12 + 13 * d * d, low: 5 })[id], 120);
+    ok(s.ev === '~high1,-med,~med1', 'ladder: far too slow skips the sharpness rungs that cannot be enough (the RIB storm on a weak chip: ' + s.ev + ')');
+    s = simL((T, id, d) => (T > 10000 && T < 30000 ? 40 : cost[id](d) * 0.4), 400);
+    ok(s.ev === '~high1.25,~high1,-med,~med1,~med1.25,+high,~high1.25,~high1.5,~high2' && s.g.dpr === 2, 'ladder: after a slow spell the view climbs back to full sharpness (' + s.ev + ')');
+    s = simL((T, id, d) => cost[id](d), 300, { startDpr: 1.2 });
+    ok(s.g.preset === 'high' && s.g.dpr === 1.25 && !s.ev.includes('-'), 'ladder: a remembered rung opens there and may climb one up (' + s.ev + ')');
+    s = simL(() => 50, 120); ok(s.ev === '~high1.25,~high1,-med,~med1,-low,off', 'ladder: hopeless still ends in 2D (' + s.ev + ')');
+    s = simL((T, id, d) => (T < 12000 ? 40 : 5), 200, { onRaise: null }); ok(!s.ev.includes('~high2') && !s.ev.includes('+'), 'ladder: without onRaise (a phone) it never sharpens again (' + s.ev + ')');
+    const ix = read('view3d/index.js');
+    ok(ix.includes('ladder: buildLadder(preset.id, baseDpr)') && ix.includes('sharp > 0 ? sharp : baseDpr(preset.id)') && read('js/ui/view3d.js').includes('onSharp: (id, dpr) => { sharpMem = { id, dpr }; }'), 'ladder: the view draws at the rung and the app remembers it for the session');
+  }
   g1 = run('low', 50, 12); ok(g1.gaveUp !== null, 'governor: low below 24 fps for 4 s gives up');
   g1 = run('med', 22, 60); ok(g1.steps.length === 0, 'governor: 45 fps on med is within budget');
   {
