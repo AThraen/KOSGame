@@ -294,6 +294,30 @@ async function cameraNodeTests() {
     for (let i = 0; i < 200; i++) k.cams.update(0.03, k.ctx);
     ok(k.cams.state.lookYaw === 0 && k.cams.state.lookPitch === 0, 'the look snaps back to centre after 3 s without a drag');
   }
+  { // look by moving the phone (gyro.js): the maths, the slow re-centre, and the cockpit camera adding it to the drag
+    const G = await import('data:text/javascript;base64,' + Buffer.from(read('view3d/gyro.js')).toString('base64'));
+    const dg = r => r * 180 / Math.PI, f0 = G.lookFrom(0, 90, 0, 0), fr = G.lookFrom(-30, 90, 0, 0), fu = G.lookFrom(0, 110, 0, 0), ff = G.lookFrom(0, 0, 0, 0);
+    ok(Math.abs(dg(f0.yaw)) < 1e-6 && Math.abs(dg(f0.pitch)) < 1e-6 && Math.abs(dg(fr.yaw) + 30) < 1e-6 && Math.abs(dg(fu.pitch) - 20) < 1e-6 && ff.flat && G.lookFrom(null, 90, 0, 0) === null,
+      'gyro: an upright phone looks level; turned 30 deg right its heading is -30 (alpha grows to the left); tilted back 20 deg it looks 20 up; flat on a table is flagged; an empty reading is ignored');
+    const g = G.createGyro(); g.feed(0, 90, 0, 0, 0.016);
+    let l = g.feed(-30, 90, 0, 0, 0.016); const r30 = dg(l.yaw);
+    l = g.feed(-30, 110, 0, 0, 0.016); const u20 = dg(l.pitch);
+    ok(Math.abs(r30 - 30) < 0.2 && Math.abs(u20 - 20) < 0.3, 'gyro: the view turns as far as the phone (30 deg right -> look yaw ' + r30.toFixed(1) + ', 20 deg up -> pitch ' + u20.toFixed(1) + ')');
+    for (let i = 0; i < 12 * 60; i++) g.feed(-30, 110, 0, 0, 1 / 60);
+    ok(dg(g.look.yaw) > 6 && dg(g.look.yaw) < 15 && dg(g.look.pitch) < 3, 'gyro: held turned, the view drifts back to ahead (after 12 s: yaw ' + dg(g.look.yaw).toFixed(1) + ', pitch ' + dg(g.look.pitch).toFixed(1) + ')');
+    g.recentre(); ok(g.look.yaw === 0 && g.look.pitch === 0 && g.feed(-30, 110, 0, 0, 0.016).yaw === 0, 'gyro: recentre() makes the current pose straight ahead');
+    const g2 = G.createGyro(); g2.feed(0, 90, 0, 0, 0.016); g2.feed(-170, 90, 0, 0, 0.016);
+    ok(Math.abs(g2.look.yaw - G.GYRO.maxYaw) < 1e-9, 'gyro: the look stays within the look-drag limit (110 deg)');
+    const g3 = G.createGyro(); g3.feed(0, 90, 0, 0, 0.016); g3.feed(-20, 90, 0, 0, 0.016); const before = g3.look.yaw; g3.feed(-80, 2, 0, 0, 0.016);
+    ok(Math.abs(g3.look.yaw - before) < 0.005, 'gyro: a phone laid flat holds the heading (no spin; ' + (g3.look.yaw - before).toFixed(5) + ' rad is the slow re-centre)');
+    const k = mk(); k.cams.setMode('cockpit'); k.cams.update(0.016, k.ctx); const q0 = k.camera.quaternion.clone();
+    k.cams.setGyro(0.5, 0.2); k.cams.update(0.016, k.ctx);
+    const e = new THREE.Euler().setFromQuaternion(k.camera.quaternion, 'YXZ'), e0 = new THREE.Euler().setFromQuaternion(q0, 'YXZ');
+    ok(Math.abs((e0.y - e.y) - 0.5) < 1e-6 && Math.abs((e.x - e0.x) - 0.2) < 1e-6, 'cameras: the cockpit view turns by the phone\'s look (yaw ' + (e0.y - e.y).toFixed(3) + ' right, pitch ' + (e.x - e0.x).toFixed(3) + ' up)');
+    k.cams.beginLook(); k.cams.lookBy(1e5, 0); k.cams.update(0.016, k.ctx); const e2 = new THREE.Euler().setFromQuaternion(k.camera.quaternion, 'YXZ');
+    ok(Math.abs((-k.me.heading - e2.y) - C.LOOK_YAW) < 1e-6, 'cameras: drag plus phone stay within the 110 deg look limit');
+    k.cams.endLook(); k.cams.setGyro(0, 0);
+  }
   { // roll gain 0.6, 0.25 with reduced motion
     const roll = o => { const k = mk(o); k.cams.update(0.016, k.ctx); const e = new THREE.Euler().setFromQuaternion(k.camera.quaternion, 'YXZ'); return e.z; };
     const full = roll({}), red = roll({ reduced: true });

@@ -336,6 +336,60 @@ const ok = (c, msg) => { if (!c) { fails++; console.error('FAIL ' + msg); } else
       await ctx.close();
     }
 
+    // look by moving the phone (view3d/gyro.js): a cockpit-only ⋯ row, off by default; iOS-style permission asked in the tap; the view follows
+    // synthetic deviceorientation readings; a double tap re-centres; a refusal or a device without a sensor turns it off with a toast
+    console.log('-- Se med telefonen (gyro) on a phone');
+    {
+      const mkPage = async (answer) => {
+        const ctx = await phoneCtx(412, 915);
+        await ctx.addInitScript(a => { window.__KOS_V3D_TEST = true; window.__askN = 0; if (window.DeviceOrientationEvent) DeviceOrientationEvent.requestPermission = () => { window.__askN++; return Promise.resolve(a); }; }, answer);
+        const page = await open(ctx, URL3);
+        await play(page, 'opti', { view3dBy: { sail: true }, lang: 'da' });
+        await wait3d(page); await page.evaluate(() => KOS.View3D.setCam('cockpit'));
+        await page.waitForTimeout(6500);
+        return { ctx, page };
+      };
+      const tilt = (page, a, b, n) => page.evaluate(([a, b, n]) => new Promise(res => { let i = 0; const go = () => { window.dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: a, beta: b, gamma: 0 })); if (++i < n) setTimeout(go, 30); else setTimeout(res, 120); }; go(); }), [a, b, n]);
+      const camYaw = page => page.evaluate(() => { const st = __v3dView.debug.cam.state; return { gy: st.gyroYaw, gp: st.gyroPitch }; });
+      let { ctx, page } = await mkPage('granted');
+      await openMenu(page);
+      const row = await page.evaluate(() => { const b = document.querySelector('.play-menu [data-pm="gyro"]'); return b ? { txt: b.textContent, on: b.classList.contains('on') } : null; });
+      ok(row && row.txt.startsWith('Se med telefonen') && !row.on, 'gyro: the menu has the Se med telefonen row in the cockpit camera, state off (' + (row && row.txt) + ')');
+      await page.tap('.play-menu [data-pm="gyro"]'); await page.waitForTimeout(300);
+      ok(await page.evaluate(() => window.__askN === 1 && KOS.View3D.gyroOn() && __v3dView.gyroOn), 'gyro: the tap asks the permission once and turns it on');
+      await tilt(page, 0, 90, 6); const a0 = await camYaw(page);
+      await tilt(page, -30, 90, 6); const a1 = await camYaw(page);
+      ok(Math.abs(a1.gy - 30 * Math.PI / 180) < 0.05 && Math.abs(a0.gy) < 0.01, 'gyro: turning the phone 30 deg right turns the look 30 deg right (gyroYaw ' + a1.gy.toFixed(3) + ' rad)');
+      await tilt(page, -30, 110, 6); const a2 = await camYaw(page);
+      ok(a2.gp > 0.3, 'gyro: tilting the phone back looks up (gyroPitch ' + a2.gp.toFixed(3) + ' rad)');
+      // a double tap on the view (not on a control) re-centres
+      const layerSel = await page.evaluate(() => { const c = document.getElementById('view3d-canvas'); const r = c.getBoundingClientRect(); const x = r.left + r.width / 2, y = r.top + r.height * 0.3, el = document.elementFromPoint(x, y); return { x, y, ok: !!el && !el.closest('.kc,button') }; });
+      if (layerSel.ok) { await page.touchscreen.tap(layerSel.x, layerSel.y); await page.waitForTimeout(80); await page.touchscreen.tap(layerSel.x, layerSel.y); await page.waitForTimeout(120); }
+      const a3 = await camYaw(page);
+      ok(layerSel.ok && Math.abs(a3.gy) < 0.01 && Math.abs(a3.gp) < 0.01, 'gyro: a double tap on the view looks straight ahead again (gyroYaw ' + a3.gy.toFixed(3) + ')');
+      // the chase camera has no row and ignores the phone
+      await page.evaluate(() => KOS.View3D.setCam('chase')); await page.waitForTimeout(300);
+      await openMenu(page);
+      ok(!(await page.$('.play-menu [data-pm="gyro"]')), 'gyro: no row in the chase camera');
+      await page.tap('.play-menu [data-cam="cockpit"]'); await page.waitForTimeout(500);
+      await openMenu(page);
+      ok(await page.evaluate(() => document.querySelector('.play-menu [data-pm="gyro"]').classList.contains('on')), 'gyro: back in the cockpit the row shows On (kept for the session)');
+      await page.tap('.play-menu [data-pm="gyro"]'); await page.waitForTimeout(300);
+      await tilt(page, 40, 90, 6); const a4 = await camYaw(page);
+      ok(await page.evaluate(() => !KOS.View3D.gyroOn() && !__v3dView.gyroOn) && a4.gy === 0, 'gyro: a second tap turns it off and the phone no longer turns the view');
+      await ctx.close();
+      // refused: off again, with a toast
+      ({ ctx, page } = await mkPage('denied'));
+      await openMenu(page); await page.tap('.play-menu [data-pm="gyro"]'); await page.waitForTimeout(400);
+      ok(await page.evaluate(() => !KOS.View3D.gyroOn() && /bevægelsessensoren/.test(document.body.textContent)), 'gyro: a refused permission leaves it off and says so');
+      await ctx.close();
+      // a device without a sensor: on, no reading within 1.5 s -> off, with a toast
+      ({ ctx, page } = await mkPage('granted'));
+      await openMenu(page); await page.tap('.play-menu [data-pm="gyro"]'); await page.waitForTimeout(2000);
+      ok(await page.evaluate(() => !KOS.View3D.gyroOn() && /ingen bevægelsessensor/.test(document.body.textContent)), 'gyro: no readings within 1.5 s turns it off again (no motion sensor)');
+      await ctx.close();
+    }
+
     // Overblik in 3D: a top-down camera well above the boat, back to the player's camera when it is turned off
     console.log('-- Overblik in 3D');
     {

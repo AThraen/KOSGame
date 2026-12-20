@@ -439,6 +439,8 @@
       ['chase', 'cockpit', 'tv'].filter(c => ms.cams.indexOf(c) >= 0).map(c => '<button type="button" data-cam="' + c + '" aria-pressed="' + (ms.cam === c) + '"' + (ms.cam === c ? ' class="on"' : '') + '>' + esc(t('app.menu.' + (c === 'chase' ? 'camFollow' : c === 'cockpit' ? 'camCockpit' : 'camFree'))) + '</button>').join('') + '</span></div>';
     // Kort: the corner map of the 3D view, on a phone it is off until this row turns it on
     const mapRow = ms => '<button type="button" class="pm-row pm-map' + (ms.map ? ' on' : '') + '" data-pm="map">' + ico('map') + '<span>' + esc(t('app.menu.map')) + '</span><i class="pm-state">' + esc(t(ms.map ? 'app.menu.on' : 'app.menu.off')) + '</i></button>';
+    // Se med telefonen: the cockpit camera turns with the phone (view3d/gyro.js), phones only, off until this row turns it on (iOS asks permission in the tap)
+    const gyroRow = ms => (ms.gyro === null || ms.gyro === undefined ? '' : '<button type="button" class="pm-row pm-gyro' + (ms.gyro ? ' on' : '') + '" data-pm="gyro">' + ico('compass') + '<span>' + esc(t('app.menu.gyro')) + '</span><i class="pm-state">' + esc(t(ms.gyro ? 'app.menu.on' : 'app.menu.off')) + '</i></button>');
     const menuOpen = () => {
       if (menuEl || !run.running || run.finished || run.paused) return;
       sfx('click'); track('View', 'menu', run.act && run.act.id);
@@ -465,7 +467,7 @@
         [['off', 'app.menu.viewTop'], ['on', 'app.menu.viewTilt'], ['auto', 'app.menu.viewAuto']].map(o => '<button type="button" data-tilt="' + o[0] + '" aria-pressed="' + (!ms.is3d && cur === o[0]) + '"' + (!ms.is3d && cur === o[0] ? ' class="on"' : '') + '>' + esc(t(o[1])) + '</button>').join('') +
         '<button type="button" data-view="3d" aria-pressed="' + !!ms.is3d + '"' + (ms.is3d ? ' class="on"' : '') + (ms.why ? ' disabled aria-disabled="true"' : '') + '>' + esc(t('app.menu.view3d')) + '</button></span>' +
         (ms.why ? '<span class="pm-why">' + esc(t('view3d.why.' + ms.why)) + '</span>' : '') + '</div>' +
-        (ms.is3d ? camRow(ms) + mapRow(ms) : '') +
+        (ms.is3d ? camRow(ms) + gyroRow(ms) + mapRow(ms) : '') +
         (iosNeedsGuide() ? '<button type="button" class="pm-hint" data-pm="install">' + ico('download') + '<span>' + esc(t('app.menu.install')) + '</span></button>' : '');
       menuEl.addEventListener('click', e => {
         const v3 = e.target.closest('[data-view="3d"]');
@@ -475,7 +477,7 @@
           V3.set(true);
           menuEl.querySelectorAll('[data-tilt]').forEach(b => { b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); });
           v3.classList.add('on'); v3.setAttribute('aria-pressed', 'true');
-          if (!menuEl.querySelector('.pm-cam')) { const ms2 = V3.menuState(run.host, run.act); menuEl.querySelector('.pm-view').insertAdjacentHTML('afterend', camRow(ms2) + mapRow(ms2)); }
+          if (!menuEl.querySelector('.pm-cam')) { const ms2 = V3.menuState(run.host, run.act); menuEl.querySelector('.pm-view').insertAdjacentHTML('afterend', camRow(ms2) + gyroRow(ms2) + mapRow(ms2)); }
           // the game is paused while the menu is open and the first-open GPU probe needs frames: the menu steps aside for it. Loading and preparing need none: the menu stays (at most 6 s)
           { const mine = menuEl, t0 = performance.now(), look = () => { if (menuEl !== mine || !V3.pending || !V3.pending()) return; const ms = performance.now() - t0; if (ms > 6000 || (V3.probing && ms > 850)) menuClose(); else setTimeout(look, 150); }; setTimeout(look, 150); }
           return;
@@ -506,6 +508,7 @@
         if (mi && mItems[+mi[1]]) { try { mItems[+mi[1]].run(); } catch (er) { console.error(er); } }
         else if (act === 'pause') setPaused(true);
         else if (act === 'map') { if (V3) V3.toggleMap(); }
+        else if (act === 'gyro') { if (V3 && V3.setGyro) V3.setGyro(!V3.gyroOn()); }
         else if (act === 'overview') toggle();
         else if (act === 'install') { setPaused(true); App.install(); }
       });
@@ -1945,7 +1948,7 @@
         hint: 'Vælg den båd, du vil sejle i.', label: 'Vælg båd', start: 'Sejl af sted', change: 'Skift båd',
       },
       view: { overview: 'Oversigt – se hele farvandet', tilt: 'Skrå visning (V)' },
-      menu: { more: 'Menu', overview: 'Overblik', tilt: 'Skrå visning', on: 'Til', off: 'Fra', install: 'Føj til hjemmeskærm for fuld skærm', view: 'Visning', viewTop: 'Ovenfra', viewTilt: 'Skrå', viewAuto: 'Auto', view3d: '3D', cam: 'Kamera', camFollow: 'Følg', camCockpit: 'Cockpit', camFree: 'Fri', map: 'Kort' },
+      menu: { more: 'Menu', overview: 'Overblik', tilt: 'Skrå visning', on: 'Til', off: 'Fra', install: 'Føj til hjemmeskærm for fuld skærm', view: 'Visning', viewTop: 'Ovenfra', viewTilt: 'Skrå', viewAuto: 'Auto', view3d: '3D', cam: 'Kamera', camFollow: 'Følg', camCockpit: 'Cockpit', camFree: 'Fri', map: 'Kort', gyro: 'Se med telefonen' },
       tilt: { auto: 'Automatisk', on: 'Til', off: 'Fra', help: 'Se bådene skråt fra siden, så du kan se dem krænge. Automatisk: til i kapsejlads, fri sejlads og RIB, fra i sejlerskolen, regelskolen, navigation og havnemanøvrer.' },
       pause: {
         title: 'Pause', quit: 'Til kortet',
@@ -2035,7 +2038,7 @@
         hint: 'Choose the boat you want to sail.', label: 'Choose boat', start: 'Set sail', change: 'Change boat',
       },
       view: { overview: 'Overview – see the whole area', tilt: 'Tilted view (V)' },
-      menu: { more: 'Menu', overview: 'Overview', tilt: 'Tilted view', on: 'On', off: 'Off', install: 'Add to home screen for full screen', view: 'View', viewTop: 'Top', viewTilt: 'Tilt', viewAuto: 'Auto', view3d: '3D', cam: 'Camera', camFollow: 'Follow', camCockpit: 'Cockpit', camFree: 'Free', map: 'Map' },
+      menu: { more: 'Menu', overview: 'Overview', tilt: 'Tilted view', on: 'On', off: 'Off', install: 'Add to home screen for full screen', view: 'View', viewTop: 'Top', viewTilt: 'Tilt', viewAuto: 'Auto', view3d: '3D', cam: 'Camera', camFollow: 'Follow', camCockpit: 'Cockpit', camFree: 'Free', map: 'Map', gyro: 'Look by moving the phone' },
       tilt: { auto: 'Automatic', on: 'On', off: 'Off', help: 'See the boats at an angle, so you can watch them heel. Automatic: on for racing, free sailing and the RIB, off in the sailing school, the rules school, navigation and docking.' },
       pause: {
         title: 'Paused', quit: 'To the map',

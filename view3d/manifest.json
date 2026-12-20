@@ -1,5 +1,5 @@
 {
- "v3": "d96b8e2e941c",
+ "v3": "a8daf78e0471",
  "files": [
   "CREDITS.md",
   "boatlife.js",
@@ -30,6 +30,7 @@
   "data/scenery-true.json",
   "effects.js",
   "flash.js",
+  "gyro.js",
   "hud.js",
   "index.js",
   "layers/common.js",

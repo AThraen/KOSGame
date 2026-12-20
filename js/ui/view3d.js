@@ -29,6 +29,7 @@
       err: { load: '3D kunne ikke hentes. Prøv igen, når du har net.', unsupported: 'Din enhed kan ikke vise 3D.' },
       hint: { slow: '3D kan være langsomt på denne enhed.' },
       cam: { cockpit: 'Cockpit', chase: 'Følg båden', tv: 'TV', aria: 'Skift kamera' },
+      gyro: { on: 'Drej telefonen for at kigge rundt. Dobbelttryk for at se lige frem.', denied: 'Telefonen gav ikke lov til at bruge bevægelsessensoren.', none: 'Denne enhed har ingen bevægelsessensor.' },
       map: { aria: 'Kort', next: 'Næste mærke' },
       q: { lowered: 'Billedkvalitet sænket for at holde farten oppe.', back2d: 'Tilbage til 2D, 3D var for tungt.', high: 'Høj', med: 'Mellem', low: 'Lav', auto: 'Auto', now: 'Nu: {q}' },
       credit: { osm: '© OpenStreetMap-bidragydere' },
@@ -48,6 +49,7 @@
       err: { load: 'Could not load 3D. Try again when you are online.', unsupported: 'Your device can not show 3D.' },
       hint: { slow: '3D may be slow on this device.' },
       cam: { cockpit: 'Cockpit', chase: 'Chase', tv: 'TV', aria: 'Change camera' },
+      gyro: { on: 'Turn the phone to look around. Double-tap to look straight ahead.', denied: 'The phone did not allow the motion sensor.', none: 'This device has no motion sensor.' },
       map: { aria: 'Map', next: 'Next mark' },
       q: { lowered: 'Picture quality lowered to keep it smooth.', back2d: 'Back to 2D, 3D was too heavy.', high: 'High', med: 'Medium', low: 'Low', auto: 'Auto', now: 'Now: {q}' },
       credit: { osm: '© OpenStreetMap contributors' },
@@ -70,6 +72,7 @@
 
   let failed = false;            // a failed load / draw this session: never persisted
   let sharpMem = null;           // {id, dpr}: the sharpness rung the governor settled on this session (quality.js DPR_RUNGS); a page load starts sharp again
+  let gyroWant = false;          // look by moving the phone (⋯ menu, cockpit camera): off by default, kept for this session only; the readings never leave the device
   let gaveUp = false;            // the FPS governor gave up on 3D (view3dQ = 'off' is remembered per device)
   let gl2 = null;                // cached WebGL2 probe
   let mod = null, loading = null; // the bundle module, and the in-flight import
@@ -231,7 +234,22 @@
   V.pending = () => !!(cur && (cur.boot || cur.chip || cur.probing));
   V.menuState = function (host, activity) {
     const why = V.reason(host, activity), is3d = !!(V.active || V.pending());
-    return { is3d, why, cams: is3d ? allowed(feedOf()) : [], cam: V.cam(), map: is3d ? V.mapOn() : null };
+    return { is3d, why, cams: is3d ? allowed(feedOf()) : [], cam: V.cam(), map: is3d ? V.mapOn() : null, gyro: is3d && V.gyroAvail() && V.cam() === 'cockpit' ? V.gyroOn() : null };
+  };
+  // look by moving the phone: offered on phones with a motion API in the cockpit camera. setGyro(true) must run inside the tap (iOS asks for permission there).
+  V.gyroAvail = () => { try { return doc.body.classList.contains('phone-ui') && typeof root.DeviceOrientationEvent !== 'undefined' && root.isSecureContext !== false; } catch (e) { return false; } };
+  V.gyroOn = () => gyroWant;
+  V.setGyro = function (on) {
+    const view = cur && cur.view;
+    if (!on) { gyroWant = false; if (view && view.setGyro) view.setGyro(false); return Promise.resolve(false); }
+    const DOE = root.DeviceOrientationEvent, ask = DOE && typeof DOE.requestPermission === 'function' ? DOE.requestPermission() : Promise.resolve('granted');
+    return Promise.resolve(ask).then(r => {
+      if (r !== 'granted') { gyroWant = false; toast('view3d.gyro.denied', 'warn'); return false; }
+      gyroWant = true; const v = cur && cur.view; if (v && v.setGyro) v.setGyro(true); toast('view3d.gyro.on', 'info');
+      // a browser with the API but no sensor (a desktop, some tablets) never sends a reading: turn it off again and say so
+      setTimeout(() => { const w = cur && cur.view; if (gyroWant && w && w.gyroOn && !w.gyroReadings) { V.setGyro(false); toast('view3d.gyro.none', 'warn'); } }, 1500);
+      return true;
+    }, () => { gyroWant = false; toast('view3d.gyro.denied', 'warn'); return false; });
   };
   // Visning in the ⋯ menu: a flat choice (Ovenfra / Skrå / Auto = settings.tilt off / on / auto) switches 3D off for this family and is remembered like any 3D choice
   V.leave3d = function () { if (cur && (V.active || V.pending())) V.set(false); else remember(false); };
@@ -398,6 +416,7 @@
         });
       } catch (e) { canvas.remove(); mine.canvas = null; fail('create', e); return false; }
       mine.view.resize();
+      if (gyroWant && mine.view.setGyro) mine.view.setGyro(true); // permission was given earlier this session
       // the shaders link in the background while the Loading chip shows (and the 2D map, unless 3D was remembered); the canvas stays hidden until its first frame
       canvas.style.visibility = 'hidden';
       const ready = () => {

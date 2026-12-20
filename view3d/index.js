@@ -1,5 +1,5 @@
 // KØS SEJL 3D - index.js: the lazy bundle's entry. The only module that touches three.js besides ocean.js.
-//   create(host, feed, opts) -> { prepare() -> Promise (the shaders linked, before the first frame), frame(alpha) -> bool, resize(), setCamera(id), setQuality(preset), destroy(), debug }
+//   create(host, feed, opts) -> { prepare() -> Promise (the shaders linked, before the first frame), frame(alpha) -> bool, resize(), setCamera(id), setQuality(preset), setGyro(on) (look by moving the phone, gyro.js), recentre(), destroy(), debug }
 //     host   the mode's host (read only; not used for drawing)
 //     feed   function returning the mode's view feed ({boats, me, wind, t, clsId, ...}); read every frame, never written
 //     opts   { canvas, preset: 'high'|'med'|'low', onGiveUp(reason), onQuality(id) (the FPS governor stepped down), govern (default true),
@@ -11,6 +11,7 @@
 // S8 the boats (boats/registry.js models posed by rig.js, wake and spray from effects.js) and, in a race, the marks, lines and committee boats
 // (marks3d.js, read straight from feed.course); cameras, input and the 3D HUD come later.
 import * as THREE from './vendor/three.module.min.js';
+import { createGyro } from './gyro.js';
 import { PRESETS, setPreset, createGovernor, createParts, createProbe, buildLadder } from './quality.js';
 import { Waves, createOcean, createSky, sunDirection, NIGHT_SUN_EL } from './ocean.js';
 import { createScenery } from './scenery.js';
@@ -573,7 +574,24 @@ export function create(host, feed, opts) {
     }
   }
 
-  function setCamera(id) { if (IDS.includes(id)) { camId = id; if (cams) cams.setMode(id); } return camId; }
+  function setCamera(id) { if (IDS.includes(id)) { camId = id; if (cams) cams.setMode(id); if (gyro) recentre(); } return camId; }
+
+  // look by moving the phone (gyro.js, opt-in from the app's ⋯ menu): deviceorientation readings turn the cockpit view; a double tap on the view re-centres
+  let gyro = null, gyroLast = 0, gyroN = 0, lastTap = null;
+  function onOrient(e) {
+    if (!gyro || e.alpha == null || e.beta == null || e.gamma == null) return;
+    const now = performance.now(), dt = gyroLast ? (now - gyroLast) / 1000 : 0; gyroLast = now; gyroN++;
+    const so = typeof screen !== 'undefined' && screen.orientation ? screen.orientation.angle : (window.orientation || 0);
+    const l = gyro.feed(e.alpha, e.beta, e.gamma, so, dt);
+    if (cams) cams.setGyro(l.yaw, l.pitch);
+  }
+  function recentre() { if (gyro) gyro.recentre(); if (cams) cams.setGyro(0, 0); }
+  /** On / off; returns whether it is on. The caller asks the browser's permission first (iOS: inside the tap). */
+  function setGyro(on) {
+    if (on && !gyro && !destroyed && typeof window !== 'undefined') { gyro = createGyro(); gyroLast = 0; gyroN = 0; window.addEventListener('deviceorientation', onOrient); }
+    else if (!on && gyro) { window.removeEventListener('deviceorientation', onOrient); gyro = null; if (cams) cams.setGyro(0, 0); }
+    return !!gyro;
+  }
 
   function setQuality(id) {
     const next = setPreset(id);
@@ -620,6 +638,7 @@ export function create(host, feed, opts) {
     if (lookPtr || !cams || (e.pointerType === 'mouse' && e.button !== 0)) return;
     const tg = e.target;
     if (tg !== layer || (tg.closest && tg.closest(NOLOOK))) return;
+    if (gyro) { const now = performance.now(); if (lastTap && now - lastTap.t < 350 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 40) { recentre(); lastTap = null; } else lastTap = { t: now, x: e.clientX, y: e.clientY }; }
     lookPtr = { id: e.pointerId, x: e.clientX, y: e.clientY };
     cams.beginLook();
     window.addEventListener('pointermove', onLookMove); window.addEventListener('pointerup', onLookUp); window.addEventListener('pointercancel', onLookUp);
@@ -648,6 +667,7 @@ export function create(host, feed, opts) {
     if (minimap) { minimap.dispose(); minimap = null; }
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVis);
     if (layer) layer.removeEventListener('pointerdown', onLookDown);
+    setGyro(false);
     lookPtr = { id: -1 }; onLookUp({ pointerId: -1 });
     canvas.removeEventListener('webglcontextlost', onLost);
     canvas.removeEventListener('webglcontextrestored', onRestored);
@@ -657,7 +677,9 @@ export function create(host, feed, opts) {
   }
 
   const api = {
-    prepare, frame, resize, setCamera, setQuality, destroy, parts,
+    prepare, frame, resize, setCamera, setQuality, destroy, parts, setGyro, recentre,
+    /** Is look-by-phone on, and how many motion readings has it had (0 after a second: the device has no motion sensor). */
+    get gyroOn() { return !!gyro; }, get gyroReadings() { return gyroN; },
     /** The class ids the feed needs models for (see classesOf below). */
     classesOf,
     text(str, color, x, y) { const me = feedMe; if (hud && (x == null || !me || Math.hypot(x - me.x, y - me.y) < 25)) hud.text(str, color); },

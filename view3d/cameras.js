@@ -1,5 +1,5 @@
 // KØS SEJL 3D - cameras.js (spec 10): cockpit, chase and TV cameras, look-drag, the water clamp and the FOV by aspect.
-//   createCameras({ camera, waves, isLand(x, y), reduced() }) -> { mode, setMode(id), update(dt, ctx), beginLook(), lookBy(dx, dy), endLook(), state, dispose }
+//   createCameras({ camera, waves, isLand(x, y), reduced() }) -> { mode, setMode(id), update(dt, ctx), beginLook(), lookBy(dx, dy), endLook(), setGyro(yaw, pitch), state, dispose }
 //   update(dt, ctx): ctx = { me, model (the BoatView of the followed boat), t, windDir (the direction the wind comes FROM, rad), course, phase,
 //                            focus (boat to follow, default me; the cockpit camera is the player's own eye only), frame() -> {x,y,duel?} (optional, blended 0.4 into the TV vantage; duel: true takes the midpoint with the followed boat and backs the vantage off by their distance),
 //                            force ('cockpit'|'chase'|'tv'|null overrides the chosen mode) }
@@ -38,7 +38,7 @@ const TV_ANGLES = [0, 0.9, -0.9, 1.57, -1.57, 2.3, -2.3, Math.PI];
 
 export function createCameras({ camera, waves, isLand, reduced }) {
   let mode = 'cockpit';
-  const st = { lookYaw: 0, lookPitch: 0, dragging: false, idle: 0, chaseYaw: null, tvAng: null, tvDist: TV_DIST, tvT: 1e9, reduced: false, redT: 0, clampedUp: 0 };
+  const st = { lookYaw: 0, lookPitch: 0, gyroYaw: 0, gyroPitch: 0, dragging: false, idle: 0, chaseYaw: null, tvAng: null, tvDist: TV_DIST, tvT: 1e9, reduced: false, redT: 0, clampedUp: 0 };
   const euler = new THREE.Euler(0, 0, 0, 'YXZ'), tmp = new THREE.Vector3(), aim = new THREE.Vector3(), tvPos = new THREE.Vector3();
   let tvReady = false, aimReady = false, lastEff = null, lastSubj = null;
 
@@ -90,7 +90,9 @@ export function createCameras({ camera, waves, isLand, reduced }) {
       tmp.copy(model.head); root.localToWorld(tmp);
       if (model.cockpitLift) tmp.y += model.cockpitLift * clamp((Math.cos(root.rotation.z) - 0.3) / 0.4, 0, 1); // a crew sits right in front of the helm: look over their heads (not when capsized: the eye stays with the swimmer)
       const g = st.reduced ? ROLL_GAIN_REDUCED : ROLL_GAIN;
-      euler.set(root.rotation.x * g + st.lookPitch, -me.heading - st.lookYaw, root.rotation.z * g, 'YXZ');
+      // look = the drag plus the phone's own turn (gyro.js, opt-in): the sum stays inside the look-drag limits
+      const ly = clamp(st.lookYaw + st.gyroYaw, -LOOK_YAW, LOOK_YAW), lp = clamp(st.lookPitch + st.gyroPitch, -LOOK_PITCH, LOOK_PITCH);
+      euler.set(root.rotation.x * g + lp, -me.heading - ly, root.rotation.z * g, 'YXZ');
       camera.position.copy(tmp);
       camera.quaternion.setFromEuler(euler);
     } else if (eff === 'chase') {
@@ -142,7 +144,9 @@ export function createCameras({ camera, waves, isLand, reduced }) {
     st.idle = 0;
   }
   function endLook() { st.dragging = false; st.idle = 0; }
+  /** The phone's turn from its baseline (gyro.js look, rad; yaw > 0 = right). Only the cockpit camera uses it; 0, 0 = off. */
+  function setGyro(yaw, pitch) { st.gyroYaw = isFinite(yaw) ? yaw : 0; st.gyroPitch = isFinite(pitch) ? pitch : 0; }
 
   setMode('cockpit');
-  return { get mode() { return mode; }, setMode, update, beginLook, lookBy, endLook, state: st, dispose() { /* nothing is held */ } };
+  return { get mode() { return mode; }, setMode, update, beginLook, lookBy, endLook, setGyro, state: st, dispose() { /* nothing is held */ } };
 }
