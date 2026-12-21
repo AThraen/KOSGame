@@ -6,6 +6,7 @@
 //   map:     the minimap is off in 3D on a phone until the ••• menu's Kort row turns it on (DA / EN), it sits clear of the rail, the sheet and the HUD, and the stop step's zone is drawn on it
 //   landscape: in landscape the rail is one column left of the sheet, HÆNG UD bottom-aligned; the top-right corner and the middle box are free; the trim dial sits right of the tiller; the ribbon is under the HUD
 //   coach:   school lesson 1's stop step in 3D at 412x915 and 915x412: the STOP pill is drawn while no bubble is on it, fades out under a coach bubble and fades back in when the bubble is gone
+//   wind:    the 3D wind label keeps off the cards (docking level, 411x760 and 412x915)
 //   misc:    the camera chip hides after about 2 s on a phone, the minimap starts hidden in 3D on a phone, the credit is one small line, Medium draws at a higher pixel ratio on a phone
 // Headless Chrome over tools/serve.js, never a window.   node tools/test-view3d-phone.js
 const path = require('path');
@@ -387,6 +388,29 @@ const ok = (c, msg) => { if (!c) { fails++; console.error('FAIL ' + msg); } else
       ({ ctx, page } = await mkPage('granted'));
       await openMenu(page); await page.tap('.play-menu [data-pm="gyro"]'); await page.waitForTimeout(2000);
       ok(await page.evaluate(() => !KOS.View3D.gyroOn() && /ingen bevægelsessensor/.test(document.body.textContent)), 'gyro: no readings within 1.5 s turns it off again (no motion sensor)');
+      await ctx.close();
+    }
+
+    // the 3D wind label ("VIND 3 m/s" floating on the water, view3d/windmark.js) never shows under a card: the docking level's speed card sat over it on a phone (user report 2026-12-21)
+    console.log('-- the 3D wind label keeps off the cards (docking, phone)');
+    for (const [w, h] of [[411, 760], [412, 915]]) {
+      const ctx = await phoneCtx(w, h);
+      await ctx.addInitScript(() => { window.__KOS_V3D_TEST = true; });
+      const page = await open(ctx, URL3);
+      await page.evaluate(() => { KOS.Storage.saveProfile({ name: 'Ida', age: '10-12', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, view3dBy: { dock: true, sail: true } }); KOS.App.play('dock.opti.jetty', { force: true }); });
+      await page.waitForTimeout(800); await page.evaluate(() => { const i = KOS.App.run.inst; if (i && i.skipIntro) i.skipIntro(); });
+      await wait3d(page); await page.waitForTimeout(9000);
+      const r = await page.evaluate(() => {
+        const v = __v3dView.debug, L = v.wind.sprite, cam = v.camera, rect = document.getElementById('view3d-canvas').getBoundingClientRect(), S = v.wind.state;
+        const p = L.position.clone().project(cam), cx = rect.left + (p.x + 1) / 2 * rect.width, cy = rect.top + (1 - p.y) / 2 * rect.height;
+        const d = L.position.distanceTo(cam.position), pxm = rect.height / 2 / (d * Math.tan(cam.fov * Math.PI / 360)), hw = L.scale.x / 2 * pxm, hh = L.scale.y / 2 * pxm;
+        const shown = L.visible && v.wind.group.visible && L.material.opacity > 0.05;
+        const hits = [...document.querySelectorAll('.dock-meter,.hud,.v3d-compass,.v3d-trim,.kc-tiller,.kc-slider,.kc-snap,.dock-act')].filter(e => { const b = e.getBoundingClientRect(); return b.width > 0 && cx - hw < b.right && cx + hw > b.left && cy - hh < b.bottom && cy + hh > b.top; }).map(e => e.className.toString().split(' ')[0]);
+        const inside = cx - hw >= rect.left && cx + hw <= rect.right && cy - hh >= rect.top && cy + hh <= rect.bottom;
+        return { shown, hits, inside, x: Math.round(cx), y: Math.round(cy), fade: S.fade, pulled: S.pulled };
+      });
+      ok(!r.shown || (!r.hits.length && r.inside), `wind label ${w}x${h}: not under a card and inside the picture (at ${r.x},${r.y}, shown ${r.shown}, spot ${r.pulled}, fade ${r.fade.toFixed(2)}${r.hits.length ? ', under ' + r.hits.join(' ') : ''})`);
+      ok(r.shown, `wind label ${w}x${h}: still shown (a clear spot was found)`);
       await ctx.close();
     }
 

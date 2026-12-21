@@ -94,6 +94,17 @@ export function create(host, feed, opts) {
     for (const c of document.querySelectorAll('.coach.in')) { const cs = getComputedStyle(c), r = c.getBoundingClientRect(); if (cs.visibility !== 'hidden' && parseFloat(cs.opacity) > 0.05 && r.width > 0) out.push(r); }
     return out;
   }
+  // the boxes the wind label keeps off (windmark.js): the top bar, the mode's cards, the 3D compass and trim dial, the map, the controls and the coach
+  const HUD_CARDS = '.hud,.dock-meter,.dock-act,.dock-warn,.race-panel,.v3d-compass,.v3d-trim,.v3d-map,.dots-btn,.kc-tiller,.kc-slider,.kc-snap,.kc-btn,.kc-auto,.kc-pad,.kc-wheel,.kc-joy,.coach.in';
+  function hudScreen() {
+    const out = [];
+    if (typeof document !== 'undefined') for (const c of document.querySelectorAll(HUD_CARDS)) {
+      const r = c.getBoundingClientRect(); if (!(r.width > 0 && r.height > 0) || r.width > window.innerWidth * 0.9) continue;
+      const cs = getComputedStyle(c); if (cs.visibility === 'hidden' || cs.display === 'none' || parseFloat(cs.opacity) < 0.05) continue;
+      out.push(r);
+    }
+    return { rect: canvas.getBoundingClientRect(), cover: out };
+  }
   let agentViews = new Map(), agGen = 0, agQual = null, agQualFor = null, agLayersOn = false; // the boat scenery's agents (B4a): a private view map keyed by the agent, rendered through the same poseBoat / wake / spray / dispose paths
   const agLayer = { key: 'scenery-vessels', type: 'vessels', list: null }, agLayers = [], agFwd = new THREE.Vector3();
   let camId = IDS.includes(opts.camera) ? opts.camera : 'cockpit', cams = null, lookPtr = null, hud = null, minimap = null;
@@ -103,7 +114,7 @@ export function create(host, feed, opts) {
   let feedMe = null, lastT = 0, windKey = '', lastWall = 0, pending = null, dry = false, prepared = false; // dry: frame() builds and poses everything but draws nothing (prepare)
   let scenery = null, boatScenery = null, sceneryGen = 0, credit = null, poseOverride = null, sceneryReady = Promise.resolve(false);
   // the wind arrow and the masthead windex (windmark.js); opts.windArrow() is the 2D setting (scene.showWindArrow: false hides the 2D arrow, so it hides this too)
-  const wc = { me: null, model: null, camera: null, cam: 'chase', waves: null, t: 0, dt: 0, wind: null, on: true };
+  const wc = { screen: hudScreen, me: null, model: null, camera: null, cam: 'chase', waves: null, t: 0, dt: 0, wind: null, on: true };
   const windOn = () => { try { return !opts.windArrow || opts.windArrow() !== false; } catch (e) { return true; } };
   const windTr = k => { const K = globalThis.KOS; return K && K.t ? String(K.t(k)) : 'WIND'; };
   const windFmt = v => { const K = globalThis.KOS; return K && K.U && K.U.windTxt ? K.U.windTxt(v) : Math.round(v) + ' kn'; };
