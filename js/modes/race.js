@@ -349,7 +349,11 @@
     const myGrid = LIVE ? LIVE.grid.find(g => g.id === LIVE.myId) : null;
     const pStart = startRow(mySlot);
     const startSpeed = U.ms(cls.polar(Math.PI / 2, P.windKn)) * 0.5;
-    const me = KOS.Physics.createBoat(clsId, { x: pStart.x, y: pStart.y, heading: U.wrapPi(wd - Math.PI / 2 - 0.2), speed: startSpeed, isPlayer: true,
+    // the player starts sailing along the start line (the end nearer a beam reach, a few degrees up to offset leeway): left alone the boat keeps its distance to the line,
+    // neither running away from it nor reaching it early. It pointed 11 deg below a beam reach and drifted 15-30 m back before the gun (user report 2026-12-21).
+    const myStartHd = (() => { const a1 = U.bearing(pin, com), a2 = U.wrapPi(a1 + Math.PI), beam = wd - Math.PI / 2, h = Math.abs(U.angDiff(beam, a1)) <= Math.abs(U.angDiff(beam, a2)) ? a1 : a2;
+      return U.wrapPi(h + (U.angDiff(wd, h) > 0 ? -1 : 1) * 0.07); })();
+    const me = KOS.Physics.createBoat(clsId, { x: pStart.x, y: pStart.y, heading: myStartHd, speed: startSpeed, isPlayer: true,
       sailNo: 'DEN ' + (profile.sailNo || 1), name: myGrid ? myGrid.name : profile.name || t('race.hud.you'), colors: myGrid && myGrid.color ? { hull: myGrid.color } : profile.boatColor ? { hull: profile.boatColor } : undefined });
     me.noTag = true;
     if (WATCH) me.hidden = true; else boats.push(me); // the watching host has no boat; me stays as an unseen camera anchor

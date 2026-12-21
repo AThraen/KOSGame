@@ -99,7 +99,7 @@ async function playActivity(page, id, secs, label) {
   let i = 0;
   while (Date.now() < end) {
     const [k, ms] = seq[i++ % seq.length];
-    if (k === 'Digit1' && /^sail\.free/.test(id)) { await page.waitForTimeout(ms); continue; } // "1" would end the trip
+    if (k === 'Digit1' && /^sail\.(free|heavy)\./.test(id)) { await page.waitForTimeout(ms); continue; } // "1" would end the trip (free and strong-wind sailing)
     await kb.down(k); await page.waitForTimeout(ms); await kb.up(k);
   }
   await kb.press('Escape'); await page.waitForTimeout(200);

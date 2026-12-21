@@ -60,11 +60,14 @@ body.phone-ui .v3d-camchip.v3d-off { opacity: 0; visibility: hidden; }
 .v3d-trim { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--safe-b, 0px) + 48px); pointer-events: none; }
 .v3d-arrow { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; }
 .v3d-arrow-tip {
-  position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; display: block;
+  position: absolute; left: -23px; top: -23px; width: 46px; height: 46px; display: block;
   background: #ffe14a; clip-path: polygon(100% 50%, 18% 4%, 38% 50%, 18% 96%); filter: drop-shadow(0 0 3px rgba(0, 0, 0, .8));
 }
+.v3d-arrow-tip::after { content: ""; position: absolute; inset: 0; background: #fff; clip-path: inherit; opacity: 0; animation: v3dArrowGlow 1.4s ease-in-out infinite; }
+@keyframes v3dArrowGlow { 50% { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) { .v3d-arrow-tip::after { animation: none; } }
 .v3d-arrow-txt {
-  position: absolute; left: 0; top: 17px; transform: translateX(-50%); font: 800 .72rem/1 system-ui, sans-serif; color: #fff; white-space: nowrap;
+  position: absolute; left: 0; top: 24px; transform: translateX(-50%); font: 900 .9rem/1 system-ui, sans-serif; color: #fff; white-space: nowrap;
   text-shadow: 0 0 3px rgba(0, 0, 0, .9), 0 0 1px #000;
 }
 .v3d-float {

@@ -146,12 +146,15 @@ export function createHud({ layer, tr }) {
     v.x = e[0] * px + e[4] * py + e[8] * pz + e[12]; v.y = e[1] * px + e[5] * py + e[9] * pz + e[13]; v.z = e[2] * px + e[6] * py + e[10] * pz + e[14];
     const front = v.z < -0.05;
     const th = Math.tan(camera.fov * Math.PI / 360);
-    let nx = front ? v.x / (-v.z * th * camera.aspect) : -v.x, ny = front ? v.y / (-v.z * th) : -v.y; // behind: flip, the arrow then points the way to turn
+    // behind the camera: on the side to turn to (camera x keeps its sign behind the camera too), in the upper part of the picture (the controls fill the bottom), pointing straight
+    // that way; the old flip of x drew a mark behind-right at the top-left (user report 2026-12-21)
+    let nx = front ? v.x / (-v.z * th * camera.aspect) : (v.x >= 0 ? 1 : -1), ny = front ? v.y / (-v.z * th) : 0.7;
     if (front && Math.abs(nx) < 0.9 && Math.abs(ny) < 0.85) { arrow.style.display = 'none'; state.arrow = false; return; } // on screen: the beacon marks it
+    state.arrowSide = nx >= 0 ? 1 : -1; state.arrowBehind = !front;
     const k = Math.max(Math.abs(nx) / 0.86, Math.abs(ny) / 0.78) || 1;
     nx /= k; ny /= k;
     const sx = (nx * 0.5 + 0.5) * lw, sy = (0.5 - ny * 0.5) * lh;
-    const rot = Math.atan2(-ny * lh, nx * lw);
+    const rot = front ? Math.atan2(-ny * lh, nx * lw) : (nx >= 0 ? 0 : Math.PI);
     arrow.style.display = ''; state.arrow = true;
     arrow.style.transform = 'translate(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px)';
     arrowTip.style.transform = 'rotate(' + rot.toFixed(3) + 'rad)';

@@ -1749,6 +1749,19 @@ async function partB() {
       await frames(4);
       const ar1 = await page.evaluate(() => ({ on: __v3dView.debug.hud.debug.state.arrow, txt: document.querySelector('.v3d-arrow-txt').textContent, disp: getComputedStyle(document.querySelector('.v3d-arrow')).display }));
       ok(ar1.on && ar1.disp !== 'none' && /^\d+ m$/.test(ar1.txt), 'next-mark arrow: shown at the screen edge when the mark is behind the camera (' + ar1.txt + ')');
+      // the side: looking right (lookYaw > 0) puts the mark behind-LEFT, so the arrow sits on the left half and points left; looking left mirrors it (it was flipped: user report 2026-12-21)
+      const side = () => page.evaluate(() => { const a = document.querySelector('.v3d-arrow'), r = a.getBoundingClientRect(), L = document.getElementById('view3d-canvas').getBoundingClientRect(), st = __v3dView.debug.hud.debug.state; return { x: r.left - L.left, w: L.width, y: r.top - L.top, h: L.height, side: st.arrowSide, behind: st.arrowBehind, rot: document.querySelector('.v3d-arrow-tip').style.transform }; });
+      // aim the camera exactly: from the boat, 150 deg away from the mark to either side (setPose: eye height, a target point to look at)
+      const aim = deg => page.evaluate(d => { const i = KOS.App.run.inst, n = i.view3dFeed().hud.nextMark(), b = i.boat, a = Math.atan2(n.y - b.y, n.x - b.x) + d * Math.PI / 180; __v3dView.debug.setPose({ x: b.x, y: b.y, eye: 2, tx: b.x + 30 * Math.cos(a), ty: b.y + 30 * Math.sin(a), th: 1.2 }); }, deg);
+      await page.evaluate(() => { __v3dView.debug.cam.state.lookYaw = 0; __v3dView.debug.cam.state.dragging = false; });
+      // world x east, y south (screen-down): +150 deg turns the view clockwise, i.e. to the right of the mark, so the mark is behind-LEFT
+      await aim(150); await frames(4);
+      const sl = await side();
+      await aim(-150); await frames(4);
+      const sr = await side();
+      await page.evaluate(() => __v3dView.debug.setPose(null));
+      ok(sl.behind && sl.x < sl.w / 2 && sl.side === -1 && /rotate\(3\.14/.test(sl.rot) && sl.y < sl.h * 0.4, 'next-mark arrow: a mark behind-left is on the left edge, in the upper part, pointing left (x ' + Math.round(sl.x) + ' of ' + Math.round(sl.w) + ', y ' + Math.round(sl.y) + ', ' + sl.rot + ')');
+      ok(sr.behind && sr.x > sr.w / 2 && sr.side === 1 && /rotate\(0(\.0+)?rad\)/.test(sr.rot) && sr.y < sr.h * 0.4, 'next-mark arrow: a mark behind-right is on the right edge, pointing right (x ' + Math.round(sr.x) + ' of ' + Math.round(sr.w) + ', ' + sr.rot + ')');
       await page.evaluate(() => { __v3dView.debug.cam.state.lookYaw = 0; __v3dView.debug.cam.state.dragging = false; const i = KOS.App.run.inst, n = i.view3dFeed().hud.nextMark(), b = i.boat; __v3dView.debug.setPose({ x: b.x, y: b.y, eye: 2, tx: n.x, ty: n.y, th: 1.2 }); });
       await frames(4);
       ok(await page.evaluate(() => !__v3dView.debug.hud.debug.state.arrow), 'next-mark arrow: hidden when the mark is on screen');
