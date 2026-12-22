@@ -333,7 +333,7 @@
     // ---------------------------------------------------------------- wind
     const wind = KOS.Wind.create({ dir: wd, speed: P.windKn, gust: P.gust, shift: P.shift, seed: P.seed,
       bounds: { x0: mid.x - 300, y0: mid.y - 300, x1: mid.x + 300, y1: mid.y + 300 } });
-    KOS.Sea.bind(wind, Object.assign({ venue: P.venue || venue.id, seed: P.seed }, P.sea, { live: false })); // fair: shared params only, never the live-data slot
+    KOS.Sea.bind(wind, Object.assign({ venue: P.venue || venue.id, seed: P.seed }, P.sea, { live: false, fair: !!LIVE })); // fair: shared params only, never the live-data slot; live races keep the sea even with #sea=0
     for (let i = 0; i < 240; i++) wind.update(0.5);
     const env = { wind, venue, assist, t: 0 };
 

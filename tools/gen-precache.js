@@ -20,8 +20,12 @@ const TOP_FILES = ['index.html', 'manifest.webmanifest'];
 const DIRS = ['css', 'js', 'assets'];
 const SKIP_DIRS = new Set(['tools', 'node_modules', '.worktrees', '.git', '.github']);
 const SKIP_EXT = new Set(['.md', '.txt', '.map', '.psd', '.xcf', '.log']);
-// runtime-cached, not in the install precache: the true-variant hub images (~0.6 MB, only the test site's default map uses them; sw.js caches them on first use)
-const RUNTIME_ONLY = /^assets\/hub\/hub-map-true/;
+// runtime-cached, not in the install precache (sw.js caches each on first use), so the first visit and every update stay smaller:
+//   - the true-variant hub images (~0.6 MB, only the test site's default map uses them)
+//   - the Halloween backgrounds (~0.75 MB, a week a year)
+//   - hub-map-1x.jpg (~0.25 MB, the fallback for browsers without WebP; both WebP sizes stay, the browser picks one by screen density)
+//   - og-image.jpg (link previews only, fetched by other sites, never by the game)
+const RUNTIME_ONLY = /^assets\/(hub\/hub-map-true|hub\/hub-map-1x\.jpg$|bg\/[a-z-]+-halloween\.jpg$|og-image\.jpg$)/;
 const TEXT_EXT = new Set(['.html', '.css', '.js', '.json', '.svg', '.webmanifest']);
 const RE = /\/\/ <precache>[\s\S]*?\/\/ <\/precache>/;
 const lf = s => s.split('\r\n').join('\n');

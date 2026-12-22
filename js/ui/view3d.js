@@ -73,7 +73,7 @@
   let failed = false;            // a failed load / draw this session: never persisted
   let sharpMem = null;           // {id, dpr}: the sharpness rung the governor settled on this session (quality.js DPR_RUNGS); a page load starts sharp again
   let gyroWant = false;          // look by moving the phone (⋯ menu, cockpit camera): off by default, kept for this session only; the readings never leave the device
-  let gaveUp = false;            // the FPS governor gave up on 3D (view3dQ = 'off' is remembered per device)
+  let gaveUp = false;            // the FPS governor gave up on 3D this session (view3dQ = 'off' is remembered per device after two sessions, V.noteGiveUp)
   let gl2 = null;                // cached WebGL2 probe
   const BOOT_MAX = 8000; // ms a remembered 3D may hold the first frames while it loads
   let mod = null, loading = null, loadTry = 0; // the bundle module, the in-flight import, failed imports so far (a retry asks for a fresh entry: the browser remembers a failed module URL)
@@ -151,7 +151,17 @@
     const http = !!root.location && /^https?:$/.test(root.location.protocol), tr = !!KOS.World && KOS.World.variant === 'true';
     return predicate({ protocol: http ? root.location.protocol : '', variant: tr ? 'true' : '', webgl2: http && tr && webgl2(), perfLevel: 3, deviceMemory: nav.deviceMemory, failed: false });
   };
-  V.reenable = function () { gaveUp = false; store.set('view3dQ', null); store.set('view3dStep', null); syncButton(); };
+  // The governor gave up even at 'low'. Like a step-down, this is remembered for good (view3dQ = 'off') only when it happens in two separate
+  // sessions: one hot phone or one background spike must not switch 3D off on the device. The first time it is off for this session, and
+  // the next session starts at 'low' (for a day) instead of probing from the top again.
+  V.noteGiveUp = function () {
+    const p = store.get('view3dSlow', null), now = Date.now(), age = p ? now - (+p.at || 0) : 0;
+    if (p && p.sess !== SESSION && age < MAX_AGE && age > -DAY) { store.set('view3dQ', 'off'); store.set('view3dSlow', null); return true; }
+    store.set('view3dSlow', { sess: SESSION, at: now });
+    if (store.get('view3dQ', null) !== 'off') store.set('view3dQ', { preset: 'low', at: now - MAX_AGE + DAY });
+    return false;
+  };
+  V.reenable = function () { gaveUp = false; store.set('view3dQ', null); store.set('view3dStep', null); store.set('view3dSlow', null); syncButton(); };
   // Settings changed the 3D quality: Auto forgets the last probe (the next open probes again); a manual choice applies to an open 3D view at once
   V.setQuality = function (v) {
     if (v === 'auto' && store.get('view3dQ', null) !== 'off') { store.set('view3dQ', null); store.set('view3dStep', null); rememberedStep = false; }
@@ -414,7 +424,7 @@
           onRaise: KOS.Perf && KOS.Perf.mobile ? null : () => camChip(),
           onHeld: id => { if (planEnv().manual === 'auto' && !hashQ()) V.noteHeld(id); },
           onGiveUp: reason => {
-            if (reason === 'slow') { gaveUp = true; store.set('view3dQ', 'off'); } else failed = true; // too slow even at 'low': off on this device; a lost context: this session
+            if (reason === 'slow') { gaveUp = true; if (!hashQ()) V.noteGiveUp(); } else failed = true; // too slow even at 'low': off this session (on the device after a second session); a lost context: this session
             close(false); toast(reason === 'context' ? 'view3d.err.lost' : 'view3d.q.back2d', 'info');
           },
         });
@@ -549,14 +559,13 @@
     });
   }
 
-  // C: camera, M: map (only while 3D is up); V is the mode's extra button, T the penalty turn, L the laylines
+  // C: camera (only while 3D is up). M (the 3D minimap) is handled with the 2D keys in app.js, so one press does one thing; V is the mode's extra button, T the penalty turn, L the laylines
   if (doc && doc.addEventListener) {
     doc.addEventListener('keydown', ev => {
       if (!V.active || (cur && cur.suspended) || ev.repeat || ev.ctrlKey || ev.metaKey || ev.altKey) return;
       const tg = ev.target && ev.target.tagName;
       if (tg === 'INPUT' || tg === 'TEXTAREA') return;
       if (ev.key === 'c' || ev.key === 'C') { toast('view3d.cam.' + V.nextCam(), 'info'); }
-      else if (ev.key === 'm' || ev.key === 'M') V.toggleMap();
     });
   }
 

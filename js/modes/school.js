@@ -399,6 +399,8 @@
       bounds: { x0: C.x - 300, y0: C.y - 300, x1: C.x + 300, y1: C.y + 300 } });
     KOS.Sea.bind(wind, Object.assign({ venue: P.venue || venue.id, seed: P.seed }, P.sea));
     for (let i = 0; i < 160; i++) wind.update(0.5);
+    // par times follow the sea (KOS.Sea.refFactor is 1 without one), so stars stay as fair as before the sea
+    const seaF0 = KOS.Sea && KOS.Sea.refFactor ? KOS.Sea.refFactor(wind, cls, C.x, C.y) : 1, seaF = seaF0 > 0.5 ? seaF0 : 1;
     const env = { wind, venue, assist, t: 0 };
 
     const boat = KOS.Physics.createBoat(clsId, {
@@ -1021,7 +1023,7 @@
     function complete() {
       S.phase = 'done'; S.finishT = 2.2;
       const time = S.time;
-      const ratio = time / Math.max(15, S.par / 0.85);
+      const ratio = time / Math.max(15, S.par / 0.85 / seaF);
       let stars = starsFor(ratio, assist);
       const allow = easy ? 2 : pro ? 0 : 1;
       if (S.grounds > (easy ? 1 : 0)) stars--;

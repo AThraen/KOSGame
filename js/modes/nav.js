@@ -371,7 +371,9 @@
     let controls = KOS.Physics.controls();
     controls.autoTrim = !pro;
     controls.autoHike = easy;
-    S.ref = refTime();
+    // par time follows the sea (KOS.Sea.refFactor is 1 without one), so stars stay as fair as before the sea
+    const seaF = KOS.Sea && KOS.Sea.refFactorAlong ? KOS.Sea.refFactorAlong(wind, cls, S.route) : 1;
+    S.ref = refTime() / (seaF > 0.5 ? seaF : 1);
 
     // ---- scene
     const lines = [];

@@ -85,7 +85,11 @@
 <script src="js/core/racecourse.js"></script>
 <script src="js/core/ai.js"></script>
 <script src="js/core/geo.js"></script>
-<script src="js/core/world-true.js"></script>
+<!-- The 1:1 map (world-true.js) and the 3D facade (view3d.js) are parsed only where the true map can be chosen: the same order as
+     KOS.World.variantFor (?world=, then localStorage kos.world, then the test site *.github.io). On the legacy map (production) 3D is never
+     offered, so neither file is needed there; both stay in the precache, so ?world=true still works offline. -->
+<script>window.__kosTrue = (function () { try { var m = /[?&]world=(true|legacy)(?![a-z])/.exec(location.search || ''); if (m) return m[1] === 'true'; var s = localStorage.getItem('kos.world'); if (s === 'true' || s === 'legacy') return s === 'true'; } catch (e) { /* storage blocked: the host default */ } return /\.github\.io$/i.test(location.hostname || ''); })();
+if (window.__kosTrue) document.write('<script src="js/core/world-true.js"><\/script>');</script>
 <script src="js/core/world.js"></script>
 <script src="js/core/sea.js"></script>
 <script src="js/core/soslag.js"></script>
@@ -111,7 +115,7 @@
 <script src="js/ui/boatcard.js"></script>
 <script src="js/ui/track.js"></script>
 <script src="js/ui/app.js"></script>
-<script src="js/ui/view3d.js"></script>
+<script>if (window.__kosTrue) document.write('<script src="js/ui/view3d.js"><\/script>');</script>
 <script src="js/ui/xmascal.js"></script>
 <script src="js/ui/history.js"></script>
 <script src="js/net/mpstatus.js"></script>

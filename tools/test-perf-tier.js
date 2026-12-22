@@ -92,7 +92,7 @@ async function view3dCases(browser) {
     await c.page.reload();
     await c.page.waitForFunction(() => window.KOS && KOS.App && KOS.Perf && KOS.View3D, null, { timeout: 20000 });
     r = await c.page.evaluate(() => ({ level: KOS.Perf.level, saved: KOS.Storage.get('perfTier', null), avail: KOS.View3D.available() }));
-    ok(r.level === 3 && r.saved === null && r.avail, 'a legacy perfTier 0 (judged on 3D-era frames) is dropped and 3D stays available (' + JSON.stringify(r) + ')');
+    ok(r.level === 2 && r.saved === null && r.avail, 'a legacy perfTier 0 (no v:2 marker) is dropped, starts at 2 (not 3) and 3D stays available (' + JSON.stringify(r) + ')');
     await c.page.evaluate(() => KOS.Storage.set('perfTier', { level: 0, at: Date.now(), v: 2 }));
     await c.page.evaluate(() => { KOS.Perf.level = 0; });
     ok(await c.page.evaluate(() => KOS.View3D.available()), 'even a genuine remembered tier 0 does not hide 3D on a desktop (only #perf=0 does)');

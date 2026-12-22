@@ -4,6 +4,7 @@
 // Spec: docs/superpowers/specs/2026-12-08-view3d-seastate-sailors-design.md sections 2 and 6.
 //
 //   const sea = KOS.Sea.bind(wind, override?)   hang the mission's sea on the wind object (non-enumerable wind.sea); null when !KOS.Sea.enabled
+//                                     (override.fair: bind even when switched off; live races use it so #sea=0 cannot change one boat)
 //   sea.at(x, y, out?) -> sample                 allocation-free with `out`; clamps to the lattice
 //     sample = { hs, dir, tp, lam, wind: {hs, dir, tp, lam, fetch}, swell: {hs, dir, tp, lam}, white, steep }
 //     (hs m, dir radians FROM like wind.dir, tp s, lam m, fetch m)
@@ -15,6 +16,7 @@
 //   sea.layers() -> { x0, y0, cell, nx, ny, id, sector(s), exposure() } the raw sector / exposure arrays (null until computed) for the 3D water's own blend
 //   KOS.Sea.effect(cls, sample, heading, speedMs, out?) -> { f, loss, gain }   the speed factor (section 6)
 //   KOS.Sea.refFactor(wind, cls, x?, y?) -> mean f over 16 headings (par times; 1 without a bound sea)
+//   KOS.Sea.refFactorAlong(wind, cls, pts) -> refFactor averaged over a route's points (what the par times use)
 //   KOS.Sea.setLive(obj|null) / KOS.Sea.live, KOS.Sea.setClock(fn)              the Open-Meteo Marine slot (interface only, no fetch)
 //   KOS.Sea.fingerprint(variant?)  KOS.Sea.enabled (default true; #sea=0 in the page URL turns it off)
 //   KOS.Sea.raster() / lattice() / solidAt() / fetchAt() / exposureAt() / probeRay() / reset() / EDGE_KM   geometry, for the tests and the 3D bundle
@@ -166,12 +168,19 @@
   let refSample = null;
   function refFactor(wind, cls, x, y) {
     const se = wind && wind.sea;
-    if (!se || !Sea.enabled || !cls) return 1;
+    if (!se || (!Sea.enabled && !se.fair) || !cls) return 1;
     const smp = se.at(x || 0, y || 0, refSample || (refSample = makeSample()));
     const sp = U.ms((cls.maxKn || 6) * 0.5), o = { f: 1, loss: 0, gain: 0 };
     let sum = 0;
     for (let k = 0; k < 16; k++) sum += effect(cls, smp, k * Math.PI / 8, sp, o).f;
     return sum / 16;
+  }
+  /** refFactor averaged over a route's points ({x,y}[]): the sea differs a lot between the sheltered harbour and open water. 1 when no sea. */
+  function refFactorAlong(wind, cls, pts) {
+    if (!pts || !pts.length) return refFactor(wind, cls, 0, 0);
+    let s = 0, n = 0;
+    for (const p of pts) if (p && isFinite(p.x) && isFinite(p.y)) { s += refFactor(wind, cls, p.x, p.y); n++; }
+    return n ? s / n : 1;
   }
 
   // ---------------------------------------------------------------- live data slot (spec 2.8, interface only)
@@ -493,11 +502,13 @@
 
   // ---------------------------------------------------------------- bind
   function bind(wind, override) {
-    if (!Sea.enabled || !wind) return null;
+    // override.fair (live races): every boat must see the same sea, so #sea=0 on one client cannot switch it off there
+    if (!wind || (!Sea.enabled && !(override && override.fair))) return null;
     let ov = Object.assign({}, override || {});
     let ver = 0, P = null, pKey = '', pLive = false;
 
     function useLive() { return !!(ov.live && live && Sea.enabled && liveFresh()); }
+    const fair = !!ov.fair;
     function params() {
       const ul = useLive();
       const key = wind.base.dir + ':' + wind.base.speed + ':' + ver + ':' + (ul ? liveVer : 0);
@@ -505,7 +516,7 @@
       return P;
     }
     const sea = {
-      override: ov,
+      override: ov, fair,
       at(x, y, out) {
         const o = out || makeSample();
         const p = params();
@@ -619,7 +630,7 @@
 
   const Sea = {
     enabled: true,
-    bind, effect, refFactor, setLive, setClock, fingerprint,
+    bind, effect, refFactor, refFactorAlong, setLive, setClock, fingerprint,
     get live() { return live; },
     bMax: bMaxOf, capLoss: capLossOf,
     // data for the 3D water and the tests

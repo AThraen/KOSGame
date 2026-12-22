@@ -13,7 +13,7 @@
 import * as THREE from './vendor/three.module.min.js';
 import { createGyro } from './gyro.js';
 import { PRESETS, setPreset, createGovernor, createParts, createProbe, buildLadder } from './quality.js';
-import { Waves, createOcean, createSky, sunDirection, NIGHT_SUN_EL } from './ocean.js';
+import { Waves, createOcean, createSky, sunDirection, NIGHT_SUN_EL, releaseShared } from './ocean.js';
 import { createScenery } from './scenery.js';
 import { createBoatScenery } from './boatscenery.js';
 import * as BL from './boatlife.js';
@@ -710,6 +710,7 @@ export function create(host, feed, opts) {
     canvas.removeEventListener('webglcontextlost', onLost);
     canvas.removeEventListener('webglcontextrestored', onRestored);
     disposeScene();
+    releaseShared(); // the shared water normal maps must not keep this renderer reachable
     renderer.dispose();
     try { renderer.forceContextLoss(); } catch (e) { /* already gone */ }
   }

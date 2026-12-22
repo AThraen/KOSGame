@@ -463,10 +463,11 @@
         row('pause', 'pause', t('app.pause.title')) +
         mItems.map((it, i) => row('item' + i, it.icon, t(it.labelKey), { on: it.on && it.on(), badge: it.on ? '<i class="pm-state">' + esc(t(it.on() ? 'app.menu.on' : 'app.menu.off')) + '</i>' : '' })).join('') +
         row('overview', 'map', t('app.menu.overview'), { on: V.overview, badge: '<i class="pm-state">' + esc(t(V.overview ? 'app.menu.on' : 'app.menu.off')) + '</i>' }) +
-        '<div class="pm-tilt pm-view"><span class="pm-lbl">' + ico('tilt') + '<span>' + esc(t('app.menu.view')) + '</span></span><span class="pm-seg pm-seg4" role="group" aria-label="' + esc(t('app.menu.view')) + '">' +
+        '<div class="pm-tilt pm-view"><span class="pm-lbl">' + ico('tilt') + '<span>' + esc(t('app.menu.view')) + '</span></span><span class="pm-seg' + (V3 ? ' pm-seg4' : '') + '" role="group" aria-label="' + esc(t('app.menu.view')) + '">' +
         [['off', 'app.menu.viewTop'], ['on', 'app.menu.viewTilt'], ['auto', 'app.menu.viewAuto']].map(o => '<button type="button" data-tilt="' + o[0] + '" aria-pressed="' + (!ms.is3d && cur === o[0]) + '"' + (!ms.is3d && cur === o[0] ? ' class="on"' : '') + '>' + esc(t(o[1])) + '</button>').join('') +
-        '<button type="button" data-view="3d" aria-pressed="' + !!ms.is3d + '"' + (ms.is3d ? ' class="on"' : '') + (ms.why ? ' disabled aria-disabled="true"' : '') + '>' + esc(t('app.menu.view3d')) + '</button></span>' +
-        (ms.why ? '<span class="pm-why">' + esc(t('view3d.why.' + ms.why)) + '</span>' : '') + '</div>' +
+        // no 3D facade on this page (the legacy map: index.html loads js/ui/view3d.js only where the true map can be chosen): no 3D button
+        (V3 ? '<button type="button" data-view="3d" aria-pressed="' + !!ms.is3d + '"' + (ms.is3d ? ' class="on"' : '') + (ms.why ? ' disabled aria-disabled="true"' : '') + '>' + esc(t('app.menu.view3d')) + '</button>' : '') + '</span>' +
+        (V3 && ms.why ? '<span class="pm-why">' + esc(t('view3d.why.' + ms.why)) + '</span>' : '') + '</div>' +
         (ms.is3d ? camRow(ms) + gyroRow(ms) + mapRow(ms) : '') +
         (iosNeedsGuide() ? '<button type="button" class="pm-hint" data-pm="install">' + ico('download') + '<span>' + esc(t('app.menu.install')) + '</span></button>' : '');
       menuEl.addEventListener('click', e => {
@@ -536,7 +537,11 @@
     listen(sec, 'wheel', e => { if (e.defaultPrevented || inControls(e.target)) return; e.preventDefault(); zoomBy(e.deltaY > 0 ? 0.88 : 1.14); }, { passive: false });
     listen(root, 'keydown', e => {
       if (run.paused || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === 'm' || e.key === 'M') { if (!e.repeat) toggle(); } // toggles ignore key auto-repeat (holding M or V would flicker); zoom keys repeat
+      if (e.key === 'm' || e.key === 'M') { // toggles ignore key auto-repeat (holding M or V would flicker); zoom keys repeat
+        if (e.repeat) return;
+        const V3 = KOS.View3D;
+        if (V3 && V3.active) V3.toggleMap(); else toggle(); // one action per press: in 3D, M is the 3D minimap (the 2D overview is hidden there)
+      }
       else if (e.key === 'v' || e.key === 'V') { if (!e.repeat && !document.querySelector('#play-layer [data-btn="view3d"]')) tiltToggle(); } // V belongs to the 3D button (the .kc button or rowschool's round chip, both in the play layer) where the mode has one
       else if (e.key === '-' || e.key === '_') zoomBy(0.8);
       else if (e.key === '+' || e.key === '=') zoomBy(1.25);
@@ -1070,11 +1075,12 @@
     if (m) { Perf.forced = +m[1]; Perf.level = Perf.forced; Perf.mark(); return; }
     let lvl = guess;
     // A tier of 0/1 remembered by an older build on a desktop may have been judged on 3D-era frames (the governor ran while the 3D view
-    // was up) and would lock 3D out for good: such entries without the v:2 marker (written only since the governor stopped judging 3D) are dropped.
+    // was up) and would lock 3D out for good: such entries without the v:2 marker (written only since the governor stopped judging 3D) start
+    // at 2 instead (a slow desktop that v0.9.0 marked low keeps a lighter 2D rather than jumping to 3; 2 keeps 3D on), and the old entry is dropped.
     try {
       const v = S().get('perfTier', null);
       if (v && v.level >= 0 && v.level <= 3) {
-        if (v.level <= 1 && guess === 3 && v.v !== 2) S().set('perfTier', null); else lvl = v.level | 0;
+        if (v.level <= 1 && guess === 3 && v.v !== 2) { S().set('perfTier', null); lvl = 2; } else lvl = v.level | 0;
       }
     } catch (e) { /* none */ }
     Perf.level = Math.min(lvl, Perf.cap()); Perf.mark();

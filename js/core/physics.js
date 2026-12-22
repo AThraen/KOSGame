@@ -70,9 +70,9 @@
   /** The bound sea of this step's environment (env.sea or env.wind.sea), or null (none bound, or KOS.Sea switched off). */
   function seaOf(env) {
     const K = KOS.Sea;
-    if (!K || K.enabled === false) return null;
+    if (!K) return null;
     const se = env.sea || (env.wind && env.wind.sea);
-    if (!se) return null;
+    if (!se || (K.enabled === false && !se.fair)) return null; // a fair (live race) sea ignores #sea=0
     if (!seaTmp) seaTmp = K.makeSample();
     return se;
   }

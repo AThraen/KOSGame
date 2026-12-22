@@ -554,11 +554,13 @@
     trainerMsg(t('live.world.mis', { race: t('live.world.' + race), mine: t('live.world.' + mine) }), ['worldgo', 'back']);
     return true;
   }
-  // reload the same invite link (…#join=CODE) on the race's map; other hash settings of this page (the server override in a test) are kept
+  // reload the same invite link (…#join=CODE) on the race's map; other ?parameters and hash settings of this page (the server override in a test) are kept
   function goWorld() {
     const keep = (root.location.hash || '').replace(/^#/, '').split('&').filter(p => p && p.indexOf('join=') !== 0);
     const u = new URL(linkFor(L.worldCode), root.location.href);
-    u.search = '?world=' + L.worldWant;
+    const q = new URLSearchParams(root.location.search || ''); // keep the page's other ?parameters, change only the map
+    q.set('world', L.worldWant);
+    u.search = '?' + q.toString();
     if (keep.length) u.hash = u.hash + '&' + keep.join('&');
     root.location.href = u.href;
   }

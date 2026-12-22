@@ -140,6 +140,12 @@ function loadNormalsJpg() {
     waiting.clear();
   }, undefined, () => { jpgTried = false; waiting.clear(); }); // offline and not cached: stay on the ripples, try again at the next water
 }
+/** A closed view lets go of the shared normal maps: three.js hangs a dispose listener of every renderer that uploaded a texture on it, so
+ *  without this each closed renderer stays reachable through these module-level textures. The textures themselves stay (no new download):
+ *  the next view uploads them again. */
+export function releaseShared() {
+  try { if (jpgNormals) jpgNormals.dispose(); if (ripple) ripple.dispose(); } catch (e) { /* already gone */ }
+}
 /** The normal map for a new reflection water: the jpg once it has landed, the ripples until then. */
 function waterNormals() {
   loadNormalsJpg();

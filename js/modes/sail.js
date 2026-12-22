@@ -284,6 +284,9 @@
     else if (P.kind === 'cleanup') buildTrash(P.count || 9);
     else if (P.kind === 'timetrial') buildCourse(P.course || {});
     else buildFree();
+    // the sea slows small boats a few per cent: par times follow it (KOS.Sea.refFactor is 1 without a sea), so stars stay as fair as before
+    const seaF = KOS.Sea && KOS.Sea.refFactorAlong ? KOS.Sea.refFactorAlong(wind, cls, [spawn].concat(S.items, S.marks)) : 1;
+    if (S.ref && seaF > 0.5) S.ref /= seaF;
 
     // ---- scene (renderer). Overlays draw our items, the target arrow and the course hints.
     const scene = new KOS.SailScene(host.canvas, { tilt: host.tilt, tiltAuto: host.tiltAuto,
