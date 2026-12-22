@@ -8,7 +8,8 @@ Shown to players on the Credits screen (`view3d.credits.*`, DA + EN). Nothing el
 Licence text: `vendor/LICENSE-three.txt`.
 
 r187 does not publish minified files on npm. These two are the unmodified `build/three.module.js` and `build/three.core.js` from
-`npm pack three@0.187.0`, minified with terser 5 (`--module --compress passes=2 --mangle`, licence banner kept). The ONLY source change
+`npm pack three@0.187.0`, minified with terser 5 (`--module --compress passes=2 --mangle`, licence banner kept). The doc comments that first pass left in were then removed
+(2026-12-22: `terser --module --comments false`, no compress or mangle, so the code is only re-printed; the licence banner is put back on top). The ONLY source change
 is the specifier in `three.module.js` (`./three.core.js` -> `./three.core.min.js`, 2 occurrences), so the minified pair imports itself.
 
 `vendor/addons/Water.js`: three.js `examples/jsm/objects/Water.js` r187, identical to upstream except the import and one line exposing the mirror render target (`scope.mirrorTarget`, so ocean.js can dispose it).

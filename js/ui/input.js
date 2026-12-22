@@ -167,6 +167,9 @@
 
   // DOM writes only when the value changes: modes call setSheet/setIdealSheet every physics step, and the ramp loop paints
   // every frame; same-value writes still queue style invalidation and mutation records (heat on phones)
+  // slider positions go to CSS in steps of 1/400 (under a pixel on any slider): an inherited custom property restyles the whole control, so a write
+  // every frame (auto-trim moves the sheet continuously) cost the 2D race 3-5 ms a frame on a phone (perf review 2026-12-22)
+  const pos = n => (Math.round(n * 400) / 400).toFixed(4);
   function setVar(el, k, v) { const c = el.__kv || (el.__kv = {}); if (c[k] !== v) { c[k] = v; el.style.setProperty(k, v); } }
   function setAttr(el, k, v) { if (el.getAttribute(k) !== v) el.setAttribute(k, v); }
   function setStyle(el, k, v) { if (el.style[k] !== v) el.style[k] = v; }
@@ -572,9 +575,9 @@
     function paintSheet() {
       const sh = rootEl.querySelector('.kc-sheet'); if (!sh) return;
       const v = state.sheet;
-      setVar(sh, '--v', v.toFixed(4));
+      setVar(sh, '--v', pos(v));
       const z = sh.querySelector('.kc-zone');
-      if (ideal) { setStyle(z, 'display', 'block'); setVar(sh, '--z0', clamp(ideal.c - ideal.h, 0, 1).toFixed(4)); setVar(sh, '--z1', clamp(ideal.c + ideal.h, 0, 1).toFixed(4)); }
+      if (ideal) { setStyle(z, 'display', 'block'); setVar(sh, '--z0', pos(clamp(ideal.c - ideal.h, 0, 1))); setVar(sh, '--z1', pos(clamp(ideal.c + ideal.h, 0, 1))); }
       else setStyle(z, 'display', 'none');
       sh.classList.toggle('kc-good', !!ideal && Math.abs(v - ideal.c) <= ideal.h);
       sh.classList.toggle('kc-autoon', !!state.autoTrim); sh.classList.toggle('kc-out', !state.autoTrim && v >= 1);
@@ -591,9 +594,9 @@
     function paintJib() {
       const jb = rootEl.querySelector('.kc-jib'); if (!jb) return;
       const v = state.jib;
-      setVar(jb, '--v', v.toFixed(4));
+      setVar(jb, '--v', pos(v));
       const z = jb.querySelector('.kc-zone');
-      if (idealJ && !state.autoJib) { setStyle(z, 'display', 'block'); setVar(jb, '--z0', clamp(idealJ.c - idealJ.h, 0, 1).toFixed(4)); setVar(jb, '--z1', clamp(idealJ.c + idealJ.h, 0, 1).toFixed(4)); }
+      if (idealJ && !state.autoJib) { setStyle(z, 'display', 'block'); setVar(jb, '--z0', pos(clamp(idealJ.c - idealJ.h, 0, 1))); setVar(jb, '--z1', pos(clamp(idealJ.c + idealJ.h, 0, 1))); }
       else setStyle(z, 'display', 'none');
       jb.classList.toggle('kc-good', !!idealJ && !state.autoJib && Math.abs(v - idealJ.c) <= idealJ.h);
       jb.classList.toggle('kc-autoon', !!state.autoJib);
@@ -607,7 +610,7 @@
     }
     function paintThrottle() {
       const th = rootEl.querySelector('.kc-throttle'); if (!th) return;
-      setVar(th, '--v', ((1 - state.throttle) / 2).toFixed(4));
+      setVar(th, '--v', pos((1 - state.throttle) / 2));
       th.classList.toggle('kc-fwd', state.throttle > 0); th.classList.toggle('kc-rev', state.throttle < 0); th.classList.toggle('kc-n', state.throttle === 0);
     }
     function paintToggles() {

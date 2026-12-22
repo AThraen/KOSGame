@@ -4360,7 +4360,12 @@ async function partB() {
       for (const id of ['dock.zest.box', 'dock.rib.reverse', 'dock.opti.leave']) {
         const r = await pg.evaluate(async id => {
           KOS.Storage.saveProfile({ name: 'P', sailNo: '1' }); KOS.Storage.saveSettings({ sound: false, unlockAll: true, assist: 'easy', view3dBy: {} });
-          KOS.App.play(id, { force: true }); const i = KOS.App.run.inst; await new Promise(q => setTimeout(q, 1500));
+          // the intro is a 3 s wall-clock countdown; this check (1.5 s + the 3D open + 1 s) outlasts it on a loaded machine, and the play camera that follows
+          // is a different framing. The countdown is stretched for this check so the camera is compared in the same phase before and after.
+          const cd0 = KOS.UI.countdown; KOS.UI.countdown = (el, n, done) => cd0.call(KOS.UI, el, 600, done);
+          KOS.App.play(id, { force: true });
+          const i = KOS.App.run.inst; await new Promise(q => setTimeout(q, 1500));
+          try {
           for (let k = 0; k < 60; k++) i.scene.updateCamera(0.25);
           const c0 = { x: i.scene.camera.x, y: i.scene.camera.y, z: i.scene.camera.zoom }, t0 = i.scene.target;
           KOS.View3D.set(true); for (let k = 0; k < 600 && !KOS.View3D.active; k++) await new Promise(q => setTimeout(q, 50));
@@ -4368,9 +4373,11 @@ async function partB() {
           KOS.View3D.set(false); await new Promise(q => setTimeout(q, 400));
           for (let k = 0; k < 60; k++) i.scene.updateCamera(0.25);
           const c1 = { x: i.scene.camera.x, y: i.scene.camera.y, z: i.scene.camera.zoom }, t1 = i.scene.target;
-          return { d: Math.hypot(c1.x - c0.x, c1.y - c0.y), dz: Math.abs(c1.z / c0.z - 1), sameTarget: t0 === t1 && t1 !== i.boat, active: KOS.View3D.active, w: i.scene.w, canvas: !document.getElementById('view3d-canvas') };
+          const ph = i.state && i.state.phase;
+          return { ph, d: Math.hypot(c1.x - c0.x, c1.y - c0.y), dz: Math.abs(c1.z / c0.z - 1), sameTarget: t0 === t1 && t1 !== i.boat, active: KOS.View3D.active, w: i.scene.w, canvas: !document.getElementById('view3d-canvas') };
+          } finally { KOS.UI.countdown = cd0; if (i.skipIntro) i.skipIntro(); }
         }, id);
-        ok(r.active === false && r.sameTarget && r.d < 1 && r.dz < 0.05 && r.canvas && r.w > 100, 'M6 B: ' + id + ' 2D -> 3D -> 2D: the 2D camera is ' + r.d.toFixed(3) + ' m (limit 1) and ' + (r.dz * 100).toFixed(1) + ' % zoom from where it was, still following the cam proxy, 3D canvas gone');
+        ok(r.active === false && r.ph === 'intro' && r.sameTarget && r.d < 1 && r.dz < 0.05 && r.canvas && r.w > 100, 'M6 B: ' + id + ' 2D -> 3D -> 2D: the 2D camera is ' + r.d.toFixed(3) + ' m (limit 1) and ' + (r.dz * 100).toFixed(1) + ' % zoom from where it was, still following the cam proxy, 3D canvas gone');
       }
       ok(cerrs.length === 0, 'M6 B: no page errors' + (cerrs.length ? ': ' + cerrs.slice(0, 3).join(' | ') : ''));
       ok(reqs.some(u => u.includes('/view3d/layers/ropes.js')) && reqs.some(u => u.includes('/view3d/layers/fixed.js')) && reqs.some(u => u.includes('/view3d/layers/zones.js')) && reqs.every(u => u.startsWith(srv.url) || u.startsWith('data:') || u.startsWith('blob:')), 'M6 B: ropes.js, fixed.js and zones.js are lazy same-origin loads, nothing third-party');

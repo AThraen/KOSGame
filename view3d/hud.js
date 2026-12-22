@@ -25,11 +25,14 @@ export function createHud({ layer, tr }) {
   const rg = ribbon.getContext('2d'), tg = trim.getContext('2d');
   let W = 0, H = 0, dpr = 1, frameN = 0, texts = 0, lastTrim = '', destroyed = false;
   const state = { arrow: false, noGoWedge: false, trimShown: false, trimGood: null, markBearing: null, sector: null, turn: null };
-  let ribbonAria = '';
+  let ribbonAria = '', ribbonKey = '', LW = 1, LH = 1;
+  // styles are written only when they change: a write in the frame followed by a size read (the next frame's) forces a style and layout pass on phones (perf review 2026-12-22)
+  const setSt = (el, k, val) => { if (el.style[k] !== val) el.style[k] = val; };
 
   function resize() {
     if (destroyed) return;
     const lw = layer.clientWidth || 360;
+    LW = lw || 1; LH = layer.clientHeight || 1; ribbonKey = ''; // the arrow places itself on the cached size: no layout read in the frame
     const phoneRow = !!(doc.body && doc.body.classList.contains('phone-ui') && doc.body.classList.contains('mode-sea')) && (layer.clientHeight || 0) > lw; // phone portrait: the ribbon shares its row with the goals chip (css/view3d.css)
     W = phoneRow ? Math.round(Math.max(170, Math.min(340, lw - 168))) : Math.round(Math.max(200, Math.min(340, lw * 0.62))); H = 30;
     dpr = Math.min((doc.defaultView && doc.defaultView.devicePixelRatio) || 1, 2);
@@ -45,6 +48,14 @@ export function createHud({ layer, tr }) {
 
   function drawRibbon(f) {
     const me = f.me, g = rg, hd = me.heading;
+    { // nothing on the ribbon moved by a quarter pixel (heading, wind, next mark, the lesson's guides): keep the last drawing
+      const q = a => Math.round(a * (W / SPAN) * 4), wd0 = f.wind.dir != null ? f.wind.dir : f.wind.base.dir;
+      const nm0 = f.hud && f.hud.nextMark ? f.hud.nextMark() : null, ex0 = f.hud && f.hud.extra ? f.hud.extra() : null;
+      const key = q(hd) + ',' + q(wd0) + ',' + (nm0 ? q(bearingTo(me, nm0)) : '-') + ',' + (f.hud && f.hud.noGo ? !!f.hud.noGo() : 0) + ',' +
+        (ex0 && ex0.sector ? q(ex0.sector.h1) + ':' + q(ex0.sector.h2) + ':' + !!ex0.sector.inside : '-') + ',' + (ex0 && ex0.turn ? q(ex0.turn.to) + ':' + ex0.turn.dir : '-');
+      if (key === ribbonKey) return;
+      ribbonKey = key;
+    }
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
     g.fillStyle = 'rgba(13,19,33,.58)'; g.fillRect(0, 0, W, H);
@@ -110,7 +121,7 @@ export function createHud({ layer, tr }) {
   function drawTrim(f) {
     const me = f.me, P = globalThis.KOS && globalThis.KOS.Physics;
     const show = (f.assist === 'easy' || f.assist === 'normal') && P && P.idealBoom && me.cls && f.clsId !== 'x';
-    trim.style.display = show ? '' : 'none';
+    setSt(trim, 'display', show ? '' : 'none');
     state.trimShown = !!show;
     if (!show) return;
     const side = me.boom < 0 ? -1 : me.boom > 0 ? 1 : (me.awa > 0 ? -1 : 1);
@@ -138,8 +149,8 @@ export function createHud({ layer, tr }) {
   const v = { x: 0, y: 0, z: 0 };
   function drawArrow(f, camera) {
     const nm = f.hud && f.hud.nextMark ? f.hud.nextMark() : null;
-    if (!nm || !camera) { arrow.style.display = 'none'; state.arrow = false; return; }
-    const lw = layer.clientWidth || 1, lh = layer.clientHeight || 1;
+    if (!nm || !camera) { setSt(arrow, 'display', 'none'); state.arrow = false; return; }
+    const lw = LW, lh = LH;
     // camera space: x right, y up, -z ahead
     const e = camera.matrixWorldInverse.elements;
     const px = nm.x, py = 1.2, pz = nm.y;
@@ -149,15 +160,15 @@ export function createHud({ layer, tr }) {
     // behind the camera: on the side to turn to (camera x keeps its sign behind the camera too), in the upper part of the picture (the controls fill the bottom), pointing straight
     // that way; the old flip of x drew a mark behind-right at the top-left (user report 2026-12-21)
     let nx = front ? v.x / (-v.z * th * camera.aspect) : (v.x >= 0 ? 1 : -1), ny = front ? v.y / (-v.z * th) : 0.7;
-    if (front && Math.abs(nx) < 0.9 && Math.abs(ny) < 0.85) { arrow.style.display = 'none'; state.arrow = false; return; } // on screen: the beacon marks it
+    if (front && Math.abs(nx) < 0.9 && Math.abs(ny) < 0.85) { setSt(arrow, 'display', 'none'); state.arrow = false; return; } // on screen: the beacon marks it
     state.arrowSide = nx >= 0 ? 1 : -1; state.arrowBehind = !front;
     const k = Math.max(Math.abs(nx) / 0.86, Math.abs(ny) / 0.78) || 1;
     nx /= k; ny /= k;
     const sx = (nx * 0.5 + 0.5) * lw, sy = (0.5 - ny * 0.5) * lh;
     const rot = front ? Math.atan2(-ny * lh, nx * lw) : (nx >= 0 ? 0 : Math.PI);
-    arrow.style.display = ''; state.arrow = true;
-    arrow.style.transform = 'translate(' + sx.toFixed(1) + 'px,' + sy.toFixed(1) + 'px)';
-    arrowTip.style.transform = 'rotate(' + rot.toFixed(3) + 'rad)';
+    setSt(arrow, 'display', ''); state.arrow = true;
+    setSt(arrow, 'transform', 'translate(' + Math.round(sx) + 'px, ' + Math.round(sy) + 'px)');
+    setSt(arrowTip, 'transform', 'rotate(' + rot.toFixed(2) + 'rad)');
     const me = f.me, d = Math.round(Math.hypot(nm.x - me.x, nm.y - me.y));
     if (arrowTxt.textContent !== d + ' m') arrowTxt.textContent = d + ' m';
   }

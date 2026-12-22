@@ -111,6 +111,7 @@ export function create(host, feed, opts) {
   let lost = false, lostCount = 0, destroyed = false, loseExt = null;
   let skyBase = null, skyOn = false, skyDark = 0, nightK = 0, nightLive = false, nightObjs = null, lantern = null, hemiCols = null, sceneryNight = false;
   const fogCol = new THREE.Color(), flash = createFlash(() => { try { return !!globalThis.KOS.Storage.settings().reducedMotion; } catch (e) { return false; } });
+  let fno = 0; // drawn-frame counter: far agents are posed on every fourth one (syncAgents)
   let feedMe = null, lastT = 0, windKey = '', lastWall = 0, pending = null, dry = false, prepared = false; // dry: frame() builds and poses everything but draws nothing (prepare)
   let scenery = null, boatScenery = null, sceneryGen = 0, credit = null, poseOverride = null, sceneryReady = Promise.resolve(false);
   // the wind arrow and the masthead windex (windmark.js); opts.windArrow() is the 2D setting (scene.showWindArrow: false hides the 2D arrow, so it hides this too)
@@ -142,6 +143,9 @@ export function create(host, feed, opts) {
   const tmp = new THREE.Vector3(), look = new THREE.Vector3(), centre = new THREE.Vector3();
 
   renderer = new THREE.WebGLRenderer({ canvas, antialias: preset.antialias, powerPreference: 'high-performance', preserveDrawingBuffer: !!opts.preserveDrawingBuffer });
+  // three's default reads every program's info log on first use, which waits for the driver to finish compiling: up to ~1 s on a phone when the tier changes
+  // (perf review 2026-12-22). The tests keep the check, so a shader error still fails them.
+  renderer.debug.checkShaderErrors = !!globalThis.__KOS_V3D_TEST;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.5;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -381,7 +385,7 @@ export function create(host, feed, opts) {
       if (!v && !agWarmed.has(a.b.classId)) { if (!agWarming.has(a.b.classId)) { agWarmed.add(a.b.classId); warmClass(a.b); } continue; }   // a class the scenery warmed in idle time (warmLater) is waited for, not built cold
       v = boatView(a.b, false, agentViews, a, a.seed & 0xffff); v.gen = gen; a.view = v.model;
       const far = dist > l2 * (1 + AG_HYST);
-      if (far && v.posed && ((frame + i) & 3) !== 0) continue;   // 15 Hz beyond lod2: the pose waits for this agent's frame
+      if (far && v.posed && ((fno + i) & 3) !== 0) continue;   // 15 Hz beyond lod2: the pose waits for this agent's frame
       agOpt.q = a.crewOn ? pr : agQual; agOpt.wake = a.wakeOn;
       poseBoat(a.b, v, far ? dt * 4 : dt, t, dist, agOpt); v.posed = true;
     }
@@ -482,6 +486,7 @@ export function create(host, feed, opts) {
       if (pick) { probe = null; pending = () => { const top = preset.id; setQuality(pick); if (gov) gov.max = top; if (opts.onProbe) opts.onProbe(pick); }; }
     } else if (gov && lastWall) gov.tick(wall - lastWall);
     lastWall = wall;
+    fno = (fno + 1) | 0;
     const t = f.t || 0;
     nightK = nightOf(f); // before the boats are posed: they read it
     const wk = seaKey(f.wind);
@@ -537,7 +542,7 @@ export function create(host, feed, opts) {
     { // the overview: eased in and out; the rig keeps running underneath, so turning it off returns to the camera the player had
       const SS = globalThis.KOS && globalThis.KOS.SailScene, want = SS && SS.view && SS.view.overview && !poseOverride ? 1 : 0;
       ov += (want - ov) * (1 - Math.exp(-(dt || 0.016) * 3.5)); if (Math.abs(ov - want) < 0.003) ov = want;
-      if (minimap) minimap.el.style.visibility = ov > 0.05 ? 'hidden' : '';
+      if (minimap) { const vis = ov > 0.05 ? 'hidden' : ''; if (minimap.el.style.visibility !== vis) minimap.el.style.visibility = vis; } // on change only: a style write every frame forces a layout when the HUD reads sizes
       if (ov > 0) {
         OV.x0 = OV.x1 = me.x; OV.y0 = OV.y1 = me.y;
         if (f.course) { const c = f.course; if (c.marks) for (const m of c.marks) ovPoint(m.x, m.y, 0); for (const k of ['pin', 'com', 'fpin', 'fcom']) if (c[k]) ovPoint(c[k].x, c[k].y, 0); }
@@ -613,22 +618,43 @@ export function create(host, feed, opts) {
     parts.apply(next);
     if (sun) sun.castShadow = next.shadows > 0 && renderer.shadowMap.enabled;
     if (scene) {
-      scene.remove(ocean);
-      if (ocean.dispose) ocean.dispose();
-      ocean = createOcean({ waves, sunDir, preset, fog: scene.fog });
-      scene.add(ocean);
+      if (nextOcean) { if (nextOcean.dispose) nextOcean.dispose(); nextOcean = null; } // a step that has not landed yet is replaced
+      const no = createOcean({ waves, sunDir, preset, fog: scene.fog }), sc = scene;
+      const swap = () => {
+        if (nextOcean !== no) return; // replaced by a later step (already disposed there)
+        nextOcean = null;
+        if (destroyed || scene !== sc) { if (no.dispose) no.dispose(); return; } // the scene was rebuilt (context restore) or the view closed
+        scene.remove(ocean); if (ocean.dispose) ocean.dispose();
+        ocean = no; scene.add(ocean);
+      };
+      nextOcean = no;
+      // the new water's shaders are linked in the background before it replaces the old water, so the step does not stall a frame (the tests swap at once: their checks read it straight after)
+      if (globalThis.__KOS_V3D_TEST || lost) swap(); else linkShaders([no]).then(swap, swap);
     }
     resize();
     return preset.id;
   }
+  let nextOcean = null; // the water of a quality step while its shaders link (setQuality)
 
+  // a lost context waits LOST_MAX of visible time for the browser's restore, then hands back to 2D: a refused restore must not leave a blank screen while the game runs on.
+  // A restore clears the count, so switching apps twice in a race (each loss restored) never turns 3D off (review 2026-12-22). Hidden time does not count: phones restore on return.
+  const LOST_MAX = +globalThis.__KOS_V3D_LOSTMS || 3000;
+  let lostT = 0, lostAt = 0;
+  function lostCheck() {
+    lostT = 0;
+    if (!lost || destroyed) return;
+    if (typeof document !== 'undefined' && document.hidden) { lostAt = performance.now(); lostT = setTimeout(lostCheck, LOST_MAX); return; }
+    if (performance.now() - lostAt < LOST_MAX - 5) { lostT = setTimeout(lostCheck, LOST_MAX - (performance.now() - lostAt)); return; }
+    if (opts.onGiveUp) opts.onGiveUp('context');
+  }
   function onLost(e) {
     e.preventDefault();
-    lost = true; lostCount++;
-    if (lostCount >= 2 && opts.onGiveUp) opts.onGiveUp('context');
+    lost = true; lostCount++; lostAt = performance.now();
+    clearTimeout(lostT); lostT = setTimeout(lostCheck, LOST_MAX);
   }
   function onRestored() {
     if (destroyed) return;
+    clearTimeout(lostT); lostT = 0; lostCount = 0;
     disposeScene(); buildScene(); lost = false; // rare: simplest is to rebuild everything
   }
   // look-drag (spec 10): a mouse drag or a touch that begins on the layer background, never inside the controls (.kc: tiller, sheet, buttons) or
@@ -680,6 +706,7 @@ export function create(host, feed, opts) {
     if (layer) layer.removeEventListener('pointerdown', onLookDown);
     setGyro(false);
     lookPtr = { id: -1 }; onLookUp({ pointerId: -1 });
+    clearTimeout(lostT); lostT = 0;
     canvas.removeEventListener('webglcontextlost', onLost);
     canvas.removeEventListener('webglcontextrestored', onRestored);
     disposeScene();

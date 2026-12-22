@@ -26,7 +26,7 @@
     view3d: {
       btn: { on: '3D', off: '2D', aria: 'Skift mellem 2D og 3D' },
       loading: 'Henter 3D...',
-      err: { load: '3D kunne ikke hentes. Prøv igen, når du har net.', unsupported: 'Din enhed kan ikke vise 3D.' },
+      err: { load: '3D kunne ikke hentes. Prøv igen, når du har net.', unsupported: 'Din enhed kan ikke vise 3D.', lost: '3D stoppede. Tilbage til 2D.' },
       hint: { slow: '3D kan være langsomt på denne enhed.' },
       cam: { cockpit: 'Cockpit', chase: 'Følg båden', tv: 'TV', aria: 'Skift kamera' },
       gyro: { on: 'Drej telefonen for at kigge rundt. Dobbelttryk for at se lige frem.', denied: 'Telefonen gav ikke lov til at bruge bevægelsessensoren.', none: 'Denne enhed har ingen bevægelsessensor.' },
@@ -46,7 +46,7 @@
     view3d: {
       btn: { on: '3D', off: '2D', aria: 'Switch between 2D and 3D' },
       loading: 'Loading 3D...',
-      err: { load: 'Could not load 3D. Try again when you are online.', unsupported: 'Your device can not show 3D.' },
+      err: { load: 'Could not load 3D. Try again when you are online.', unsupported: 'Your device can not show 3D.', lost: '3D stopped. Back to 2D.' },
       hint: { slow: '3D may be slow on this device.' },
       cam: { cockpit: 'Cockpit', chase: 'Chase', tv: 'TV', aria: 'Change camera' },
       gyro: { on: 'Turn the phone to look around. Double-tap to look straight ahead.', denied: 'The phone did not allow the motion sensor.', none: 'This device has no motion sensor.' },
@@ -75,7 +75,8 @@
   let gyroWant = false;          // look by moving the phone (⋯ menu, cockpit camera): off by default, kept for this session only; the readings never leave the device
   let gaveUp = false;            // the FPS governor gave up on 3D (view3dQ = 'off' is remembered per device)
   let gl2 = null;                // cached WebGL2 probe
-  let mod = null, loading = null; // the bundle module, and the in-flight import
+  const BOOT_MAX = 8000; // ms a remembered 3D may hold the first frames while it loads
+  let mod = null, loading = null, loadTry = 0; // the bundle module, the in-flight import, failed imports so far (a retry asks for a fresh entry: the browser remembers a failed module URL)
   let cur = null;                // {inst, host, view, canvas, preset, sceneEl, token}
   let warmed = false, warmWait = false;
   const V = {
@@ -333,13 +334,14 @@
   function load() {
     if (mod) return Promise.resolve(mod);
     if (!loading) {
-      loading = import(new URL('../../view3d/index.js', SRC).href).then(m => { mod = m; return m; }, e => { loading = null; throw e; });
+      const u = new URL('../../view3d/index.js', SRC); if (loadTry) u.searchParams.set('r', String(loadTry));
+      loading = import(u.href).then(m => { mod = m; return m; }, e => { loading = null; loadTry++; throw e; });
     }
     return loading;
   }
 
   function fail(reason, err) {
-    failed = true; // this session only, never persisted
+    if (reason !== 'load') failed = true; // this session only, never persisted. A failed download is not: the button stays, and the next tap tries again (online again)
     if (root.console && err) console.warn('[KOS.View3D] ' + reason, err);
     close(true);
     toast(reason === 'load' ? 'view3d.err.load' : 'view3d.err.unsupported', 'warn');
@@ -357,6 +359,8 @@
       if (!cur.live) {
         cur.boot = true;
         const sp = doc.getElementById('screen-play'); if (sp) sp.classList.add('v3d');
+        // a slow download (club Wi-Fi after an update) must not hold the game on an empty screen: after BOOT_MAX the 2D map draws and play goes on, 3D keeps loading behind the chip
+        const mine = cur; setTimeout(() => { if (cur === mine && mine.boot && !V.active && !mine.probing) { mine.boot = false; const s2 = doc.getElementById('screen-play'); if (s2) s2.classList.remove('v3d'); back2d(); } }, BOOT_MAX);
       }
       V.set(true);
     }
@@ -411,7 +415,7 @@
           onHeld: id => { if (planEnv().manual === 'auto' && !hashQ()) V.noteHeld(id); },
           onGiveUp: reason => {
             if (reason === 'slow') { gaveUp = true; store.set('view3dQ', 'off'); } else failed = true; // too slow even at 'low': off on this device; a lost context: this session
-            close(false); toast('view3d.q.back2d', 'info');
+            close(false); toast(reason === 'context' ? 'view3d.err.lost' : 'view3d.q.back2d', 'info');
           },
         });
       } catch (e) { canvas.remove(); mine.canvas = null; fail('create', e); return false; }
@@ -429,7 +433,7 @@
         return new Promise(res => { mine.resolve = res; });
       };
       return Promise.resolve(mine.view.prepare ? mine.view.prepare() : true).then(ready, e => { if (cur === mine && mine.token === token) fail('create', e); return false; });
-    }, e => { if (cur === mine) { chip(mine.host, false); fail('load', e); } return false; });
+    }, e => { if (cur === mine && mine.token === token) { chip(mine.host, false); fail('load', e); } return false; }); // a load the player already cancelled (tapped 2D) fails quietly
   };
 
   // the 3D view is up: chip gone, classes set, the choice remembered
