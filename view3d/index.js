@@ -109,6 +109,8 @@ export function create(host, feed, opts) {
   const agLayer = { key: 'scenery-vessels', type: 'vessels', list: null }, agLayers = [], agFwd = new THREE.Vector3();
   let camId = IDS.includes(opts.camera) ? opts.camera : 'cockpit', cams = null, lookPtr = null, hud = null, minimap = null;
   let lost = false, lostCount = 0, destroyed = false, loseExt = null;
+  // the low preset merges the scenery's and the feed's boats' meshes of one look (meshmerge.js); #v3dmerge=0 switches that off (before / after shots and diagnosing)
+  const mergeLow = !(typeof location !== 'undefined' && /[#&?]v3dmerge=0/.test(location.href));
   let skyBase = null, skyOn = false, skyDark = 0, nightK = 0, nightLive = false, nightObjs = null, lantern = null, hemiCols = null, sceneryNight = false;
   const fogCol = new THREE.Color(), flash = createFlash(() => { try { return !!globalThis.KOS.Storage.settings().reducedMotion; } catch (e) { return false; } });
   let fno = 0; // drawn-frame counter: far agents are posed on every fourth one (syncAgents)
@@ -200,7 +202,7 @@ export function create(host, feed, opts) {
     sceneryReady = loadSceneryData().then(d => {
       if (destroyed || gen !== sceneryGen || scene !== mine) return false;
       const W = globalThis.KOS && globalThis.KOS.World, f = feed();
-      scenery = createScenery({ World: W, venue: f.venue || W.venues[W.ids[0]], roles: d.roles, baked: d.baked, preset });
+      scenery = createScenery({ World: W, venue: f.venue || W.venues[W.ids[0]], roles: d.roles, baked: d.baked, preset, merge: mergeLow });
       if (nightK > 0.3) { sceneryNight = true; scenery.setNight(nightK); } else sceneryNight = false;
       parts.add(scenery);
       // boat scenery (marina, spec 2026-12-09): after the scenery; opts.boatScenery === false or #v3dboats=0 switches it off (tests and diagnosing); #v3dtraffic=0 keeps the moored and club boats but no sailing agents (traffic is on by default again: the agents' models are merged, boats/agentmerge.js, and a class is warmed in idle time)
@@ -305,7 +307,7 @@ export function create(host, feed, opts) {
       if (pooled) v = { model: pooled, wake: null, spray: null, poolKey: pk, posed: false };
       else {
         const t0 = perfNow();
-        v = { model: makeBoat(b, { isPlayer: isMe, index: index !== undefined ? index : map.size, sailor: isMe ? { profile: guardedProfile } : null, agent: map !== views && !isMe }), wake: null, spray: null, poolKey: pk, posed: false };
+        v = { model: makeBoat(b, { isPlayer: isMe, index: index !== undefined ? index : map.size, sailor: isMe ? { profile: guardedProfile } : null, agent: map !== views && !isMe, merge: mergeLow && map === views && preset.id === 'low' }), wake: null, spray: null, poolKey: pk, posed: false };
         if (map !== views) { const ms = perfNow() - t0; agSpawnMs = Math.max(agSpawnMs, ms); agBuilds.push(b.classId + ':' + ms.toFixed(1)); if (agBuilds.length > 60) agBuilds.shift(); }
         if (renderer.shadowMap.enabled) v.model.root.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
         if (map !== views) { const mh = v.model.info && v.model.info.mats && v.model.info.mats.hull; if (mh) mh.roughness = 0.6; } // a lit club hull (red, navy) is not a glossy slab: matte enough that the sun does not wash it out to pink
