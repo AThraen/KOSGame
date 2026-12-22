@@ -2799,6 +2799,27 @@ test('knots: every rope-rope / self crossing in every knot has a defined over/un
       ok(added.length === 5, 'registered with the app');
     } finally { delete KOS.App; S.reset(); clean(); }
   });
+
+  test('storage: settings() is cached but always current, and every caller gets its own copy', () => {
+    try {
+      S.remove('settings');
+      const a = S.settings(), b = S.settings();
+      ok(a !== b && a.view3dBy !== b.view3dBy && a.view3dCamBy !== b.view3dCamBy, 'a fresh object (and fresh maps) per call');
+      a.lang = 'en'; a.view3dBy.sail = true; a.view3dCamBy.race = 'tv'; a.volume = 0.1;
+      const c = S.settings();
+      ok(c.lang === 'da' && c.view3dBy.sail === false && c.view3dCamBy.race === undefined && c.volume === 0.8, 'changing a returned object does not change the next one');
+      S.saveSettings({ lang: 'en', volume: 0.3 });
+      ok(S.settings().lang === 'en' && S.settings().volume === 0.3, 'saveSettings is seen at once');
+      S.set('settings', { lang: 'da', assist: 'pro' });
+      ok(S.settings().lang === 'da' && S.settings().assist === 'pro' && S.settings().volume === 0.8, 'a direct Storage.set is seen at once');
+      S.set('settings', { assist: 'nonsense', view3dCam: 'x' });
+      ok(S.settings().assist === 'easy' && S.settings().view3dCam === 'cockpit', 'the checks still run on new data');
+      withLS({ 'kos.godmode': '1' }, () => ok(S.settings().unlockAll === true, 'God mode switched on is seen at once'));
+      ok(S.settings().unlockAll === false, 'and switched off');
+      S.remove('settings');
+      ok(S.settings().assist === 'easy', 'a removed key gives the defaults');
+    } finally { S.remove('settings'); }
+  });
 })();
 
 // ====================================================================== summary

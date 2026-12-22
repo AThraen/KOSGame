@@ -415,6 +415,44 @@ function trueHarbourChecks(W, KOS, T) {
   W.use('legacy');
 }
 
+// ---- 3f. the collision edge grid (W.hit) gives bit-identical results to the brute-force loops, on both maps: every field of the result,
+// compared with Object.is, at points on vertices, on edges, near the shore, on cell borders and anywhere in the venue, for small to large radii
+{
+  let seed = 12345; const rnd = () => (seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296;
+  const same = (a, b) => {
+    if (a === null || b === null) return a === b;
+    for (const k of new Set(Object.keys(a).concat(Object.keys(b)))) if (typeof a[k] === 'number' ? !Object.is(a[k], b[k]) : a[k] !== b[k]) return false;
+    return true;
+  };
+  for (const variant of ['legacy', 'true']) {
+    W.use(variant);
+    let n = 0, bad = 0, solid = 0, gridded = 0;
+    for (const id of W.ids) {
+      const v = W.venues[id], polys = [].concat(v.land, v.breakwaters, v.piers), pts = [];
+      gridded += polys.filter(p => p.length > 24).length;
+      for (const p of polys) for (let i = 0; i < p.length; i += (p.length > 60 ? 2 : 1)) {
+        const a = p[i], b = p[(i + 1) % p.length], t = rnd();
+        pts.push([a[0], a[1]], [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], [a[0] + (rnd() - 0.5) * 12, a[1] + (rnd() - 0.5) * 12]);
+        pts.push([Math.round(a[0] / 32) * 32, a[1] + (rnd() - 0.5) * 4], [a[0] + (rnd() - 0.5) * 4, Math.round(a[1] / 32) * 32 - 1e-9]);
+      }
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const p of polys) for (const q of p) { x0 = Math.min(x0, q[0]); y0 = Math.min(y0, q[1]); x1 = Math.max(x1, q[0]); y1 = Math.max(y1, q[1]); }
+      for (let k = 0; k < 1500; k++) pts.push([x0 - 50 + rnd() * (x1 - x0 + 100), y0 - 50 + rnd() * (y1 - y0 + 100)]);
+      for (const [x, y] of pts) for (const r of [0.4, 1.2, 3, 8, 40]) {
+        W._edgeGrid(false); const A = W.hit(v, x, y, r, 0.8);
+        W._edgeGrid(true); const B = W.hit(v, x, y, r, 0.8);
+        n++; if (A && A.type !== 'shallow') solid++;
+        if (!same(A, B)) { bad++; if (bad <= 3) console.error('  edge grid differs: ' + variant + ' ' + id + ' (' + x + ', ' + y + ') r ' + r + ' brute ' + JSON.stringify(A) + ' grid ' + JSON.stringify(B)); }
+      }
+    }
+    ok(gridded > 0, variant + ': some polygons use the edge grid (' + gridded + ')');
+    ok(solid > n / 10, variant + ': the sample hits land / piers / breakwaters often (' + solid + ' of ' + n + ')');
+    ok(bad === 0, variant + ': W.hit through the edge grid equals the brute-force answer at ' + n + ' queries (' + bad + ' differ)');
+  }
+  W._edgeGrid(true);
+  W.use('legacy');
+}
+
 // ---- 4. token hygiene: a fake token must never reach stdout, stderr, the cache dir or the baked file
 function run(args, env) {
   return new Promise((resolve) => {
