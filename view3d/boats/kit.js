@@ -22,7 +22,6 @@ import { createSailor, looksFor, poseAnchors, newAnchors, newTargets, newPoseSta
 const SAILOR_CLASSES = { tera: 1, ilca: 1, zest: 1, feva: 1, '29er': 1, hboat: 1, j70: 1 };
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
-const lerp2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
 
 // ------------------------------------------------------------------ materials
 export function makeMaterials(colors) {
@@ -230,9 +229,10 @@ export function sail(C, o) {
   let state = { boom: 0, luff: 0, flog: 0, depth: 0.1, side: 1, t: 0, awaLocal: 0, aws: 0, stall: 0 };
   const chordLen = t => C.clew[0] + (C.peak[0] - C.clew[0]) * t;
   const depthK = o.depth == null ? 1 : o.depth;
+  const TK0 = C.tack[0], TK1 = C.tack[1], CL0 = C.clew[0], CL1 = C.clew[1], TH0 = C.throat[0], TH1 = C.throat[1], PK0 = C.peak[0], PK1 = C.peak[1];
   function point(s, t, out) {
-    const bot = lerp2(C.tack, C.clew, s), top = lerp2(C.throat, C.peak, s);
-    const p = lerp2(bot, top, t), chord = p[0], h = p[1], ht = h / H;
+    const bot0 = TK0 + (CL0 - TK0) * s, bot1 = TK1 + (CL1 - TK1) * s, top0 = TH0 + (PK0 - TH0) * s, top1 = TH1 + (PK1 - TH1) * s; // scalars: no arrays per vertex (perf review 2026-12-22)
+    const chord = bot0 + (top0 - bot0) * t, h = bot1 + (top1 - bot1) * t, ht = h / H;
     const { boom, luff, flog, side, t: time } = state;
     const twist = side * (0.06 + 0.12 * (1 - Math.min(1, Math.abs(boom) / 1.2))) * ht * ht;
     const th = boom + twist, frac = s;
@@ -246,14 +246,32 @@ export function sail(C, o) {
     out.set(chord * sn + off * cs, y, mastZ + chord * cs - off * sn + h * rake + (bend ? bend(y) * Math.pow(1 - s, 1.5) : 0));
     return out;
   }
+  // the grid's own terms of point() (they hang on s or t only), made once
+  const G = (() => {
+    const n = (NU + 1) * (NV + 1), col = () => new Float64Array(NU + 1), row = () => new Float64Array(NV + 1);
+    const g = { chord: new Float64Array(n), h: new Float64Array(n), ht: new Float64Array(n), prof: col(), ex: col(), f14: col(), f9: col(), spf: col(), pw: col(), vprof: row(), cl: row(), t6: row(), t4: row() };
+    for (let ix = 0; ix <= NU; ix++) {
+      const frac = ix / NU;
+      g.prof[ix] = 4 * frac * (1 - frac) * (1 - 0.25 * frac); g.ex[ix] = Math.exp(-frac * 5); g.f14[ix] = frac * 14; g.f9[ix] = frac * 9; g.spf[ix] = Math.sin(Math.PI * frac); g.pw[ix] = Math.pow(1 - frac, 1.5);
+    }
+    for (let iy = 0, i = 0; iy <= NV; iy++) {
+      const t = 1 - iy / NV;
+      g.vprof[iy] = 0.75 + 0.5 * Math.sin(Math.PI * Math.min(1, t * 1.1)); g.cl[iy] = chordLen(t); g.t6[iy] = t * 6; g.t4[iy] = t * 4;
+      for (let ix = 0; ix <= NU; ix++, i++) {
+        const s = ix / NU, bot0 = TK0 + (CL0 - TK0) * s, bot1 = TK1 + (CL1 - TK1) * s, top0 = TH0 + (PK0 - TH0) * s, top1 = TH1 + (PK1 - TH1) * s;
+        g.chord[i] = bot0 + (top0 - bot0) * t; g.h[i] = bot1 + (top1 - bot1) * t; g.ht[i] = g.h[i] / H;
+      }
+    }
+    return g;
+  })();
   // telltales (red starboard face, green port face), near the luff and on the leech; the masthead streamer belongs to the model
   const tellMeshes = [];
   if (o.tells) for (const [s, t] of [[0.22, 0.3], [0.22, 0.55], [0.2, 0.78], [0.97, 0.5]]) for (const face of [1, -1]) tellMeshes.push({ s, t, face, m: telltaleMesh(face > 0 ? 0xd62828 : 0x1f9d3a), ph: Math.random() * 10 });
-  const ahead = new THREE.Vector3(), nrm = new THREE.Vector3();
+  const ahead = new THREE.Vector3(), nrm = new THREE.Vector3(), tBase = new THREE.Vector3();
   function updateTells(st, t) {
     const flowAft = 1 - st.luff;
     for (const tt of tellMeshes) {
-      const base = point(tt.s, tt.t, v3).clone();
+      const base = tBase.copy(point(tt.s, tt.t, v3));
       ahead.copy(point(Math.min(1, tt.s + 0.05), tt.t, p1)).sub(base).normalize();
       base.add(nrm.set(Math.cos(st.boom), 0, -Math.sin(st.boom)).multiplyScalar(tt.face * 0.012));
       const windward = tt.face !== st.side;
@@ -276,7 +294,22 @@ export function sail(C, o) {
   }
   function update(st, t) {
     state = st; state.t = t;
-    for (let iy = 0; iy <= NV; iy++) for (let ix = 0; ix <= NU; ix++) { point(ix / NU, 1 - iy / NV, v3); pos.setXYZ(iy * (NU + 1) + ix, v3.x, v3.y, v3.z); }
+    // point()'s own sums over the grid, with the grid-only terms from G and the frame-only terms made once: the same numbers, bit for bit (perf review 2026-12-22)
+    const { boom, luff, flog, side, t: time } = state;
+    const sideA = side * (0.06 + 0.12 * (1 - Math.min(1, Math.abs(boom) / 1.2))), sdk = side * state.depth * depthK, a18 = time * 18, a13 = time * 13, fl = flog * 0.12;
+    const arr = pos.array;
+    for (let iy = 0, i = 0; iy <= NV; iy++) {
+      const vp = G.vprof[iy], cl = G.cl[iy], t6 = G.t6[iy], t4 = G.t4[iy];
+      for (let ix = 0; ix <= NU; ix++, i++) {
+        const chord = G.chord[i], h = G.h[i], ht = G.ht[i];
+        const th = boom + sideA * ht * ht;
+        let off = sdk * G.prof[ix] * vp * cl;
+        off -= side * G.ex[ix] * luff * 0.09 * (0.6 + 0.4 * Math.sin(a18 - G.f14[ix] + t6));
+        if (flog > 0) off += fl * Math.sin(a13 - G.f9[ix] + t4) * G.spf[ix] * (0.4 + 0.6 * ht);
+        const cs = Math.cos(th), sn = Math.sin(th), y = boomY + h;
+        arr[i * 3] = chord * sn + off * cs; arr[i * 3 + 1] = y; arr[i * 3 + 2] = mastZ + chord * cs - off * sn + h * rake + (bend ? bend(y) * G.pw[ix] : 0);
+      }
+    }
     pos.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere();
     if (tellMeshes.length) updateTells(st, t);
   }

@@ -46,22 +46,49 @@ export function createHud({ layer, tr }) {
   const xOf = (bearing, heading) => W / 2 + wrapPi(bearing - heading) * (W / SPAN);
   const bearingTo = (me, p) => Math.atan2(p.x - me.x, -(p.y - me.y)); // the game's heading convention: 0 north (-y), clockwise
 
+  // the ribbon's ticks and labels, drawn once into a strip that runs from -SPAN/2 to 360 deg + SPAN/2 (a margin each side for the labels), so that any heading's view is
+  // one contiguous slice, across 0/360 too: while the boat turns, a redraw is one blit instead of a dozen ticks and five texts with their font changes (perf review 2026-12-22).
+  // Drawn again when the size, the DPR or the language (the N E S W letters) changes. lab = the four letters, joined. The slice starts on a whole device pixel, so a tick
+  // can sit up to half a device pixel from where the old per-frame drawing put it.
+  let lab = '', strip = null, stripKey = '';
+  function tickStrip(labels) {
+    const key = W + ':' + H + ':' + dpr + ':' + labels;
+    if (strip && stripKey === key) return strip;
+    stripKey = key;
+    const k = W / SPAN, b0 = -SPAN / 2 - 24 / k, b1 = TAU + SPAN / 2 + 24 / k;
+    const c = strip ? strip.c : doc.createElement('canvas');
+    c.width = Math.ceil((b1 - b0) * k * dpr) + 2; c.height = ribbon.height; // a size write clears the canvas and its state
+    const g = c.getContext('2d', { willReadFrequently: true }); // a CPU strip: a GPU one made each blit a GPU read-back (3-25 ms) whenever the ribbon's canvas itself was on the CPU
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const [ln, le, ls, lw] = labels.split('\u0001'), card = { 0: ln, 90: le, 180: ls, 270: lw };
+    g.fillStyle = '#fff'; g.strokeStyle = 'rgba(255,255,255,.8)'; g.font = '700 11px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+    for (let d = Math.ceil(b0 * 180 / Math.PI / 10) * 10; d * Math.PI / 180 <= b1; d += 10) {
+      const x = (d * Math.PI / 180 - b0) * k, dd = ((d % 360) + 360) % 360, major = dd % 30 === 0;
+      g.lineWidth = 1; g.beginPath(); g.moveTo(x, H); g.lineTo(x, H - (major ? 9 : 5)); g.stroke();
+      if (card[dd] != null) { g.fillStyle = dd === 0 ? '#ff7a7a' : '#fff'; g.font = '800 13px system-ui,sans-serif'; g.fillText(card[dd], x, 14); }
+      else if (major) { g.fillStyle = 'rgba(255,255,255,.75)'; g.font = '600 10px system-ui,sans-serif'; g.fillText(String(dd), x, 14); }
+    }
+    strip = { c, b0 };
+    return strip;
+  }
+
   function drawRibbon(f) {
     const me = f.me, g = rg, hd = me.heading;
-    { // nothing on the ribbon moved by a quarter pixel (heading, wind, next mark, the lesson's guides): keep the last drawing
-      const q = a => Math.round(a * (W / SPAN) * 4), wd0 = f.wind.dir != null ? f.wind.dir : f.wind.base.dir;
-      const nm0 = f.hud && f.hud.nextMark ? f.hud.nextMark() : null, ex0 = f.hud && f.hud.extra ? f.hud.extra() : null;
-      const key = q(hd) + ',' + q(wd0) + ',' + (nm0 ? q(bearingTo(me, nm0)) : '-') + ',' + (f.hud && f.hud.noGo ? !!f.hud.noGo() : 0) + ',' +
-        (ex0 && ex0.sector ? q(ex0.sector.h1) + ':' + q(ex0.sector.h2) + ':' + !!ex0.sector.inside : '-') + ',' + (ex0 && ex0.turn ? q(ex0.turn.to) + ':' + ex0.turn.dir : '-');
+    // the feed is read once a redraw: the key below and the drawing share it
+    const wd = f.wind.dir != null ? f.wind.dir : f.wind.base.dir, ng = f.hud && f.hud.noGo ? f.hud.noGo() : false;
+    const nm = f.hud && f.hud.nextMark ? f.hud.nextMark() : null, ex = f.hud && f.hud.extra ? f.hud.extra() : null;
+    { // nothing on the ribbon moved by a quarter pixel (heading, wind, next mark, the lesson's guides, the language): keep the last drawing
+      const q = a => Math.round(a * (W / SPAN) * 4);
+      lab = tr('view3d.compass.n') + '\u0001' + tr('view3d.compass.e') + '\u0001' + tr('view3d.compass.s') + '\u0001' + tr('view3d.compass.w');
+      const key = lab + ',' + q(hd) + ',' + q(wd) + ',' + (nm ? q(bearingTo(me, nm)) : '-') + ',' + !!ng + ',' +
+        (ex && ex.sector ? q(ex.sector.h1) + ':' + q(ex.sector.h2) + ':' + !!ex.sector.inside : '-') + ',' + (ex && ex.turn ? q(ex.turn.to) + ':' + ex.turn.dir : '-');
       if (key === ribbonKey) return;
       ribbonKey = key;
     }
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, W, H);
     g.fillStyle = 'rgba(13,19,33,.58)'; g.fillRect(0, 0, W, H);
-    const wd = f.wind.dir != null ? f.wind.dir : f.wind.base.dir;
     // the no-go wedge: the arc of headings the boat cannot sail, centred on where the wind comes from
-    const ng = f.hud && f.hud.noGo ? f.hud.noGo() : false;
     state.noGoWedge = !!ng;
     if (ng) {
       const half = (me.cls && me.cls.noGo) || 0.8;
@@ -70,7 +97,7 @@ export function createHud({ layer, tr }) {
       g.fillRect(Math.max(0, x0), 0, Math.max(0, Math.min(W, x0 + half * 2 * (W / SPAN)) - Math.max(0, x0)), H);
     }
     // the mode's extra guides (school): feed.hud.extra() -> { sector: { h1, h2, inside }|null, turn: { to, dir }|null }, headings in radians
-    const ex = f.hud && f.hud.extra ? f.hud.extra() : null, sec = ex && ex.sector, tn = ex && ex.turn;
+    const sec = ex && ex.sector, tn = ex && ex.turn;
     state.sector = null; state.turn = null;
     if (sec) {
       const d = wrapPi(sec.h2 - sec.h1), px = W / SPAN, cx = W / 2 + wrapPi(sec.h1 + d / 2 - hd) * px, hw = Math.abs(d) / 2 * px;
@@ -82,22 +109,13 @@ export function createHud({ layer, tr }) {
         g.beginPath(); g.moveTo(ex0, H / 2); g.lineTo(ex0 + (left ? 8 : -8), H / 2 - 7); g.lineTo(ex0 + (left ? 8 : -8), H / 2 + 7); g.closePath(); g.fill();
       }
     }
-    // ticks every 10 deg; N E S W and a number every 30
-    g.fillStyle = '#fff'; g.strokeStyle = 'rgba(255,255,255,.8)'; g.font = '700 11px system-ui,sans-serif'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-    const card = { 0: tr('view3d.compass.n'), 90: tr('view3d.compass.e'), 180: tr('view3d.compass.s'), 270: tr('view3d.compass.w') };
-    for (let d = 0; d < 360; d += 10) {
-      const x = xOf(d * Math.PI / 180, hd);
-      if (x < -4 || x > W + 4) continue;
-      const major = d % 30 === 0;
-      g.lineWidth = 1; g.beginPath(); g.moveTo(x, H); g.lineTo(x, H - (major ? 9 : 5)); g.stroke();
-      if (card[d] != null) { g.fillStyle = d === 0 ? '#ff7a7a' : '#fff'; g.font = '800 13px system-ui,sans-serif'; g.fillText(card[d], x, 14); }
-      else if (major) { g.fillStyle = 'rgba(255,255,255,.75)'; g.font = '600 10px system-ui,sans-serif'; g.fillText(String(d), x, 14); }
-    }
+    // ticks every 10 deg; N E S W and a number every 30: a slice of the pre-drawn strip, one blit pixel for pixel (the source x is whole device pixels)
+    const st = tickStrip(lab);
+    g.drawImage(st.c, Math.round(((((hd % TAU) + TAU) % TAU) - SPAN / 2 - st.b0) * (W / SPAN) * dpr), 0, ribbon.width, ribbon.height, 0, 0, ribbon.width / dpr, ribbon.height / dpr);
     // the wind: a blue marker where it comes from (clamped to the edge when it is out of view)
     const wx = Math.max(7, Math.min(W - 7, xOf(wd, hd)));
     g.fillStyle = '#49c6f2'; g.beginPath(); g.moveTo(wx - 6, 1); g.lineTo(wx + 6, 1); g.lineTo(wx, 10); g.closePath(); g.fill();
     // the next mark's bearing tick
-    const nm = f.hud && f.hud.nextMark ? f.hud.nextMark() : null;
     state.markBearing = nm ? bearingTo(me, nm) : null;
     if (nm) {
       const mx = Math.max(5, Math.min(W - 5, xOf(state.markBearing, hd)));
@@ -196,6 +214,6 @@ export function createHud({ layer, tr }) {
     setTimeout(() => { e.remove(); texts = Math.max(0, texts - 1); }, 1600);
   }
 
-  function dispose() { destroyed = true; root.remove(); }
+  function dispose() { destroyed = true; root.remove(); strip = null; }
   return { update, resize, text, dispose, root, debug: { state, get compass() { return ribbon; }, get trim() { return trim; }, get arrow() { return arrow; } } };
 }

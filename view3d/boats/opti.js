@@ -220,16 +220,18 @@ export function buildOptimist({ sailNo = 1234, accent = '#1f5fbf', hull = '#ffff
   const sailorG = null;
 
   const pos = sailGeo.attributes.position;
-  const lerp2 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
   const v3 = new THREE.Vector3(), handA = new THREE.Vector3(), handB = new THREE.Vector3(), p1 = new THREE.Vector3(), p2 = new THREE.Vector3();
+  const tBase = new THREE.Vector3(), tAhead = new THREE.Vector3(), tN = new THREE.Vector3(); // the telltales' scratch vectors (no allocation in the frame)
+  // the sail corners as scalars: sailPoint runs per vertex, per boat, per frame, and the old lerp2 made three arrays each time (perf review 2026-12-22)
+  const TK0 = C.tack[0], TK1 = C.tack[1], CL0 = C.clew[0], CL1 = C.clew[1], TH0 = C.throat[0], TH1 = C.throat[1], PK0 = C.peak[0], PK1 = C.peak[1];
+  const CHORD_B = TK0 + (CL0 - TK0) * 1; // the foot's chord: the same sum the old lerp2(tack, clew, 1)[0] made
 
   // returns the boat-local point on the sail surface at (s chordwise 0..1, t heightwise 0..1)
   let state = { boom: 0, luff: 0, flog: 0, depth: 0.1, side: 1, t: 0, awaLocal: 0, aws: 0, stall: 0 };
   function sailPoint(s, t, out) {
-    const bot = lerp2(C.tack, C.clew, s), top = lerp2(C.throat, C.peak, s);
-    const p = lerp2(bot, top, t);
-    const chord = p[0], h = p[1];
-    const H = C.peak[1];
+    const bot0 = TK0 + (CL0 - TK0) * s, bot1 = TK1 + (CL1 - TK1) * s, top0 = TH0 + (PK0 - TH0) * s, top1 = TH1 + (PK1 - TH1) * s;
+    const chord = bot0 + (top0 - bot0) * t, h = bot1 + (top1 - bot1) * t;
+    const H = PK1;
     const ht = h / H;
     const { boom, luff, flog, side, t: time } = state;
     // twist: the head falls off to leeward more than the boom
@@ -250,18 +252,45 @@ export function buildOptimist({ sailNo = 1234, accent = '#1f5fbf', hull = '#ffff
     out.set(chord * sn + off * cs, OPTI.boomY + h, OPTI.mastZ + chord * cs - off * sn);
     return out;
   }
-  function chordLen(t) { const b = lerp2(C.tack, C.clew, 1)[0], tp = C.peak[0]; return b + (tp - b) * t; }
+  function chordLen(t) { return CHORD_B + (PK0 - CHORD_B) * t; }
+  // the grid's own terms of sailPoint (they hang on s or t only), made once: the frame's loop is left with the sines and cosines that move (perf review 2026-12-22)
+  const G = (() => {
+    const n = (NU + 1) * (NV + 1), col = () => new Float64Array(NU + 1), row = () => new Float64Array(NV + 1);
+    const g = { chord: new Float64Array(n), h: new Float64Array(n), ht: new Float64Array(n), prof: col(), ex: col(), f14: col(), f9: col(), spf: col(), vprof: row(), cl: row(), t6: row(), t4: row() };
+    for (let ix = 0; ix <= NU; ix++) {
+      const frac = ix / NU;
+      g.prof[ix] = 4 * frac * (1 - frac) * (1 - 0.25 * frac); g.ex[ix] = Math.exp(-frac * 5); g.f14[ix] = frac * 14; g.f9[ix] = frac * 9; g.spf[ix] = Math.sin(Math.PI * frac);
+    }
+    for (let iy = 0, i = 0; iy <= NV; iy++) {
+      const t = 1 - iy / NV;
+      g.vprof[iy] = 0.75 + 0.5 * Math.sin(Math.PI * Math.min(1, t * 1.1)); g.cl[iy] = chordLen(t); g.t6[iy] = t * 6; g.t4[iy] = t * 4;
+      for (let ix = 0; ix <= NU; ix++, i++) {
+        const s = ix / NU, bot0 = TK0 + (CL0 - TK0) * s, bot1 = TK1 + (CL1 - TK1) * s, top0 = TH0 + (PK0 - TH0) * s, top1 = TH1 + (PK1 - TH1) * s;
+        g.chord[i] = bot0 + (top0 - bot0) * t; g.h[i] = bot1 + (top1 - bot1) * t; g.ht[i] = g.h[i] / PK1;
+      }
+    }
+    return g;
+  })();
 
   function updateSail(st, t, hand) {
     state = st; state.t = t;
     // boom
     boomPivot.rotation.y = st.boom;
     // sail vertices (PlaneGeometry grid: ix 0..NU, iy 0..NV, iy=0 at top)
-    for (let iy = 0; iy <= NV; iy++) {
-      for (let ix = 0; ix <= NU; ix++) {
-        const i = iy * (NU + 1) + ix;
-        sailPoint(ix / NU, 1 - iy / NV, v3);
-        pos.setXYZ(i, v3.x, v3.y, v3.z);
+    // sailPoint's own sums, with the terms that hang on the grid alone taken from G and those that hang on the frame alone made once: the same numbers, bit for bit
+    const { boom, luff, flog, side, t: time } = state;
+    const sideA = side * (0.06 + 0.12 * (1 - Math.min(1, Math.abs(boom) / 1.2))), sd = side * state.depth, a18 = time * 18, a13 = time * 13, fl = flog * 0.12;
+    const arr = pos.array;
+    for (let iy = 0, i = 0; iy <= NV; iy++) {
+      const vp = G.vprof[iy], cl = G.cl[iy], t6 = G.t6[iy], t4 = G.t4[iy];
+      for (let ix = 0; ix <= NU; ix++, i++) {
+        const chord = G.chord[i], h = G.h[i], ht = G.ht[i];
+        const th = boom + sideA * ht * ht;
+        let off = sd * G.prof[ix] * vp * cl;
+        off -= side * (G.ex[ix] * luff) * 0.09 * (0.6 + 0.4 * Math.sin(a18 - G.f14[ix] + t6));
+        if (flog > 0) off += fl * Math.sin(a13 - G.f9[ix] + t4) * G.spf[ix] * (0.4 + 0.6 * ht);
+        const cs = Math.cos(th), sn = Math.sin(th);
+        arr[i * 3] = chord * sn + off * cs; arr[i * 3 + 1] = OPTI.boomY + h; arr[i * 3 + 2] = OPTI.mastZ + chord * cs - off * sn;
       }
     }
     pos.needsUpdate = true;
@@ -274,10 +303,9 @@ export function buildOptimist({ sailNo = 1234, accent = '#1f5fbf', hull = '#ffff
     // telltales
     const flowAft = 1 - st.luff;
     for (const tt of tells) {
-      const base = sailPoint(tt.s, tt.t, v3).clone();
-      const ahead = sailPoint(Math.min(1, tt.s + 0.05), tt.t, p1).clone().sub(base).normalize();
-      const n = new THREE.Vector3(Math.cos(st.boom), 0, -Math.sin(st.boom)).multiplyScalar(tt.face * 0.012);
-      base.add(n);
+      const base = tBase.copy(sailPoint(tt.s, tt.t, v3));
+      const ahead = tAhead.copy(sailPoint(Math.min(1, tt.s + 0.05), tt.t, p1)).sub(base).normalize();
+      base.add(tN.set(Math.cos(st.boom), 0, -Math.sin(st.boom)).multiplyScalar(tt.face * 0.012));
       const windward = tt.face === st.side ? false : true; // camber offset is toward `side` (leeward)
       let lift = 0;
       if (tt.s < 0.5) {
