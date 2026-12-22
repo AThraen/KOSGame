@@ -55,6 +55,7 @@ const Q = opt('q', 'low'), RATE = +opt('rate', 4), SECS = +opt('secs', 6), IDS =
           if (now - t0 < winMs) requestAnimationFrame(f); else { R.render = orig; done(); }
         }
         function done() {
+          if (!KOS.View3D.active || !v.debug.scene) { res({ preset: v.preset, gaveUp: true, frames: per.length, calls: { mean: 0, p90: 0, max: 0 }, tris: 0, draw: { mean: 0, p90: 0, max: 0 }, by: {} }); return; } // the FPS governor closed 3D (an overloaded machine)
           // one more frame, with every drawn object counted by its owner
           const d = v.debug, own = new Map(), tag = (root, k) => root && root.traverse(o => own.set(o, k));
           tag(d.scene, 'other');
@@ -78,6 +79,7 @@ const Q = opt('q', 'low'), RATE = +opt('rate', 4), SECS = +opt('secs', 6), IDS =
       r.scriptMs = +((met(m1, 'ScriptDuration') - met(m0, 'ScriptDuration')) * 1000 / Math.max(1, r.frames)).toFixed(2);
       r.taskMs = +((met(m1, 'TaskDuration') - met(m0, 'TaskDuration')) * 1000 / Math.max(1, r.frames)).toFixed(2);
       out[id] = r;
+      if (r.gaveUp) console.log(id + ': the 3D view closed during the window (the FPS governor gave up)');
       console.log(id.padEnd(16) + ' ' + r.preset + ' dpr ' + r.dpr + '  ' + r.frames + 'f  calls mean ' + r.calls.mean + ' max ' + r.calls.max + '  tris ' + Math.round(r.tris)
         + '  draw ' + r.draw.mean + '/' + r.draw.p90 + ' ms  script ' + r.scriptMs + ' ms/f  task ' + r.taskMs + ' ms/f  by ' + JSON.stringify(r.by));
       await ctx.close();
