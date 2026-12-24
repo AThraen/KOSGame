@@ -27,7 +27,7 @@ const ok = (c, msg) => { if (!c) { fails++; console.error('FAIL ' + msg); } else
     page.on('pageerror', e => errs.push('pageerror: ' + e.message));
     page.on('console', m => { if (m.type() === 'error') errs.push('console.error: ' + m.text()); });
     await page.goto(url);
-    await page.waitForFunction(() => window.KOS && KOS.App && KOS.View3D, null, { timeout: 20000 });
+    await page.waitForFunction(opts.no3d ? () => window.KOS && KOS.App && KOS.Modes : () => window.KOS && KOS.App && KOS.View3D, null, { timeout: 20000 });
     return page;
   }
   const URL3 = srv.url + '?world=true#perf=3&v3dq=med';
@@ -128,10 +128,17 @@ const ok = (c, msg) => { if (!c) { fails++; console.error('FAIL ' + msg); } else
         await ctx.close();
         return Object.assign(r, { tilt });
       };
-      let r = await reasonOf(srv.url + '#perf=3');
-      ok(r.dis && /rigtige kort/.test(r.why) && r.tilt && !r.cam, 'legacy map: 3D is disabled with a Danish reason (' + r.why + ')');
-      r = await reasonOf(srv.url + '#perf=3', null, 'en');
-      ok(r.dis && /true-scale map/.test(r.why), 'legacy map, English reason (' + r.why + ')');
+      // the legacy map (production): index.html does not load js/ui/view3d.js there, so the menu has no 3D button and no reason text at all
+      {
+        const ctx = await phoneCtx(412, 915);
+        const page = await open(ctx, srv.url + '#perf=3', { no3d: true });
+        await play(page, 'opti', { lang: 'da' });
+        await openMenu(page);
+        const q = await page.evaluate(() => ({ v3d: !!window.KOS.View3D, trueData: !!(KOS.WorldData && KOS.WorldData.true), b3d: !!document.querySelector('.play-menu [data-view="3d"]'), why: !!document.querySelector('.play-menu .pm-why'), tilts: document.querySelectorAll('.play-menu [data-tilt]').length }));
+        await ctx.close();
+        ok(!q.v3d && !q.trueData && !q.b3d && !q.why && q.tilts === 3, 'legacy map: no 3D code loaded, the menu shows Ovenfra/Skrå/Auto and no 3D button (' + JSON.stringify(q) + ')');
+      }
+      let r;
       r = await reasonOf(srv.url + '?world=true#perf=3', () => { const g = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, ...a) { return t === 'webgl2' ? null : g.call(this, t, ...a); }; });
       ok(r.dis && /WebGL2/.test(r.why), 'no WebGL2: 3D is disabled with a reason (' + r.why + ')');
       r = await reasonOf(srv.url + '?world=true#perf=3', null);
