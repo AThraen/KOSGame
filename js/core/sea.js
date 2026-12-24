@@ -472,8 +472,13 @@
     const A = sectorArr(c, s0), B = u === 0 ? A : sectorArr(c, s1), n = c.nx;
     locate(c, x, y);
     const i00 = corner.i, w00 = corner.w00, w10 = corner.w10, w01 = corner.w01, w11 = corner.w11;
-    const q = idx => { const a = cellF(c, A, s0, idx); return u === 0 ? a : a + (cellF(c, B, s1, idx) - a) * u; };
-    return w00 * q(i00) + w10 * q(i00 + 1) + w01 * q(i00 + n) + w11 * q(i00 + n + 1);
+    // the per-corner blend, inlined (hot: no closure per call); same arithmetic in the same order as before
+    let q00 = cellF(c, A, s0, i00), q10 = cellF(c, A, s0, i00 + 1), q01 = cellF(c, A, s0, i00 + n), q11 = cellF(c, A, s0, i00 + n + 1);
+    if (u !== 0) {
+      q00 = q00 + (cellF(c, B, s1, i00) - q00) * u; q10 = q10 + (cellF(c, B, s1, i00 + 1) - q10) * u;
+      q01 = q01 + (cellF(c, B, s1, i00 + n) - q01) * u; q11 = q11 + (cellF(c, B, s1, i00 + n + 1) - q11) * u;
+    }
+    return w00 * q00 + w10 * q10 + w01 * q01 + w11 * q11;
   }
   /** Swell exposure E(x, y) 0..1 for a swell direction (rad FROM, quantised to the 7.5 degree table). */
   function exposureAt(c, x, y, swellDirRad) {
@@ -501,18 +506,27 @@
   function jobDone(c, kind, id) { const j = (kind === 0 ? c.secJob : c.expJob)[id]; return !!j && j.next >= c.n; }
 
   // ---------------------------------------------------------------- bind
+  // a == b as String(a) == String(b) would say (the old string cache key): numbers by value, NaN equal to NaN, anything else by its string
+  function sameKey(a, b) {
+    if (a === b) return true;
+    if (typeof a === 'number' && typeof b === 'number') return a !== a && b !== b;
+    return String(a) === String(b);
+  }
   function bind(wind, override) {
     // override.fair (live races): every boat must see the same sea, so #sea=0 on one client cannot switch it off there
     if (!wind || (!Sea.enabled && !(override && override.fair))) return null;
     let ov = Object.assign({}, override || {});
-    let ver = 0, P = null, pKey = '', pLive = false;
+    let ver = 0, P = null, pDir = 0, pSpeed = 0, pVer = 0, pLv = 0, pLive = false;
 
     function useLive() { return !!(ov.live && live && Sea.enabled && liveFresh()); }
     const fair = !!ov.fair;
     function params() {
       const ul = useLive();
-      const key = wind.base.dir + ':' + wind.base.speed + ':' + ver + ':' + (ul ? liveVer : 0);
-      if (!P || key !== pKey || ul !== pLive) { P = resolve(wind, ov, ul); pKey = key; pLive = ul; }
+      // the cache key, compared field by field (no string per call): equal exactly when the old string key was equal
+      const d = wind.base.dir, sp = wind.base.speed, lv = ul ? liveVer : 0;
+      if (!P || !sameKey(d, pDir) || !sameKey(sp, pSpeed) || ver !== pVer || lv !== pLv || ul !== pLive) {
+        P = resolve(wind, ov, ul); pDir = d; pSpeed = sp; pVer = ver; pLv = lv; pLive = ul;
+      }
       return P;
     }
     const sea = {

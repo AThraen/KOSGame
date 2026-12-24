@@ -715,19 +715,130 @@
     s = s || 12;
     return (depthAt(v, x - s, y - s) + depthAt(v, x + s, y - s) + depthAt(v, x - s, y + s) + depthAt(v, x + s, y + s) + 2 * depthAt(v, x, y)) / 6;
   }
+  // Built once per polygon, lazily, for polygons with more than EG_MIN vertices: the polygon's padded bbox is cut into EG_CELL m cells and
+  // every cell lists (ascending) the edges i (from vertex i-1 to vertex i, as pointInPoly / polyNearest walk them) that may pass through it.
+  // The lists are a conservative superset (padded by EG_PAD, far above float error), so the lookups below test the exact same edges with the
+  // exact same arithmetic as the brute-force loops: results are bit-identical (tools/test-world.js compares them at random points).
+  const EG_MIN = 24, EG_CELL = 32, EG_PAD = 0.01;
+  let egOn = true;
+  function edgeGrid(p) {
+    if (p._eg !== undefined) return p._eg;
+    let g = null;
+    if (p.length > EG_MIN) {
+      const bb = p._bb || bboxOf(p), cs = EG_CELL;
+      const x0 = bb.x0 - 1, y0 = bb.y0 - 1;
+      const cols = Math.floor((bb.x1 + 1 - x0) / cs) + 1, rows = Math.floor((bb.y1 + 1 - y0) / cs) + 1;
+      const lists = new Array(cols * rows);
+      const half = cs * Math.SQRT1_2 + EG_PAD; // a point of the edge inside a cell is at most the half diagonal from the cell centre
+      for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+        const ax = p[j][0], ay = p[j][1], bx = p[i][0], by = p[i][1], dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
+        const c0 = Math.max(0, Math.floor((Math.min(ax, bx) - EG_PAD - x0) / cs)), c1 = Math.min(cols - 1, Math.floor((Math.max(ax, bx) + EG_PAD - x0) / cs));
+        const r0 = Math.max(0, Math.floor((Math.min(ay, by) - EG_PAD - y0) / cs)), r1 = Math.min(rows - 1, Math.floor((Math.max(ay, by) + EG_PAD - y0) / cs));
+        for (let rr = r0; rr <= r1; rr++) for (let cc = c0; cc <= c1; cc++) {
+          const cx = x0 + (cc + 0.5) * cs, cy = y0 + (rr + 0.5) * cs;
+          let t = L > 0 ? ((cx - ax) * dx + (cy - ay) * dy) / L : 0;
+          t = t < 0 ? 0 : t > 1 ? 1 : t;
+          if (Math.hypot(ax + dx * t - cx, ay + dy * t - cy) > half) continue;
+          const k = rr * cols + cc;
+          (lists[k] || (lists[k] = [])).push(i);
+        }
+      }
+      g = { x0, y0, cols, rows, lists, seen: new Uint32Array(p.length), stamp: 0 };
+    }
+    Object.defineProperty(p, '_eg', { value: g, enumerable: false, writable: true, configurable: true });
+    return g;
+  }
+  function egStamp(g) { if (++g.stamp === 0xffffffff) { g.seen.fill(0); g.stamp = 1; } return g.stamp; }
+  // pointInPoly through the grid: the ray test counts the edges crossing the row of (x, y) to the right of x, so only that row of cells,
+  // from the column of x on, can hold them. Same test, same edges (each once): the same parity.
+  function egInside(p, g, x, y) {
+    const row = Math.floor((y - g.y0) / EG_CELL);
+    if (!(row >= 0 && row < g.rows)) return false;
+    let col = Math.floor((x - g.x0) / EG_CELL);
+    if (col < 0) col = 0;
+    const st = egStamp(g), seen = g.seen, n = p.length;
+    let inside = false;
+    for (let k = row * g.cols + col, end = (row + 1) * g.cols; k < end; k++) {
+      const L = g.lists[k];
+      if (!L) continue;
+      for (let m = 0; m < L.length; m++) {
+        const i = L[m];
+        if (seen[i] === st) continue;
+        seen[i] = st;
+        const j = i === 0 ? n - 1 : i - 1;
+        const xi = p[i][0], yi = p[i][1], xj = p[j][0], yj = p[j][1];
+        if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+      }
+    }
+    return inside;
+  }
+  // polyNearest without the result object: writes NQ.x / NQ.y / NQ.d
+  const NQ = { x: 0, y: 0, d: Infinity };
+  function polyNearestQ(x, y, poly) {
+    let bx = 0, by = 0, bd = Infinity;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+      const ax = poly[j][0], ay = poly[j][1], dx = poly[i][0] - ax, dy = poly[i][1] - ay, L = dx * dx + dy * dy;
+      let t = L > 0 ? ((x - ax) * dx + (y - ay) * dy) / L : 0;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const qx = ax + dx * t, qy = ay + dy * t, d = (qx - x) * (qx - x) + (qy - y) * (qy - y);
+      if (d < bd) { bd = d; bx = qx; by = qy; }
+    }
+    NQ.x = bx; NQ.y = by; NQ.d = Math.sqrt(bd);
+  }
+  // the nearest edge point among the edges in the cells within r (+pad) of (x, y): when it is nearer than r it is the polygon's nearest point
+  // (every edge nearer than r is listed there, ties included, and ties go to the lowest edge index as in polyNearest). Returns that test.
+  function egNearest(p, g, x, y, r) {
+    const cs = EG_CELL;
+    const c0 = Math.max(0, Math.floor((x - r - EG_PAD - g.x0) / cs)), c1 = Math.min(g.cols - 1, Math.floor((x + r + EG_PAD - g.x0) / cs));
+    const r0 = Math.max(0, Math.floor((y - r - EG_PAD - g.y0) / cs)), r1 = Math.min(g.rows - 1, Math.floor((y + r + EG_PAD - g.y0) / cs));
+    if (!(c0 <= c1 && r0 <= r1)) return false;
+    const st = egStamp(g), seen = g.seen, n = p.length;
+    let bx = 0, by = 0, bd = Infinity, bi = n;
+    for (let rr = r0; rr <= r1; rr++) for (let cc = c0; cc <= c1; cc++) {
+      const L = g.lists[rr * g.cols + cc];
+      if (!L) continue;
+      for (let m = 0; m < L.length; m++) {
+        const i = L[m];
+        if (seen[i] === st) continue;
+        seen[i] = st;
+        const j = i === 0 ? n - 1 : i - 1;
+        const ax = p[j][0], ay = p[j][1], dx = p[i][0] - ax, dy = p[i][1] - ay, Ls = dx * dx + dy * dy;
+        let t = Ls > 0 ? ((x - ax) * dx + (y - ay) * dy) / Ls : 0;
+        t = t < 0 ? 0 : t > 1 ? 1 : t;
+        const qx = ax + dx * t, qy = ay + dy * t, d = (qx - x) * (qx - x) + (qy - y) * (qy - y);
+        if (d < bd || (d === bd && i < bi)) { bd = d; bx = qx; by = qy; bi = i; }
+      }
+    }
+    const dd = Math.sqrt(bd);
+    if (!(dd < r)) return false;
+    NQ.x = bx; NQ.y = by; NQ.d = dd;
+    return true;
+  }
   function nearestIn(list, x, y, r, type, best) {
-    for (const p of list) {
+    for (let k = 0; k < list.length; k++) {
+      const p = list[k];
       if (!inBB(p._bb || bboxOf(p), x, y, r)) continue;
-      const inside = pointInPoly(x, y, p);
-      const q = polyNearest(x, y, p);
-      if (!inside && q.d >= r) continue;
-      const pen = inside ? r + q.d : r - q.d;
+      const g = egOn ? edgeGrid(p) : null;
+      let inside;
+      if (g) {
+        inside = egInside(p, g, x, y);
+        if (!egNearest(p, g, x, y, r)) {
+          if (!inside) continue; // no edge nearer than r, and outside: polyNearest's d >= r
+          polyNearestQ(x, y, p); // inside, far from the shore: the true nearest edge may lie anywhere
+        }
+      } else {
+        inside = pointInPoly(x, y, p);
+        polyNearestQ(x, y, p);
+        if (!inside && NQ.d >= r) continue;
+      }
+      const qx = NQ.x, qy = NQ.y, qd = NQ.d;
+      const pen = inside ? r + qd : r - qd;
       if (!best || pen > best.pen) {
-        let nx = x - q.x, ny = y - q.y;
+        let nx = x - qx, ny = y - qy;
         const l = Math.hypot(nx, ny) || 1;
         nx /= l; ny /= l;
         if (inside) { nx = -nx; ny = -ny; }
-        best = { type, nx, ny, pen, d: inside ? -q.d : q.d, px: q.x, py: q.y, id: p.id || null, kind: p.kind || type };
+        best = { type, nx, ny, pen, d: inside ? -qd : qd, px: qx, py: qy, id: p.id || null, kind: p.kind || type };
       }
     }
     return best;
@@ -820,6 +931,8 @@
     anchor, tune, hasAnchor, anchors: null, misses,
     chanX, // legacy channel axis (the true variant gets a channel anchor in a later step)
     util: { pointInPoly, polyNearest, bboxOf, strip, rectFrom, rectAt, ellipse },
+    // tests: hit() through the edge grid (default) or the brute-force loops (false), to prove they agree
+    _edgeGrid(on) { if (arguments.length) egOn = !!on; return egOn; },
     // rebuild the venues for another variant on this same object (tools/tests; browsers reload instead)
     use(next) {
       variant = next === 'true' && KOS.WorldData && KOS.WorldData.true ? 'true' : 'legacy';

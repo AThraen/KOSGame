@@ -35,6 +35,7 @@
   const knownBoat = id => !KOS.Boats || !Array.isArray(KOS.Boats.list) || KOS.Boats.list.some(b => b.id === id); // Boats.get() falls back to opti, so check the list
   const isObj = v => !!v && typeof v === 'object' && !Array.isArray(v);
 
+  let setCache = null; // {raw, god, s}: see Storage.settings
   const Storage = {
     available: !!ls,
     // validate(v) -> bool: a value that fails (hand-edited or half-written storage) falls back to def.
@@ -57,9 +58,21 @@
     // Unlocks everything and adds a "win" button to the pause menu.
     god() { try { return root.localStorage.getItem('kos.godmode') === '1'; } catch (e) { return false; } },
     setGod(on) { try { if (on) root.localStorage.setItem('kos.godmode', '1'); else root.localStorage.removeItem('kos.godmode'); } catch (e) { /* storage blocked */ } },
+    // settings() is read several times per frame (reduced motion, input, layers): the parsed and checked result is kept, keyed on the raw
+    // stored string and the God mode flag, so a write by any route (saveSettings, another tab, a test, the console) is seen at once.
+    // Every call hands out its own copy (the two maps too): callers may change what they get without touching the kept one.
     settings() {
-      const s = Object.assign({}, DEFAULT_SETTINGS, Storage.get('settings', {}, isObj) || {});
-      if (Storage.god()) s.unlockAll = true;
+      const raw = rawGet('settings'), god = Storage.god();
+      if (!setCache || setCache.raw !== raw || setCache.god !== god) setCache = { raw, god, s: Storage._settingsFrom(raw, god) };
+      const s = Object.assign({}, setCache.s);
+      s.view3dBy = Object.assign({}, s.view3dBy); s.view3dCamBy = Object.assign({}, s.view3dCamBy);
+      return s;
+    },
+    _settingsFrom(raw, god) {
+      let st = {};
+      if (raw !== null && raw !== undefined) { try { const v = JSON.parse(raw); if (isObj(v)) st = v; } catch (e) { /* hand-edited: defaults */ } }
+      const s = Object.assign({}, DEFAULT_SETTINGS, st);
+      if (god) s.unlockAll = true;
       if (s.lang !== 'da' && s.lang !== 'en') s.lang = 'da';
       if (['easy', 'normal', 'pro'].indexOf(s.assist) < 0) s.assist = 'easy';
       if (['auto', 'tiller', 'buttons', 'joystick'].indexOf(s.controls) < 0) s.controls = 'auto';
