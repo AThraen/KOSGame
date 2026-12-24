@@ -2,7 +2,7 @@
 // landmarks, chimneys, lights, baked OSM buildings, trees, far skyline via skyline.js)
 // Builds the authoritative layer of the harbour from KOS.World (what physics and the 2D map use, so a later map edit flows into 3D) plus the
 // baked OSM layer (view3d/data/scenery-true.json: shore material cells, green polygons, buildings, trees, chimneys, skyline).
-//   createScenery({ World, venue, roles, baked, preset }) -> { group, update(camPos, t), setPreset(p), setNight(n 0..1), stats(), dispose(), info }
+//   createScenery({ World, venue, roles, baked, preset, merge }) -> { group, update(camPos, t), setPreset(p), setNight(n 0..1), stats(), dispose(), info, merge }   (merge false: no low-preset merge)
 // Frame (spec 7.2): game (x, y) -> three (X = x, Z = y), heading h -> rotation.y = -h, water Y = 0, land top +0.9 m.
 // Everything here is deterministic (no Math.random): a fixed seed and position hashes give the speckle.
 import * as THREE from './vendor/three.module.min.js';
@@ -10,6 +10,7 @@ import { createSkyline } from './skyline.js';
 import { createClub, rampTexture } from './club.js';
 import { parseLight, lightLevel, reducedMotion } from './lights.js';
 import { glowSprite } from './effects.js';
+import { mergeMeshes } from './meshmerge.js';
 
 export const LAND_Y = 0.9;      // quay height above the water
 export const WALL_Y0 = -0.6;    // quay wall foot
@@ -323,7 +324,7 @@ export function siloTexture() {
 }
 
 // ---------------------------------------------------------------- the scenery
-export function createScenery({ World, venue, roles, baked, preset }) {
+export function createScenery({ World, venue, roles, baked, preset, merge }) {
   const group = new THREE.Group(); group.name = 'scenery';
   const disposables = [];
   const own = o => { disposables.push(o); return o; };
@@ -750,6 +751,7 @@ export function createScenery({ World, venue, roles, baked, preset }) {
     update(null);
   }
   const cam = new THREE.Vector3();
+  let merged = null; // the low preset's merged meshes (below)
   /** Distance culling of the pier chunks by the preset's range (spec 13.2 `buildingsKm`): outside it nothing is drawn. */
   function update(camPos, t) {
     if (camPos) { cam.copy(camPos); club.update(camPos); }
@@ -762,8 +764,21 @@ export function createScenery({ World, venue, roles, baked, preset }) {
       c.mesh.geometry.setDrawRange(0, d - c.r > range * 0.55 ? c.tall : c.all);
     }
     if (t !== undefined) { red = reducedMotion(); for (const b of blinkers) b.fn(t); if (skyline) skyline.update(t); }
+    if (merged) merged.sync();
   }
   setPreset(cur);
+
+  // low preset (perf review 2026-12-22): the static meshes of one look are merged per parent (meshmerge.js: the same picture, fewer draw calls). The building chunks keep their own
+  // meshes (distance draw range) and so do the window-tile materials (lit at night); the lamps' blink, the pier chunks' range culling and the club's tiers are followed by sync() in update().
+  // Built once with the scenery: a later raise of the preset keeps the merge (it looks the same).
+  if (cur.id === 'low' && merge !== false) {
+    const keep = new Set(bchunks.map(c => c.mesh));
+    merged = mergeMeshes(THREE, group, { skip: m => keep.has(m) || winMats.includes(m.material), noShadows: true });
+    if (merged) merged.sync();
+  }
+  // nothing in the scenery moves after it is built (visibility, colours, draw ranges and instance matrices change, never an object's transform): the matrices are made once
+  group.updateMatrixWorld(true);
+  group.traverse(o => { o.matrixAutoUpdate = false; });
 
   // the night preset (spec 7.3, M8a): glow sprites on the lights, the lit variant of the window tile on the buildings; 0 leaves the scene exactly as by day
   let litTex = null, litOn = false;
@@ -787,10 +802,11 @@ export function createScenery({ World, venue, roles, baked, preset }) {
     return { meshes, triangles: Math.round(tris), instances: inst, pierChunks: chunks.length, greenRings, jetties: [...deckIds], buildings: info.buildingCount, buildingChunks: bchunks.length, trees: treeMeshes.length ? treeMeshes[0].count : 0, lights: info.lights.length, chimneys: info.chimneys.length, skyline: skyline ? skyline.stats() : null };
   }
   function dispose() {
+    if (merged) { merged.dispose(); merged = null; }
     if (skyline) skyline.dispose();
     group.parent && group.parent.remove(group);
     for (const d of disposables) if (d && d.dispose) d.dispose();
     group.traverse(o => { if (o.isInstancedMesh) o.dispose(); });
   }
-  return { group, update, setPreset, setNight, stats, dispose, info, buildingChunks: bchunks };
+  return { group, update, setPreset, setNight, stats, dispose, info, buildingChunks: bchunks, get merge() { return merged; } };
 }

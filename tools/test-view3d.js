@@ -592,7 +592,7 @@ async function sceneryDataTests() {
   const venue = K.World.venues[K.World.ids[0]];
   const land = venue.land.map(p => SC.cleanRing(p));
   ok(land.every(r => { const a = Math.abs(SC.area(r)); return Math.abs(SC.triArea(r, SC.triangulate(r)) - a) <= a * 1e-6; }), 'land (mainland + ' + (land.length - 1) + ' islets): the earcut triangulation covers exactly the polygon area');
-  const mk = preset => SC.createScenery({ World: K.World, venue, roles, baked, preset });
+  const mk = (preset, merge) => SC.createScenery({ World: K.World, venue, roles, baked, preset, merge });
   const sc = mk({ id: 'high', buildingsKm: 4 }), st = sc.stats();
   const decks = new Set(G.jetties.filter(j => !j.box).map(j => j.id));
   const chunks = SC.groupPiers(G.piers, decks, 50);
@@ -605,14 +605,63 @@ async function sceneryDataTests() {
   const inst = p => { const s2 = mk(p), b = s2.group.children.find(c => c.name === 'boulders'), n = b.count; s2.dispose(); return n; };
   const nh = inst({ id: 'high', buildingsKm: 4 }), nm = inst({ id: 'med', buildingsKm: 2.5 }), nl = inst({ id: 'low', buildingsKm: 1 });
   ok(nh > 500 && nm === Math.ceil(nh / 2) && nl === 0, 'preset caps: boulders high ' + nh + ' / med ' + nm + ' / low ' + nl);
-  const sl = mk({ id: 'low', buildingsKm: 1 });
+  const sl = mk({ id: 'low', buildingsKm: 1 }, false); // without the low preset's merge (meshmerge.js): one mesh per pier chunk
   const T3 = await loadEsm('view3d/vendor/three.module.min.js');
   sl.update(new T3.Vector3(100, 0, 250));
   const near = sl.group.children.filter(c => c.name.startsWith('pontoons') && c.visible).length;
   sl.update(new T3.Vector3(-1600, 0, -2300));
   const far = sl.group.children.filter(c => c.name.startsWith('pontoons') && c.visible).length;
   ok(near > 10 && far === 0, 'low preset: pier chunks within 1 km are drawn (' + near + '), none from 4 km away (' + far + ')');
+  // the same with the low preset's merge (perf review 2026-12-22): the pier chunks are one mesh that follows their range culling; fewer meshes, the same triangles
+  {
+    const sm = mk({ id: 'low', buildingsKm: 1 }), h = sm.merge, pm = sm.group.children.find(c => c.userData.merged && /^merged pontoons/.test(c.name));
+    const meshesOf = s3 => { let n = 0; s3.group.traverse(o => { if (o.isMesh) n++; }); return n; };
+    ok(!!h && h.groups >= 5 && h.parts > 60 && !!pm && !sm.group.children.some(c => /^pontoons/.test(c.name)) && meshesOf(sm) === meshesOf(sl) - h.parts + h.groups, 'low merge: ' + h.parts + ' scenery meshes become ' + h.groups + ' (' + h.meshes.map(m => m.name).join(', ') + ')');
+    ok(!h.list.some(g => g.sources.some(m => sm.buildingChunks.some(c => c.mesh === m))), 'low merge: the building chunks (distance draw range) keep their own meshes');
+    sm.update(new T3.Vector3(100, 0, 250)); const nearOn = pm.visible, sphere = pm.geometry.boundingSphere.radius;
+    sm.update(new T3.Vector3(-1600, 0, -2300)); const farOn = pm.visible;
+    sm.update(new T3.Vector3(100, 0, 250));
+    ok(nearOn && !farOn && pm.visible && sphere > 50, 'low merge: the merged pier mesh is drawn from the harbour and hidden from 4 km away (all its chunks culled), drawn again on return');
+    let auto = 0; sm.group.traverse(o => { if (o.matrixAutoUpdate) auto++; });
+    ok(auto === 0 && !sl.group.children.some(c => c.matrixAutoUpdate), 'scenery: every object\'s matrix is made once (matrixAutoUpdate false), merged or not');
+    const merged = h.meshes.slice(); let freed = 0; for (const m of merged) { m.geometry.addEventListener('dispose', () => freed++); m.material.addEventListener('dispose', () => freed++); }
+    sm.dispose();
+    ok(freed === merged.length * 2 && !sm.merge, 'low merge: dispose() frees every merged geometry and material (' + freed + ')');
+    const off = mk({ id: 'low', buildingsKm: 1 }, false), hi = mk({ id: 'med', buildingsKm: 2.5 });
+    ok(!off.merge && !hi.merge, 'low merge: off with merge false (#v3dmerge=0) and at the other presets');
+    off.dispose(); hi.dispose();
+  }
   sl.dispose(); sc.dispose();
+
+  // meshmerge.js on its own: one look per parent becomes one mesh; colour, transform and visibility of the sources are followed by sync()
+  {
+    const MM = await loadEsm('view3d/meshmerge.js'), T = T3;
+    const g = new T.Group(), pivot = new T.Group(); g.add(pivot);
+    const red = new T.MeshStandardMaterial({ color: 0xff0000, roughness: 0.5 }), blue = new T.MeshStandardMaterial({ color: 0x0000ff, roughness: 0.5 }), rough = new T.MeshStandardMaterial({ color: 0x00ff00, roughness: 0.9 });
+    const box = () => new T.BoxGeometry(1, 2, 1);
+    const a1 = new T.Mesh(box(), red), a2 = new T.Mesh(box(), blue), a3 = new T.Mesh(box(), rough), p1 = new T.Mesh(box(), red), p2 = new T.Mesh(box(), red), kept = new T.Mesh(box(), blue);
+    a2.position.set(3, 0, 0); a2.scale.set(-1, 1, 1); p2.position.set(0, 2, 0); kept.position.set(9, 0, 0);
+    g.add(a1, a2, a3, kept); pivot.add(p1, p2);
+    const h = MM.mergeMeshes(T, g, { skip: m => m === kept });
+    const kids = o => o.children.filter(c => c.isMesh).map(c => c.name || 'mesh');
+    ok(h && h.groups === 2 && h.parts === 4 && g.children.filter(c => c.isMesh).length === 3 && pivot.children.length === 1 && a3.parent === g && kept.parent === g && !a1.parent && !p1.parent, 'meshmerge: same parent and look -> one mesh (red + blue at roughness 0.5 on the group, the pivot\'s two parts on the pivot); another roughness and a skipped mesh stay (' + kids(g).join(', ') + ')');
+    const M = h.meshes.find(m => m.parent === g), col = M.geometry.attributes.color.array, pos = M.geometry.attributes.position.array, n1 = a1.geometry.attributes.position.count;
+    ok(M.material.vertexColors && M.material.color.getHex() === 0xffffff && Math.abs(col[0] - red.color.r) < 1e-6 && Math.abs(col[n1 * 3 + 2] - blue.color.b) < 1e-6, 'meshmerge: the colour goes into vertex colours, the merged material is white');
+    const src = a2.geometry.attributes.position.array;
+    ok(Math.abs(pos[n1 * 3] - (3 - src[0])) < 1e-6, 'meshmerge: a part\'s own transform is baked (mirrored x, moved 3 m)');
+    const ia = a2.geometry.index.array, mi = M.geometry.index.array, i0 = a1.geometry.index.count;
+    ok(mi[i0] === ia[0] + n1 && mi[i0 + 1] === ia[2] + n1 && mi[i0 + 2] === ia[1] + n1, 'meshmerge: a mirrored part\'s triangles are flipped (three flips the front face of such a mesh)');
+    red.color.setHex(0x00ff00); a1.position.set(0, 5, 0); h.sync();
+    ok(Math.abs(col[0] - 0) < 1e-6 && Math.abs(col[1] - 1) < 1e-6 && Math.abs(pos[1] - (a1.geometry.attributes.position.array[1] + 5)) < 1e-6 && M.geometry.attributes.color.version > 0, 'meshmerge: sync() follows a new material colour and a moved part');
+    a1.visible = false; a2.visible = false; h.sync();
+    ok(!M.visible && pos[0] === a1.position.x && pos[1] === 5, 'meshmerge: hidden parts collapse to a point; a merged mesh with no visible part is hidden');
+    a2.visible = true; h.sync();
+    ok(M.visible && M.geometry.boundingSphere.center.x > 2, 'meshmerge: shown again, the bounding sphere covers only the visible parts');
+    let freed = 0; for (const m of h.meshes) { m.geometry.addEventListener('dispose', () => freed++); m.material.addEventListener('dispose', () => freed++); }
+    h.dispose();
+    ok(freed === 4 && !h.meshes.some(m => m.parent), 'meshmerge: dispose() frees and detaches the merged meshes');
+    ok(MM.mergeMeshes(T, new T.Group(), {}) === null, 'meshmerge: nothing to merge -> null');
+  }
 
   // ---------------------------------------------------------------- S7: landmarks, lights, buildings, chimneys, trees, skyline (data layer, node)
   console.log('-- part A, scenery B and C (S7)');
@@ -727,7 +776,8 @@ async function sceneryDataTests() {
   ok(baked7.chimneys.length === 3 && baked7.chimneys.every(c => c.h >= 40 && c.h <= 110 && Math.hypot(c.x - ps.x, c.y - ps.y) <= 250), 'exactly 3 chimneys baked, each 40..110 m and within 250 m of the powerstation (' + baked7.chimneys.map(c => c.h).join('/') + ' m)');
   const chimMeshes = s7.group.children.filter(c => c.name === 'chimney');
   ok(chimMeshes.length === 3 && s7.info.chimneys.length === 3 && chimMeshes.every(c => c.frustumCulled === false), 'the scene has exactly 3 chimney meshes, never frustum-culled');
-  { const sl = mk({ id: 'low', buildingsKm: 1, trees: 0, skyline: 'ring' }); sl.update(new T3.Vector3(-1600, 0, -2300), 5); ok(sl.group.children.filter(c => c.name === 'chimney').length === 3 && sl.group.children.filter(c => c.name === 'chimney').every(c => c.visible), 'chimneys stay drawn at the low preset from 4 km away'); sl.dispose(); }
+  { const sl = mk({ id: 'low', buildingsKm: 1, trees: 0, skyline: 'ring' }, false); sl.update(new T3.Vector3(-1600, 0, -2300), 5); ok(sl.group.children.filter(c => c.name === 'chimney').length === 3 && sl.group.children.filter(c => c.name === 'chimney').every(c => c.visible), 'chimneys stay drawn at the low preset from 4 km away'); sl.dispose(); }
+  { const sl = mk({ id: 'low', buildingsKm: 1, trees: 0, skyline: 'ring' }); sl.update(new T3.Vector3(-1600, 0, -2300), 5); const g = sl.merge.list.find(x => x.sources.some(m => m.name === 'chimney')); ok(g && g.sources.length === 3 && g.sources.every(m => m.name === 'chimney') && g.mesh.visible && g.mesh.frustumCulled === false, 'chimneys stay drawn at the low preset from 4 km away, merged into one mesh that is never frustum-culled'); sl.dispose(); }
 
   // baked buildings
   const B = SC.decodeBuildings(baked7.buildings);
@@ -797,7 +847,7 @@ async function loadEsm(rel) {
     fs.mkdirSync(path.join(esmDir, 'vendor'));
     fs.writeFileSync(path.join(esmDir, 'package.json'), '{"type":"module"}');
     for (const f of ['three.module.min.js', 'three.core.min.js']) fs.copyFileSync(path.join(ROOT, 'view3d/vendor', f), path.join(esmDir, 'vendor', f));
-    for (const f of ['scenery.js', 'club.js', 'skyline.js', 'rig.js', 'marks3d.js', 'effects.js', 'cameras.js', 'minimap.js', 'lights.js', 'waves.js']) fs.copyFileSync(path.join(ROOT, 'view3d', f), path.join(esmDir, f));
+    for (const f of ['scenery.js', 'club.js', 'skyline.js', 'rig.js', 'marks3d.js', 'effects.js', 'cameras.js', 'minimap.js', 'lights.js', 'waves.js', 'meshmerge.js']) fs.copyFileSync(path.join(ROOT, 'view3d', f), path.join(esmDir, f));
     fs.mkdirSync(path.join(esmDir, 'layers'));
     for (const f of fs.readdirSync(path.join(ROOT, 'view3d/layers'))) fs.copyFileSync(path.join(ROOT, 'view3d/layers', f), path.join(esmDir, 'layers', f));
     fs.mkdirSync(path.join(esmDir, 'boats'));

@@ -8,6 +8,7 @@ import * as opti from './opti.js';
 import * as generic from './generic.js';
 import { attachNavLights } from './navlights.js';
 import { mergeAgent } from './agentmerge.js';
+import { mergeMeshes } from '../meshmerge.js';
 
 const defs = new Map();
 const files = new Map();    // classId -> module file (relative to this directory) for lazy classes
@@ -38,7 +39,26 @@ export function make(b, opts) {
   if (id && !defs.has(id) && files.has(id)) preload([id]);
   const view = get(id).build(THREE, Object.assign({ boat: b }, opts));
   const agent = !!(opts && opts.agent);
-  return attachNavLights(THREE, agent ? mergeAgent(THREE, view) : view, b, { agent }); // + setNight(n): the navigation lights (M8a); agents get the one-draw-call cloud
+  return attachNavLights(THREE, agent ? mergeAgent(THREE, view) : opts && opts.merge ? mergeModel(view) : view, b, { agent }); // + setNight(n): the navigation lights (M8a); agents get the one-draw-call cloud
+}
+
+/** A unit cylinder or box that the model stretches between two points every frame (sheets, mast segments, the daggerboard): never merged, it would be baked again every frame. */
+function stretched(o) {
+  const g = o.geometry, p = g && g.parameters;
+  if (!p || p.height !== 1) return false;
+  if (g.type === 'CylinderGeometry') return o.position.lengthSq() === 0 && o.scale.x === 1 && o.scale.y === 1 && o.scale.z === 1;
+  return g.type === 'BoxGeometry';
+}
+/** opts.merge (the feed's boats on the low preset, perf review 2026-12-22): the model's plain meshes are merged per parent and look (meshmerge.js): the same picture in fewer draw calls.
+ *  The sailors and the parts the model stretches every frame stay as they are; the merge follows the model after each update and is freed with it. */
+function mergeModel(view) {
+  const h = mergeMeshes(THREE, view.root, { stop: o => !!(o.userData && o.userData.sailor) || o.name === 'sailor', skip: stretched, noShadows: true });
+  if (!h) return view;
+  const update = view.update, dispose = view.dispose;
+  view.update = function (b, dt, ctx) { update.call(view, b, dt, ctx); h.sync(); };
+  view.dispose = function () { dispose.call(view); h.dispose(); for (const m of h.sources) { m.geometry.dispose(); m.material.dispose(); } };
+  view.lowMerge = h;
+  return view;
 }
 
 register('generic', generic);

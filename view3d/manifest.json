@@ -1,5 +1,5 @@
 {
- "v3": "0342a3adec43",
+ "v3": "4c83a6a497ef",
  "files": [
   "CREDITS.md",
   "boatlife.js",
@@ -50,6 +50,7 @@
   "layers/zones.js",
   "lights.js",
   "marks3d.js",
+  "meshmerge.js",
   "minimap.js",
   "moorings.js",
   "ocean.js",
